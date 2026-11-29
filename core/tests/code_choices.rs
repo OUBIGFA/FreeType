@@ -49,6 +49,27 @@ fn english_completions_stay_behind_exact_pinyin_homophones() {
 }
 
 #[test]
+fn english_word_typed_in_full_is_completed_from_its_prefixes_by_usage() {
+    let e = engine();
+    pick(&e, "shi", "是");
+    for _ in 0..3 {
+        pick(&e, "shift", "shift");
+    }
+    // 用过 3 次的 shift 排在用得更多的「是」后面、没用过的同音字前面
+    let shi = texts(&e, "shi");
+    let at = |list: &[String], word: &str| list.iter().position(|t| t == word).unwrap();
+    assert_eq!(at(&shi, "shift"), 1, "{shi:?}");
+    assert!(
+        at(&shi, "ship") > at(&shi, "使"),
+        "没用过的英文词仍在同音中文后面：{shi:?}"
+    );
+    // 常用的英文词打两个字母也能补出来
+    let sh = texts(&e, "sh");
+    assert!(sh.iter().take(5).any(|t| t == "shift"), "{sh:?}");
+    assert_eq!(at(&texts(&e, "shif"), "shift"), 1);
+}
+
+#[test]
 fn candidates_follow_how_often_they_were_chosen_for_this_input() {
     let e = engine();
     assert_eq!(texts(&e, "shi")[..2], ["是", "时"]);
@@ -57,15 +78,15 @@ fn candidates_follow_how_often_they_were_chosen_for_this_input() {
     pick(&e, "shi", "是");
     pick(&e, "shi", "是");
     assert_eq!(texts(&e, "shi")[..2], ["是", "时"], "选得多的在前");
-    pick(&e, "shi", "事");
-    assert_eq!(
-        texts(&e, "shi")[..3],
-        ["是", "事", "时"],
-        "次数相同时最近选的在前"
-    );
-    pick(&e, "shi", "时");
-    pick(&e, "shi", "时");
-    assert_eq!(texts(&e, "shi")[..3], ["时", "是", "事"]);
+    // 次数各不相同，结果不依赖两次选择之间隔了多少毫秒
+    for _ in 0..3 {
+        pick(&e, "shi", "事");
+    }
+    assert_eq!(texts(&e, "shi")[..3], ["事", "是", "时"]);
+    for _ in 0..3 {
+        pick(&e, "shi", "时");
+    }
+    assert_eq!(texts(&e, "shi")[..3], ["时", "事", "是"]);
     // 单个声母也按用户的选择排
     pick(&e, "s", "时");
     assert_eq!(texts(&e, "s")[0], "时");

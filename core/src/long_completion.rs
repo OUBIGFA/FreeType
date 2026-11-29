@@ -3,6 +3,17 @@ use crate::lexicon::{parse_pinyin_keys, Lexicon};
 use crate::{Candidate, CandidateWord, Engine, Feature};
 
 impl Engine {
+    /// 用过的补全词按使用热度排：放在第一个比它用得少的候选前面（首选另有门槛，不在这里换）。
+    /// 没用过的返回 None，由调用方放到同音词后面。
+    fn heat_slot(&self, candidates: &[Candidate], heat: f64, at: u64) -> Option<usize> {
+        if heat + 1e-3 < crate::learn::MIN_PICK_HEAT {
+            return None;
+        }
+        (1..candidates.len())
+            .find(|&i| self.history_heat(&candidates[i].text, at) < heat)
+            .or(Some(candidates.len()))
+    }
+
     pub(crate) fn add_long_completion(&self, raw: &str, candidates: &mut Vec<Candidate>) {
         if !self.config.long_word_completion || self.config.max_candidates < 2 {
             return;
@@ -172,7 +183,10 @@ impl Engine {
                 promoted += 1;
                 i
             } else {
-                position.min(candidates.len())
+                // 用过的补全不排在没用过的同音词后面：按使用频率排序优先
+                let slot = position.min(candidates.len());
+                self.heat_slot(candidates, heat, at)
+                    .map_or(slot, |i| i.min(slot))
             };
             candidates.insert(
                 insert,
@@ -228,7 +242,8 @@ impl Engine {
                 }
             }
         }
-        words.retain(|(_, word, _)| raw.len() >= 3 || self.history_heat(word, at) >= 3.0);
+        // 两个字母只出用过约 3 次的词；留千分之一给几次使用之间的衰减，刚用满 3 次也算
+        words.retain(|(_, word, _)| raw.len() >= 3 || self.history_heat(word, at) + 1e-3 >= 3.0);
         words.sort_by(|a, b| {
             self.history_heat(&b.1, at)
                 .total_cmp(&self.history_heat(&a.1, at))
@@ -265,7 +280,11 @@ impl Engine {
                 promoted += 1;
                 i
             } else {
-                (base + position).min(candidates.len())
+                // 用过的英文词按使用热度排进中文候选里（shi 用过 5 次的 shift 排在没用过的「事」前面），
+                // 没用过的才排在同音中文后面
+                let slot = (base + position).min(candidates.len());
+                self.heat_slot(candidates, heat, at)
+                    .map_or(slot, |i| i.min(slot))
             };
             candidates.insert(
                 index,
