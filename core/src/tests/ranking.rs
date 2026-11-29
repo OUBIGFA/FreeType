@@ -125,7 +125,8 @@ fn split_reading_gets_first_page_slot() {
         list.windows(2).all(|w| w[0].score > w[1].score),
         "分数单调递减"
     );
-    // 分数差超过 lift_split_word 的 3.5 但词频仍在 1/100 内时，由 promote_split_reading 提到第 2 位
+    // 分数差超过 lift_split_word 的 3.5 但词频仍在 1/100 内时，由 promote_split_reading 按词频排进第一页：
+    // 比它常用得多的字（原、愿、远）留在前面
     let e2 = engine(concat!(
         "yu an\t预案\t30000\n",
         "yuan\t原\t1400000\nyuan\t愿\t1350000\nyuan\t远\t1300000\n",
@@ -134,7 +135,7 @@ fn split_reading_gets_first_page_slot() {
     ));
     let list2 = e2.input("yuan");
     let texts2: Vec<&str> = list2.iter().map(|c| c.text.as_str()).collect();
-    assert_eq!(texts2[1], "预案", "{texts2:?}");
+    assert_eq!(texts2[SPLIT_READING_FIRST_PAGE - 1], "预案", "{texts2:?}");
     assert!(
         list2.windows(2).all(|w| w[0].score > w[1].score),
         "分数单调递减"

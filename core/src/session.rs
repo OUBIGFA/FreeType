@@ -356,7 +356,7 @@ impl Engine {
         *self.manual_pins.write().unwrap() = pins;
     }
 
-    fn pin_scope(&self, input: &str) -> String {
+    pub(crate) fn pin_scope(&self, input: &str) -> String {
         let scheme = if self.config().shuangpin {
             self.config().shuangpin_scheme.name()
         } else {

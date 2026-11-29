@@ -145,6 +145,46 @@ impl Engine {
         confirmed
     }
 
+    /// 记一次「这串输入选了这个词」：只记一次选完整个输入的选择，排序见
+    /// [`Engine::promote_code_choices`]。输入码按当前方案区分（全拼、各双拼方案互不影响）。
+    pub fn record_code_choice(&self, input: &str, word: &str) {
+        self.record_code_choice_at(input, word, now_ms());
+    }
+
+    pub fn record_code_choice_at(&self, input: &str, word: &str, at_ms: u64) {
+        let word = self.lexicon_form(word);
+        if input.trim().is_empty() || word.is_empty() || word.contains(['\t', '\n', '\r']) {
+            return;
+        }
+        let code = self.code_scope(input);
+        let Ok(mut codes) = self.code_choices.write() else {
+            return;
+        };
+        if let Some(learn::Change::Pair(code, word, before, after)) =
+            codes.bump(&code, &word, at_ms)
+        {
+            self.note_learning(learn::Change::Code(code, word, before, after));
+        }
+        if codes.len() > learn::MAX_CODE_CHOICES {
+            learn::prune_code_choices(&mut codes);
+        }
+    }
+
+    /// 这串输入下选过这个词的热度（30 天半衰期），没选过是 0。
+    pub fn code_choice_heat(&self, input: &str, word: &str, at_ms: u64) -> f64 {
+        let word = self.lexicon_form(word);
+        self.code_choices
+            .read()
+            .ok()
+            .and_then(|codes| codes.get(&self.code_scope(input), &word))
+            .map_or(0.0, |entry| learn::decayed(entry, at_ms))
+    }
+
+    /// 输入码的存盘键：方案名 + 小写输入，和固定排位用同一种写法。
+    pub(super) fn code_scope(&self, input: &str) -> String {
+        self.pin_scope(input.trim())
+    }
+
     /// 带时间戳的选词记录（方便测试）。
     ///
     /// 记两样：这个词的热度，和它跟前后词的搭配（见 [`learn`]）。
@@ -243,6 +283,7 @@ impl Engine {
         learn::write_atomic(
             path.as_ref(),
             &(learn::history_text(&history, &pairs, &pending)
+                + &learn::code_text(&self.code_choices.read().unwrap())
                 + &learn::boundary_text(&self.sentence_boundaries())),
         )?;
         Ok(())
@@ -272,7 +313,9 @@ impl Engine {
             .pending_words
             .write()
             .map_err(|_| anyhow::anyhow!("pending words lock poisoned"))?;
-        let n = learn::load_history(path, &mut history, &mut pairs, &mut pending)?;
+        let mut codes = UserPairs::default();
+        let n = learn::load_history(path, &mut history, &mut pairs, &mut pending, &mut codes)?;
+        *self.code_choices.write().unwrap() = codes;
         let count = boundaries.len();
         *self.boundaries.write().unwrap() = boundaries;
         Ok(n + count)
@@ -327,6 +370,9 @@ impl Engine {
         if let Ok(mut pending) = self.pending_words.write() {
             forgot |= pending.remove(word).is_some();
         }
+        if let Ok(mut codes) = self.code_choices.write() {
+            forgot |= codes.remove_target(word) > 0;
+        }
         self.clear_learning_journal();
         // 下一次上屏别再拿刚忘掉的词接搭配
         if let Ok(mut last) = self.last_word.write() {
@@ -350,6 +396,9 @@ impl Engine {
         }
         if let Ok(mut pairs) = self.pairs.write() {
             *pairs = UserPairs::default();
+        }
+        if let Ok(mut codes) = self.code_choices.write() {
+            *codes = UserPairs::default();
         }
         if let Ok(mut last) = self.last_word.write() {
             last.clear();

@@ -41,6 +41,10 @@ impl Engine {
             .map_err(|_| anyhow::anyhow!("pairs lock poisoned"))?;
         let (pruned_history, pruned_pairs) =
             crate::learn::pruned_history_and_pairs(&history, &pairs);
+        let codes: Vec<_> = crate::learn::pruned_code_choices(&self.code_choices.read().unwrap())
+            .into_iter()
+            .map(|(code, word, entry)| (code, word, heat_value(entry.count), entry.last_used_ms))
+            .collect();
         let history: Vec<_> = pruned_history
             .into_iter()
             .map(|(word, entry)| (word, heat_value(entry.count), entry.last_used_ms))
@@ -57,6 +61,7 @@ impl Engine {
             "words": words,
             "history": history,
             "pairs": pairs,
+            "codes": codes,
             "boundaries": self.sentence_boundaries(),
             "pending": self.pending_words.read().unwrap().iter().map(|(word,row)|(word.clone(),(row.pinyin.clone(),row.first_ms))).collect::<std::collections::BTreeMap<_,_>>(),
         }))? + "\n")
@@ -95,6 +100,18 @@ impl Engine {
             .context("学习备份中的使用记录格式不正确")?;
         let pairs: Vec<(String, String, f64, u64)> =
             serde_json::from_value(data["pairs"].take()).context("学习备份中的搭配格式不正确")?;
+        // 旧备份没有按输入码的选词记录
+        let codes: Vec<(String, String, f64, u64)> = match data.get_mut("codes") {
+            Some(value) => serde_json::from_value(value.take())
+                .context("学习备份中的输入码选词记录格式不正确")?,
+            None => Vec::new(),
+        };
+        ensure!(
+            codes.iter().all(|(code, word, count, _)| valid_word(code)
+                && valid_word(word)
+                && (0.0..=f64::from(u32::MAX)).contains(count)),
+            "输入码选词记录不正确"
+        );
         ensure!(
             words
                 .iter()
@@ -148,6 +165,19 @@ impl Engine {
             }
         }
         crate::learn::prune_learning(&mut history, &mut current_pairs);
+        let mut current_codes = self.code_choices.write().unwrap();
+        for (code, word, count, last_used_ms) in codes {
+            let entry = HistoryEntry {
+                count,
+                last_used_ms,
+            };
+            if newer(entry, current_codes.get(&code, &word)) {
+                current_codes.insert(code, word, entry);
+                changed += 1;
+            }
+        }
+        crate::learn::prune_code_choices(&mut current_codes);
+        drop(current_codes);
         let mut current = self.boundaries.write().unwrap();
         for (key, row) in boundaries {
             if current.get(&key).is_none_or(|v| row.1 > v.1)

@@ -190,6 +190,11 @@ impl<'e> Session<'e> {
             pinyin
         };
         engine.record_selection_with_pinyin(word, Some(reading).filter(|p| !p.is_empty()));
+        // 一次选完整串输入的候选才按输入码记；回车原样上屏（没有读音）和分段选词不记
+        if self.selections.is_empty() && !pinyin.is_empty() && input_bytes >= self.remaining().len()
+        {
+            engine.record_code_choice(self.remaining(), word);
+        }
     }
 
     /// 记分几次选出来拼成的词，见 [`Engine::record_composed_word`]。上文是还没选词时的上文。

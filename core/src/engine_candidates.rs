@@ -196,6 +196,7 @@ impl Engine {
         if raw_display.is_none() {
             promote_split_reading(&mut result, raw.len());
         }
+        self.demote_rare_words(at_ms, &mut result);
         if self.config.fuzzy {
             self.keep_literal_words(&normalized, raw.len(), at_ms, &mut result)?;
         }
@@ -223,10 +224,23 @@ impl Engine {
         );
         let mut paths = Vec::new();
         exact_segmentations(&graph, 0, 4, &mut Vec::new(), &mut paths);
+        // 只保护按最长音节切出来的那个读音：jiao 的 ji'ao（吉奥、击凹）、shuru 以外的切法
+        // 不是用户打的拼写，另一种切法的整词由 promote_split_reading 按词频门槛处理。
+        // 以前一个音节的输入也会把别种切法的冷僻词硬塞到第二到第四位，常用字全被挤到后面。
+        let Some(syllables) = paths.iter().map(Vec::len).min() else {
+            return Ok(());
+        };
+        if !(2..=4).contains(&syllables) {
+            return Ok(());
+        }
         let mut entries = Vec::new();
-        for path in paths.iter().filter(|p| (2..=4).contains(&p.len())) {
+        for path in paths.iter().filter(|p| p.len() == syllables) {
             let query: Vec<_> = path.iter().map(|edge| edge.query()).collect();
             for entry in self.lexicon.lookup_common(&query) {
+                // 冷僻词（澍濡、竖儒这类词频 0 的条目）不占保护位，用户用过的照留
+                if entry.freq < RARE_WORD_FREQ && self.history_heat(&entry.word, at_ms) <= 0.0 {
+                    continue;
+                }
                 if entries
                     .iter()
                     .any(|(e, _): &(crate::lexicon::LexEntry, String)| e.word == entry.word)
@@ -469,11 +483,15 @@ impl Engine {
             chars.into_iter().partition(|c| c.words[0].freq >= 1.0);
         let (other_chars, other_words): (Vec<_>, Vec<_>) =
             other_splits.into_iter().partition(single);
+        // 词库没有词频的整词（公座、工拙）同样排在常用字后面
+        let (whole, rare_whole): (Vec<_>, Vec<_>) =
+            whole.into_iter().partition(|c| c.words[0].freq >= 1.0);
         for mut candidate in whole
             .into_iter()
             .chain(words)
             .chain(common)
             .chain(other_words)
+            .chain(rare_whole)
             .chain(rare)
             .chain(other_chars)
         {

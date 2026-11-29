@@ -203,7 +203,9 @@ impl LanguageModel for WordLm {
         };
         match self.pair(p, c) {
             Some(s) => s as f64,
-            None => self.backoff(p) as f64,
+            // 认识但没搭配过的词用同一个下限：否则它（回退分 −4.2）反而比模型不认识的冷僻词
+            // （−1.5）分低，cipin 的首选成了「此品」而不是「词频」
+            None => (self.backoff(p) as f64).max(OOV_FLOOR),
         }
     }
 

@@ -110,7 +110,7 @@ pub(super) const SPLIT_READING_RATIO: f64 = 100.0;
 pub(super) const SPLIT_READING_MAX_SYLLABLES: usize = 4;
 
 /// 同一串字母还能切成别的音节时（yuan 也是 yu'an、xian 也是 xi'an），把这种读法里
-/// 最好的整词放到第 2 位，不用翻页或改打隔音符才找得到「预案」「西安」。
+/// 最好的整词按词频排进第一页，不用翻页或改打隔音符才找得到「预案」「西安」。
 ///
 /// 做法参考水杉输入法（msime-windows）的「备选切分保护位」，没有用它的代码：
 /// 主切分（最长音节）照旧排第一；只提精确的单个整词（不是纠错、补全、拼凑的），
@@ -147,7 +147,19 @@ pub(super) fn promote_split_reading(candidates: &mut Vec<Candidate>, input_len: 
         return;
     }
     let word = candidates.remove(at);
-    candidates.insert(1, word);
+    // 按词频排进第一页：比它常用的字（guai 的「乖」「拐」比「骨癌」常用）留在它前面，
+    // 最晚排到第 SPLIT_READING_FIRST_PAGE 个，不用翻页
+    let freq = word.words[0].freq;
+    let slot = candidates
+        .iter()
+        .take(SPLIT_READING_FIRST_PAGE - 1)
+        .position(|c| {
+            !c.words.is_empty()
+                && c.words.iter().map(|w| w.freq).fold(f64::INFINITY, f64::min) < freq
+        })
+        .unwrap_or(SPLIT_READING_FIRST_PAGE - 1)
+        .max(1);
+    candidates.insert(slot, word);
     // 分数改成单调递减，后面再按分数重排（繁体转换）顺序也不变
     for i in 1..candidates.len() {
         if candidates[i].score >= candidates[i - 1].score {
@@ -221,7 +233,124 @@ pub(super) fn protect_exact_input(candidates: &mut Vec<Candidate>) {
     *candidates = keep;
 }
 
+/// 词频低于这个数、用户也没用过的词算冷僻词（莫姓、模芯、牌序这类条目），排在其他候选后面。
+/// 比 [`EXACT_PROTECT_MIN_FREQ`] 低一个数量级：殊荣、耕作这类真实的低频词不受影响。
+pub(super) const RARE_WORD_FREQ: f64 = 100.0;
+
 impl Engine {
+    /// 冷僻的单个词挪到所有常用候选后面，相对顺序不变；第一个候选不动。
+    /// 词库估算的词频只是参考，用户用过（有热度）的词照常排序。
+    pub(super) fn demote_rare_words(&self, at_ms: u64, candidates: &mut Vec<Candidate>) {
+        let rare = |c: &Candidate| {
+            c.words.len() == 1
+                && c.words[0].known
+                && c.words[0].freq < RARE_WORD_FREQ
+                && !c.long_completion
+                && !is_raw_candidate(c)
+                && !self.lexicon.is_custom(&c.words[0].text)
+                && self.history_heat(&c.words[0].text, at_ms) <= 0.0
+        };
+        if candidates.len() < 3 || !candidates[1..].iter().any(rare) {
+            return;
+        }
+        let first = candidates.remove(0);
+        let (common, cold): (Vec<_>, Vec<_>) = std::mem::take(candidates)
+            .into_iter()
+            .partition(|c| !rare(c));
+        candidates.push(first);
+        candidates.extend(common);
+        candidates.extend(cold);
+        // 分数改成单调递减，后面再按分数排也不会变
+        for i in 1..candidates.len() {
+            if candidates[i].score >= candidates[i - 1].score {
+                candidates[i].score = candidates[i - 1].score - 1e-3;
+            }
+        }
+    }
+
+    /// 排序的第一条规则：用户在这串输入下选得越多，排得越前。放在所有候选（补全、英文、
+    /// 自定义编码）都排好以后，作为最后一层：
+    ///
+    /// - 在这串输入下选过的词按选用热度（30 天半衰期）从高到低排在最前面，选一次就排到
+    ///   没选过的词前面；次数相同时最近选的在前（衰减后热度略高），完全相同时保持原来的顺序；
+    /// - 没选过的词保持原来的顺序：词热度、词频、上下文和语言模型算出的通用排序。
+    ///
+    /// 词热度（[`learn`]）不分输入码：「候选窗」打 `houxuanchuang` 用得多，打 `houxuan`
+    /// 时就一直压过用户每次都选的「候选」；「是」在别的输入里也常用，「时」选再多也追不上。
+    /// 按输入码记，参照 Rime 用户词典以「编码 + 词」为键记录选择的做法。
+    /// 设置里的快捷短语留在最前面；手动固定排位在会话里最后应用，仍然优先。
+    pub(super) fn promote_code_choices(
+        &self,
+        raw: &str,
+        at_ms: u64,
+        candidates: &mut Vec<Candidate>,
+    ) {
+        let code = raw.trim().to_ascii_lowercase();
+        if candidates.len() < 2 {
+            return;
+        }
+        // 设置里的快捷短语（输入正好等于编码时排第一）留在最前面
+        let front = candidates
+            .iter()
+            .take_while(|c| {
+                c.pinyin.is_empty()
+                    && c.words.len() == 1
+                    && c.words[0].freq == crate::lexicon::CUSTOM_WORD_FREQ
+            })
+            .count();
+        if front >= candidates.len() {
+            return;
+        }
+        let heats: Vec<f64> = {
+            let Ok(codes) = self.code_choices.read() else {
+                return;
+            };
+            let Some(chosen) = codes.map_get(&self.code_scope(&code)) else {
+                return;
+            };
+            candidates
+                .iter()
+                .map(|c| {
+                    if c.consumed != raw.len() {
+                        return 0.0;
+                    }
+                    // 记录用的是词库写法（开着繁体时候选显示的是转换后的字）
+                    let plain =
+                        if self.config.traditional && !is_raw_candidate(c) && !c.words.is_empty() {
+                            c.words.iter().map(|w| w.text.as_str()).collect::<String>()
+                        } else {
+                            c.text.clone()
+                        };
+                    chosen
+                        .get(&plain)
+                        .map_or(0.0, |entry| learn::decayed(*entry, at_ms))
+                })
+                .collect()
+        };
+        let mut picked: Vec<usize> = (front..candidates.len())
+            .filter(|&i| heats[i] + 1e-3 >= learn::MIN_PICK_HEAT)
+            .collect();
+        if picked.is_empty() {
+            return;
+        }
+        picked.sort_by(|&a, &b| heats[b].total_cmp(&heats[a]).then(a.cmp(&b)));
+        let mut order: Vec<usize> = (0..front).collect();
+        order.extend(&picked);
+        let mut taken = vec![false; candidates.len()];
+        for &i in &order {
+            taken[i] = true;
+        }
+        order.extend((0..candidates.len()).filter(|&i| !taken[i]));
+        let mut old: Vec<_> = std::mem::take(candidates).into_iter().map(Some).collect();
+        candidates.extend(order.into_iter().map(|i| old[i].take().unwrap()));
+        // 分数改成单调递减，后面再按分数排也不会变
+        for i in 1..candidates.len() {
+            if candidates[i].score >= candidates[i - 1].score {
+                candidates[i].score = candidates[i - 1].score - 1e-3;
+            }
+        }
+    }
+
     pub(super) fn promote_custom(&self, candidates: &mut [Candidate]) {
         let custom = |c: &Candidate| c.words.len() == 1 && self.lexicon.is_custom(&c.text);
         if candidates.iter().any(custom) {

@@ -207,11 +207,10 @@ fn long_completion_learning_keeps_the_full_reading_after_cancellation_and_reuse(
             .find(|(_, word, _)| word == "中华人民共和国")
             .unwrap();
         assert_eq!(learned.0, "zhong hua ren min gong he guo");
-        assert_eq!(
-            engine.input(input)[0].text,
-            "中华人民",
-            "选补全词不替换前缀首选"
-        );
+        // 在这串输入下选得最多的排第一；原来的整词仍在列表里
+        let result = engine.input(input);
+        assert_eq!(result[0].text, "中华人民共和国", "按这串输入的选用次数排序");
+        assert!(result.iter().any(|c| c.text == "中华人民"));
     }
 }
 

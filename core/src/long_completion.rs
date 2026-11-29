@@ -241,6 +241,19 @@ impl Engine {
         let top_heat = candidates
             .first()
             .map_or(0.0, |c| self.history_heat(&c.text, at));
+        // 输入本身就是完整拼音（shi、she）时，未学过的英文补全排在这些同音中文之后；
+        // 以前固定插在第二位，shi 的「时」被 shift、ship、shin 挤到第五个，选多少次都上不来。
+        let exact = |c: &Candidate| {
+            c.consumed == raw.len()
+                && !c.long_completion
+                && !crate::is_raw_candidate(c)
+                && c.features.typo_count == 0.0
+                && c.features.prefix_completion == 0.0
+                && c.features.full_jianpin == 0.0
+                && !c.words.is_empty()
+                && c.words.iter().all(|w| w.known)
+        };
+        let base = candidates.iter().rposition(exact).map_or(1, |i| i + 1);
         let mut promoted = 0;
         for (position, (code, word, freq)) in words.into_iter().enumerate() {
             if candidates.iter().any(|c| c.text == word) {
@@ -252,7 +265,7 @@ impl Engine {
                 promoted += 1;
                 i
             } else {
-                (position + 1).min(candidates.len())
+                (base + position).min(candidates.len())
             };
             candidates.insert(
                 index,

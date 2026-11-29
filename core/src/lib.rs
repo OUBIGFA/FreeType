@@ -204,6 +204,9 @@ pub struct Engine {
     context: RwLock<String>,
     /// 用户学到的词搭配（上一个词 -> 这个词）。
     pairs: RwLock<UserPairs>,
+    /// 同一输入码下实际选中的词（输入码 -> 词），按输入码给候选排序。
+    /// 词热度不分输入码，常用词从别的输入码、整句里也会累加，单靠它排不出用户对这串输入的选择。
+    code_choices: RwLock<UserPairs>,
     /// 最近一次选的词的最后一个词；光标前的文本以它结尾时，下一个词和它组成搭配。
     last_word: RwLock<String>,
     /// 上一次 input() 给出的候选：文本 -> 分词，选词时用它知道整句是哪几个词。
@@ -240,6 +243,7 @@ impl Engine {
             learning_journal: std::sync::Mutex::new(learn::Journal::default()),
             context: RwLock::new(String::new()),
             pairs: RwLock::new(UserPairs::default()),
+            code_choices: RwLock::new(UserPairs::default()),
             last_word: RwLock::new(String::new()),
             last_words: RwLock::new(HashMap::new()),
             word_prior: OnceLock::new(),
@@ -359,6 +363,7 @@ impl Engine {
         self.prepend_custom_codes(raw, at_ms, &mut result);
         self.add_long_completion(raw, &mut result);
         self.add_english_prefix(raw, at_ms, &mut result);
+        self.promote_code_choices(raw, at_ms, &mut result);
         if let Ok(mut last) = self.last_words.write() {
             last.clear();
             for c in &result {

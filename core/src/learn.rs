@@ -76,6 +76,10 @@ pub const MIN_PICK_HEAT: f64 = 0.5;
 pub const MIN_KEEP_HEAT: f64 = 1.0 / 32.0;
 pub const NEW_WORD_TTL_MS: u64 = HALF_LIFE_MS as u64;
 
+/// 「输入码 -> 选中的词」记录上限。同一输入码下真正选过的词只有少数几个，
+/// 2 万条足够覆盖日常用到的输入码。
+pub const MAX_CODE_CHOICES: usize = 20_000;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NewWord {
     pub pinyin: String,
@@ -91,6 +95,8 @@ pub(crate) enum Change {
     ),
     Word(String, Option<HistoryEntry>, HistoryEntry),
     Pair(String, String, Option<HistoryEntry>, HistoryEntry),
+    /// 输入码 -> 选中的词（见 [`Engine::record_code_choice`]）。
+    Code(String, String, Option<HistoryEntry>, HistoryEntry),
     UserWord(String, Option<(String, f64)>, (String, f64)),
     Pending(String, Option<NewWord>, Option<NewWord>),
     Last(String, String),
@@ -138,6 +144,7 @@ pub struct LearningSnapshot {
     words: HashMap<String, HistoryEntry>,
     pairs: UserPairs,
     pending: HashMap<String, NewWord>,
+    codes: UserPairs,
 }
 
 impl LearningSnapshot {
@@ -147,6 +154,7 @@ impl LearningSnapshot {
         write_atomic(
             history,
             &(history_text(&self.words, &self.pairs, &self.pending)
+                + &code_text(&self.codes)
                 + &boundary_text(&self.boundaries)),
         )
         .context("保存输入习惯")?;
@@ -162,6 +170,7 @@ impl Engine {
             words: self.history.read().unwrap().clone(),
             pairs: self.pairs.read().unwrap().clone(),
             pending: self.pending_words.read().unwrap().clone(),
+            codes: self.code_choices.read().unwrap().clone(),
         }
     }
 
@@ -221,6 +230,11 @@ impl Engine {
                     .write()
                     .unwrap()
                     .restore(prev, word, before, after),
+                Change::Code(code, word, before, after) => self
+                    .code_choices
+                    .write()
+                    .unwrap()
+                    .restore(code, word, before, after),
                 Change::UserWord(word, before, after) => {
                     self.lexicon.restore_word(&word, before, after)
                 }
@@ -380,6 +394,20 @@ fn pruned_with_limits(
     (kept_words, kept_pairs)
 }
 
+/// 按衰减阈值与容量上限裁剪「输入码 -> 词」记录，返回按字典序排好的列表。
+pub(crate) fn pruned_code_choices(codes: &UserPairs) -> Vec<(String, String, HistoryEntry)> {
+    pruned_with_limits(&HashMap::new(), codes, 0, MAX_CODE_CHOICES).1
+}
+
+/// 就地裁剪「输入码 -> 词」记录。
+pub(crate) fn prune_code_choices(codes: &mut UserPairs) {
+    let kept = pruned_code_choices(codes);
+    *codes = UserPairs::default();
+    for (code, word, entry) in kept {
+        codes.insert(code, word, entry);
+    }
+}
+
 /// 就地清理已衰减过期的词热度和搭配，并将条目数限制在上限之内。
 pub fn prune_learning(words: &mut HashMap<String, HistoryEntry>, pairs: &mut UserPairs) {
     let (kept_words, kept_pairs) = pruned_history_and_pairs(words, pairs);
@@ -434,6 +462,11 @@ impl UserPairs {
         true
     }
 
+    /// prev 后面记过的全部词（不复制）。
+    pub(crate) fn map_get(&self, prev: &str) -> Option<&HashMap<String, HistoryEntry>> {
+        self.map.get(prev)
+    }
+
     pub fn get(&self, prev: &str, cur: &str) -> Option<HistoryEntry> {
         self.map.get(prev).and_then(|next| next.get(cur)).copied()
     }
@@ -452,6 +485,16 @@ impl UserPairs {
             .get(prev)
             .into_iter()
             .flat_map(|next| next.iter().map(|(cur, entry)| (cur.as_str(), *entry)))
+    }
+
+    /// 只去掉以 word 为后一项的记录（输入码 -> 词），返回去掉了几条。
+    pub fn remove_target(&mut self, word: &str) -> usize {
+        let mut removed = 0;
+        for next in self.map.values_mut() {
+            removed += usize::from(next.remove(word).is_some());
+        }
+        self.map.retain(|_, next| !next.is_empty());
+        removed
     }
 
     /// 去掉和 word 有关的搭配（它在前或在后的都去掉），返回去掉了几条。
@@ -524,7 +567,10 @@ impl LanguageModel for LearnedLm<'_> {
 /// w <词> <次数> <上次使用，epoch 毫秒>
 /// p <前一个词> <后一个词> <次数> <上次使用>
 /// n <待确认新词> <编码> <第一次拼成的时间>
+/// c <输入码> <选中的词> <次数> <上次使用>
 /// ```
+///
+/// 旧版本读到不认识的 `c` 行会跳过，降级后仍能读取其余记录。
 pub(crate) fn history_text(
     words: &HashMap<String, HistoryEntry>,
     pairs: &UserPairs,
@@ -572,6 +618,19 @@ fn heat_text(heat: f64) -> String {
         .to_owned()
 }
 
+/// 「输入码 -> 选中的词」记录，追加在 [`history_text`] 之后。
+pub(crate) fn code_text(codes: &UserPairs) -> String {
+    let mut out = String::new();
+    for (code, word, entry) in pruned_code_choices(codes) {
+        out.push_str(&format!(
+            "c\t{code}\t{word}\t{}\t{}\n",
+            heat_text(entry.count),
+            entry.last_used_ms
+        ));
+    }
+    out
+}
+
 pub(crate) fn boundary_text(rows: &crate::sentence::Boundaries) -> String {
     if rows.is_empty() {
         String::new()
@@ -589,6 +648,7 @@ pub(crate) fn load_history<P: AsRef<Path>>(
     words: &mut HashMap<String, HistoryEntry>,
     pairs: &mut UserPairs,
     pending: &mut HashMap<String, NewWord>,
+    codes: &mut UserPairs,
 ) -> Result<usize> {
     let path = path.as_ref();
     let text = std::fs::read_to_string(path).with_context(|| format!("读取 {}", path.display()))?;
@@ -627,6 +687,12 @@ pub(crate) fn load_history<P: AsRef<Path>>(
                     loaded += 1;
                 }
             }
+            ["c", code, word, count, last] if clean_token(code) && clean_token(word) => {
+                if let Some(e) = entry(count, last) {
+                    codes.insert((*code).to_string(), (*word).to_string(), e);
+                    loaded += 1;
+                }
+            }
             ["n", word, pinyin, timestamp] if clean_token(word) && clean_token(pinyin) => {
                 if let Ok(first_ms) = timestamp.parse() {
                     if pending.len() < MAX_HISTORY_WORDS
@@ -648,6 +714,7 @@ pub(crate) fn load_history<P: AsRef<Path>>(
     }
     anyhow::ensure!(!non_empty || loaded > 0, "没有可识别的学习记录");
     prune_learning(words, pairs);
+    prune_code_choices(codes);
     Ok(loaded)
 }
 
@@ -712,7 +779,10 @@ mod tests {
         let mut w2 = HashMap::new();
         let mut p2 = UserPairs::default();
         let mut n2 = HashMap::new();
-        assert_eq!(load_history(&path, &mut w2, &mut p2, &mut n2).unwrap(), 3);
+        assert_eq!(
+            load_history(&path, &mut w2, &mut p2, &mut n2, &mut UserPairs::default()).unwrap(),
+            3
+        );
         assert_eq!(w2["种地"].count, 3.125);
         assert_eq!(p2.get("发", "给").unwrap().count, 1.0);
         assert_eq!(n2, std::mem::take(&mut pending));

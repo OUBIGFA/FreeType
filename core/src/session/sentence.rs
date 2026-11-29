@@ -37,8 +37,11 @@ impl<'e> Session<'e> {
         let Some(first) = self.candidates.first() else {
             return false;
         };
-        // 用户固定的首选优先于模型，不能在异步刷新时改掉明确排位。
-        if first.pin_position > 0 {
+        // 用户固定的首选、在这串输入下选过的首选都优先于模型，不能在异步刷新时改掉。
+        if first.pin_position > 0
+            || engine.code_choice_heat(&self.input, &first.text, crate::now_ms()) + 1e-3
+                >= crate::learn::MIN_PICK_HEAT
+        {
             return false;
         }
         if first.text == answer.text && first.words == answer.words {
