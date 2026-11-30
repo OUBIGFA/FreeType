@@ -132,9 +132,9 @@ fn keycap_and_calculator_commit() {
     assert!(!session.composing());
 }
 
-/// 分几次选出的词，首次候选收录，第二次进入词库。
+/// 分几次选出的词，不论长短，上屏一次就进词库。
 #[test]
-fn composed_word_is_learned_after_second_use() {
+fn composed_word_is_learned_on_first_use() {
     let lexicon: Arc<dyn Lexicon> = Arc::new(
         MemoryLexicon::from_tsv_str(concat!(
             "shuang\t双\t9000\n",
@@ -172,8 +172,13 @@ fn composed_word_is_learned_after_second_use() {
         let frame = choose_text(&mut session, "阁");
         assert_eq!(frame.commit.as_deref(), Some("霜频阁"));
         assert_eq!(
-            engine.user_words().iter().any(|(_, w, _)| w == "霜频阁"),
-            use_no == 2
+            engine
+                .user_words()
+                .iter()
+                .filter(|(_, w, _)| w == "霜频阁")
+                .count(),
+            1,
+            "第 {use_no} 次"
         );
     }
 
@@ -184,7 +189,7 @@ fn composed_word_is_learned_after_second_use() {
         Some("霜频阁")
     );
 
-    // 超过四个字的是整句，不会一次就进词库
+    // 超过四个字的也是用户自己拼的，同样一次就进词库
     let mut long = with(engine);
     type_keys(&mut long, "womenquwomen");
     choose_text(&mut long, "窝");
@@ -194,12 +199,18 @@ fn composed_word_is_learned_after_second_use() {
     let frame = choose_text(&mut long, "门");
     assert_eq!(frame.commit.as_deref(), Some("窝门区窝门"));
     assert!(
-        !engine
+        engine
             .user_words()
             .iter()
             .any(|(_, w, _)| w == "窝门区窝门"),
-        "整句不该一次就进词库：{:?}",
+        "长自组词也应一次就进词库：{:?}",
         engine.user_words()
+    );
+    let mut again = with(engine);
+    type_keys(&mut again, "womenquwomen");
+    assert_eq!(
+        texts(&mut again).first().map(String::as_str),
+        Some("窝门区窝门")
     );
 }
 

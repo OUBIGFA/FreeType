@@ -27,6 +27,9 @@ use crate::dictfmt;
 /// 报告里最多列多少条出错的行。
 const MAX_REPORTED_ERRORS: usize = 20;
 
+/// [`Store::dictionaries_signature`] 的结果。
+pub type DictionariesSignature = Vec<(String, u64, Option<std::time::SystemTime>)>;
+
 pub struct Store {
     dir: PathBuf,
 }
@@ -468,6 +471,26 @@ impl Store {
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
+    }
+
+    /// 导入词库文件的名字、大小和修改时间：只看目录，不读内容，判断要不要重新建索引。
+    pub fn dictionaries_signature(&self) -> DictionariesSignature {
+        let mut files: Vec<_> = fs::read_dir(self.dict_dir())
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|e| e.to_str()) == Some("txt"))
+            .filter_map(|entry| {
+                let meta = entry.metadata().ok()?;
+                Some((
+                    entry.file_name().to_string_lossy().into_owned(),
+                    meta.len(),
+                    meta.modified().ok(),
+                ))
+            })
+            .collect();
+        files.sort();
+        files
     }
 
     pub fn list_dictionaries(&self) -> Vec<Dictionary> {

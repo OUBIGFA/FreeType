@@ -61,37 +61,29 @@ impl Engine {
         }
     }
 
-    /// 第一次分段拼成短词只候选收录，30 天内用同一码再拼成或直接选中才正式收录。
+    /// 分段拼成的词不论长短，上屏一次就收录（同水杉的「一次置顶」）：「按意群重建时间轴」
+    /// 之后打全或只打前面一段（长词补全）都能直接出来。用户上屏后紧接着退格删掉时，外壳经
+    /// [`crate::session::Session::undo_commit_learning`] 撤销这次学习，等于没拼过。
     pub fn record_composed_word(&self, word: &str, pinyin: &str) {
         let word = &self.lexicon_form(word);
-        let chars = word.chars().count();
-        let mixed_short_word = word.chars().any(|c| c.is_ascii_alphabetic())
-            && chars <= MIXED_WORD_MAX_CHARS
-            && word
-                .chars()
-                .filter(|c| crate::autospace::is_han(*c))
-                .count()
-                <= COMPOSED_WORD_MAX_CHARS;
-        if chars > COMPOSED_WORD_MAX_CHARS && !mixed_short_word {
-            self.record_selection_with_pinyin(word, Some(pinyin));
-            return;
-        }
         let at_ms = now_ms();
         self.record_selection_at(word, at_ms);
         if !self.config.auto_learn || word.is_empty() || pinyin.trim().is_empty() {
             return;
         }
-        if self.confirm_pending(word, pinyin, at_ms, true) || self.lexicon.user_word(word).is_some()
-        {
-            let heat = self
-                .history_heat(word, at_ms)
-                .max(f64::from(self.config.auto_learn_threshold.max(1)));
-            self.add_learned_word(word, pinyin, heat);
-        }
+        self.learn_now(word, pinyin, at_ms);
     }
 
-    /// An explicit block merge always requires a second confirmation, including
-    /// longer names; ordinary automatic sentence learning keeps its own policy.
+    /// 收录用户自己拼成、合并出的词：旧版留下的待确认记录一并去掉，热度至少达到自动学习门槛。
+    fn learn_now(&self, word: &str, pinyin: &str, at_ms: u64) {
+        self.confirm_pending(word, pinyin, at_ms, false);
+        let heat = self
+            .history_heat(word, at_ms)
+            .max(f64::from(self.config.auto_learn_threshold.max(1)));
+        self.add_learned_word(word, pinyin, heat);
+    }
+
+    /// 整句编辑区里明确合并出的词（32 字以内），和分段拼成的词一样上屏一次就收录。
     pub fn record_merged_word(&self, word: &str, pinyin: &str) {
         if !self.config.auto_learn || word.is_empty() || word.chars().count() > 32 {
             return;
@@ -99,14 +91,7 @@ impl Engine {
         let word = self.lexicon_form(word);
         let at = now_ms();
         self.record_selection_at(&word, at);
-        if self.confirm_pending(&word, pinyin, at, true) || self.lexicon.user_word(&word).is_some()
-        {
-            self.add_learned_word(
-                &word,
-                pinyin,
-                f64::from(self.config.auto_learn_threshold.max(1)),
-            );
-        }
+        self.learn_now(&word, pinyin, at);
     }
 
     pub(super) fn confirm_pending(

@@ -140,7 +140,7 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
     def test_learning_does_not_rebuild_imported_dictionary(self):
         _, connection = self.ready()
         dictionary = self.root / "extra.tsv"
-        dictionary.write_text("".join(f"测{i}\tce\t1000\n" for i in range(300000)), encoding="utf-8")
+        dictionary.write_text("".join(f"测{i}\tce shi\t1000\n" for i in range(300000)), encoding="utf-8")
         self.call(connection, "import_dictionary", path=str(dictionary), name="performance")
         config = self.call(connection, "get_config")["config"]
         config["page_size"] = 5
@@ -150,6 +150,52 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         elapsed = [self.type_word(connection) for _ in range(4)]
         self.assertTrue(any(word["word"] == "你好" for word in self.call(connection, "list_user_words")["user_words"]))
         self.assertLess(max(elapsed), 0.15, f"Learning rebuilt the imported dictionary: {elapsed}")
+
+    def test_dictionary_changes_keep_input_responsive(self):
+        # Import, disable, enable and remove a large dictionary from the settings
+        # connection while another connection keeps typing. Parsing, writing and
+        # indexing belong to the background thread; the input thread only swaps.
+        import threading
+        self.env["FREETYPE_RESOURCE_DIR"] = str(ROOT / ".local/data")
+        (self.data / "config.json").write_text("{}", encoding="utf-8")
+        _, connection = self.ready()
+        admin = self.connect()
+        self.call(admin, "hello", session=False, app="FreeType.exe")
+        dictionary = self.root / "large-import.tsv"
+        dictionary.write_text("".join(f"测{i}\tce shi\t1000\n" for i in range(300000)), encoding="utf-8")
+        for op, fields in [
+            ("import_dictionary", {"path": str(dictionary), "name": "large"}),
+            ("update_dictionary", {"name": "large", "new_name": "large", "enabled": False, "description": ""}),
+            ("update_dictionary", {"name": "large", "new_name": "large", "enabled": True, "description": ""}),
+            ("remove_dictionary", {"name": "large"}),
+        ]:
+            done, answer = threading.Event(), {}
+            def change():
+                answer["response"] = self.call(admin, op, **fields)
+                done.set()
+            worker = threading.Thread(target=change)
+            worker.start()
+            elapsed = []
+            while not done.is_set() or not elapsed:
+                # Every request on the typing connection counts, including the reset
+                # that may be the one queued behind the settings change.
+                started = time.perf_counter()
+                self.call(connection, "reset", commit=False)
+                elapsed.append(time.perf_counter() - started)
+                for char in "nihao":
+                    started = time.perf_counter()
+                    for preview in (True, False):
+                        self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": preview})
+                    elapsed.append(time.perf_counter() - started)
+            worker.join()
+            self.assertTrue(answer["response"]["ok"], answer)
+            self.assertLess(max(elapsed), 0.2, f"{op} blocked input for {max(elapsed):.3f} seconds")
+            self.call(connection, "reset", commit=False)
+            for char in "ceshi":
+                frame = self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": False})["frame"]
+            imported = any(text.startswith("测") and text[1:].isdigit() for text in frame["candidates"])
+            visible = op == "import_dictionary" or fields.get("enabled") is True
+            self.assertEqual(imported, visible, (op, fields, frame["candidates"][:8]))
 
     def test_switching_large_main_dictionary_keeps_input_responsive(self):
         # A text dictionary owns many allocations. Replacing it must not free them

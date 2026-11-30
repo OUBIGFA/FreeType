@@ -4,15 +4,7 @@ use super::*;
 impl Host {
     /// 给只有词语的词条注音：读正在用的词库文件，只收要用到的词和字。
     pub(super) fn reading(&self, words: &[String]) -> Box<dyn dictfmt::Reading> {
-        let path = Path::new(&self.lexicon_in_use);
-        // 默认词库只有编译索引（随安装包或更新包）；注音读同名的文本词库（若存在）。
-        let source = if path.extension().is_some_and(|ext| ext == "ftd") {
-            path.with_extension("tsv")
-        } else {
-            path.into()
-        };
-        let text = std::fs::read_to_string(source).unwrap_or_default();
-        Box::new(LexiconReading::from_tsv(&text, words))
+        reading_from(Path::new(&self.lexicon_in_use), words)
     }
 
     pub(super) fn add_user_word(&mut self, word: String, pinyin: String) -> Response {
@@ -311,4 +303,16 @@ impl Host {
             ..Response::ok()
         }
     }
+}
+
+/// 按主词库给只有词语的行注音；导入词库在后台线程调用，不借用宿主。
+pub(super) fn reading_from(lexicon: &Path, words: &[String]) -> Box<dyn dictfmt::Reading> {
+    // 默认词库只有编译索引（随安装包或更新包）；注音读同名的文本词库（若存在）。
+    let source = if lexicon.extension().is_some_and(|ext| ext == "ftd") {
+        lexicon.with_extension("tsv")
+    } else {
+        lexicon.into()
+    };
+    let text = std::fs::read_to_string(source).unwrap_or_default();
+    Box::new(LexiconReading::from_tsv(&text, words))
 }

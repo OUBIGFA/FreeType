@@ -22,10 +22,6 @@ impl Host {
                 | Request::ImportQuickPhrases { .. }
                 | Request::SetCommonPhrases { .. }
                 | Request::ImportCommonPhrases { .. }
-                | Request::ImportDictionary { .. }
-                | Request::RemoveDictionary { .. }
-                | Request::UpdateDictionary { .. }
-                | Request::DeleteDictionaryEntries { .. }
                 | Request::ImportSyncSettings { .. }
                 | Request::ResetSyncRecords
                 | Request::ImportLearning { .. }
@@ -421,25 +417,11 @@ impl Host {
                         ..ImportReport::default()
                     }),
             ),
-            Request::ImportDictionary { path, name } => {
-                let reading = |words: &[String]| self.reading(words);
-                let response = Self::report(self.store.import_dictionary(
-                    Path::new(&path),
-                    &name,
-                    &reading,
-                ));
-                if response.ok {
-                    self.refresh_dictionary_candidates();
-                }
-                response
-            }
-            Request::RemoveDictionary { name } => {
-                if let Err(error) = self.store.remove_dictionary(&name) {
-                    return Response::error(error);
-                }
-                self.refresh_dictionary_candidates();
-                Response::ok()
-            }
+            // 词库管理在后台读写、建索引并自行登记修改，见 Host::dictionary_job
+            request @ (Request::ImportDictionary { .. }
+            | Request::RemoveDictionary { .. }
+            | Request::UpdateDictionary { .. }
+            | Request::DeleteDictionaryEntries { .. }) => self.run_inline(&request),
             Request::QueryDictionary {
                 name,
                 query,
@@ -452,35 +434,6 @@ impl Host {
                 },
                 Err(error) => Response::error(error),
             },
-            Request::UpdateDictionary {
-                name,
-                new_name,
-                enabled,
-                description,
-            } => {
-                if let Err(error) =
-                    self.store
-                        .update_dictionary(&name, &new_name, enabled, &description)
-                {
-                    return Response::error(error);
-                }
-                self.refresh_dictionary_candidates();
-                Response {
-                    dictionaries: Some(self.store.list_dictionaries()),
-                    ..Response::ok()
-                }
-            }
-            Request::DeleteDictionaryEntries { name, entries } => {
-                let removed = match self.store.delete_dictionary_entries(&name, &entries) {
-                    Ok(n) => n,
-                    Err(error) => return Response::error(error),
-                };
-                self.refresh_dictionary_candidates();
-                Self::report(Ok(ImportReport {
-                    added: removed,
-                    ..ImportReport::default()
-                }))
-            }
             Request::ExportUserDictionary { path } => {
                 let Some(engine) = self.engine.as_deref() else {
                     return Response::error("词库还在载入，请稍后再试");

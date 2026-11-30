@@ -4,6 +4,7 @@ use std::sync::Arc;
 use wowtype_core::{BigramLm, Engine, MemoryLexicon};
 
 fn host(name: &str) -> Host {
+    isolate_local_files();
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -489,4 +490,13 @@ fn reset_sync_records_and_ignore_records_restore_recover_from_corrupt_records() 
 
     let _ = std::fs::remove_dir_all(a.data_dir());
     let _ = std::fs::remove_dir_all(b.data_dir());
+}
+
+/// 宿主的日志和缓存默认写进本机正在使用的输入法目录；本测试进程只设一次，改到临时目录。
+fn isolate_local_files() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("freetype-server-it-{}", std::process::id()));
+        std::env::set_var("FREETYPE_DATA_DIR", dir);
+    });
 }

@@ -59,6 +59,11 @@ impl Tasks {
         self.apply = Some(apply);
     }
 
+    /// 有主循环接收 [`Apply`]：后台结果能交回引擎线程。
+    pub fn has_main_loop(&self) -> bool {
+        self.apply.is_some()
+    }
+
     pub fn submit(&self, job: Job, reply: Option<Sender<Response>>) {
         self.pending.state.lock().unwrap().0 += 1;
         let queue = self.queue.get_or_init(|| {

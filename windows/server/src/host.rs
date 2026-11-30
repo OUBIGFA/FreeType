@@ -26,6 +26,7 @@ use freetype_protocol::{
     DefaultMode, Frame, ImportReport, Key, Mode, Request, Response, Status, UserWord,
     PROTOCOL_VERSION,
 };
+use wowtype_core::lexicon::ExtraWords;
 use wowtype_core::msime;
 use wowtype_core::Engine;
 
@@ -136,6 +137,8 @@ pub struct Host {
     last_input: Option<std::time::Instant>,
     /// 同步计算、同步记录登记和旧引擎释放的后台线程。
     tasks: crate::tasks::Tasks,
+    /// 当前引擎里的导入词库来自哪一版文件；None 表示还没核对过（刚换了引擎）。
+    dictionaries: Option<crate::store::DictionariesSignature>,
 }
 
 impl Drop for Host {
@@ -211,6 +214,7 @@ impl Host {
             desktop: None,
             last_bar: None,
             lexicon_in_use: String::new(),
+            dictionaries: None,
             lexicon_change: None,
             dirty: false,
             saver: crate::saver::Saver::default(),
@@ -342,6 +346,8 @@ impl Host {
                     self.discard_engine(previous);
                 }
                 self.engine_error = None;
+                // 载入线程已按当时的文件建好导入词库；之后若有变化由 apply_dictionaries 在后台补上
+                self.dictionaries = None;
                 self.apply_user_data();
                 self.prepare_prediction();
             }

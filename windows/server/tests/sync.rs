@@ -5,6 +5,7 @@ use std::sync::Arc;
 use wowtype_core::{BigramLm, Engine, MemoryLexicon};
 
 fn test_host(name: &str) -> (Host, PathBuf) {
+    isolate_local_files();
     let dir = std::env::temp_dir().join(format!("sync-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut host = Host::new(Store::new(dir.clone()));
@@ -204,4 +205,13 @@ fn backup_accepts_connection_and_embedded_sync_metadata_without_reexporting_them
     assert!(cloud.get("sync_metadata").is_none());
     drop(host);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 宿主的日志和缓存默认写进本机正在使用的输入法目录；本测试进程只设一次，改到临时目录。
+fn isolate_local_files() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("freetype-server-it-{}", std::process::id()));
+        std::env::set_var("FREETYPE_DATA_DIR", dir);
+    });
 }

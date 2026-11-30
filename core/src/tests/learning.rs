@@ -274,7 +274,7 @@ fn auto_learn_promotes_word() {
 }
 
 #[test]
-fn composed_word_is_learned_on_second_use() {
+fn composed_word_is_learned_on_first_use() {
     let lexicon: Arc<dyn Lexicon> = Arc::new(
         MemoryLexicon::from_tsv_str(
             "shuang\t双\t10000\nshuang\t霜\t500\npin\t拼\t8000\npin\t频\t500\n\
@@ -286,23 +286,23 @@ fn composed_word_is_learned_on_second_use() {
     let e = Engine::new(lexicon, lm);
     assert!(!e.input("shuangpinge").iter().any(|c| c.text == "霜频阁"));
 
-    e.record_composed_word("霜频阁", "shuang pin ge");
-    assert!(e.user_words().is_empty());
+    // 分段拼成一次就收录，不再等第二次确认
     e.record_composed_word("霜频阁", "shuang pin ge");
     assert_eq!(e.user_words().len(), 1);
     assert_eq!(e.input("shuangpinge")[0].text, "霜频阁");
+    e.record_composed_word("霜频阁", "shuang pin ge");
+    assert_eq!(e.user_words().len(), 1, "再拼一次不重复收录");
 }
 
 #[test]
-fn long_composed_sentence_still_needs_repeats() {
+fn long_composed_phrase_is_learned_on_first_use() {
     let lexicon: Arc<dyn Lexicon> =
         Arc::new(MemoryLexicon::from_tsv_str("ni hao\t你好\t10000\n").unwrap());
     let lm: Arc<dyn LanguageModel> = Arc::new(BigramLm::default());
     let e = Engine::new(lexicon, lm);
-    // 先选句首词再选剩下的长句：不当造词，一次不进词库
+    // 分段拼成的长词也是用户自己组的：一次就收录，再拼不重复
     e.record_composed_word("我今天去学校了", "wo jin tian qu xue xiao le");
-    assert!(e.user_words().is_empty());
-    e.record_composed_word("我今天去学校了", "wo jin tian qu xue xiao le");
+    assert_eq!(e.user_words().len(), 1);
     e.record_composed_word("我今天去学校了", "wo jin tian qu xue xiao le");
     assert_eq!(e.user_words().len(), 1);
 }

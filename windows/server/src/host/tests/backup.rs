@@ -889,9 +889,15 @@ fn mixed_learning_is_visible_and_restored_by_all_settings_backup() {
                 .map(str::trim_start),
             Some("打 tag")
         );
+        // 分段拼成一次就收录，第二次不重复
         assert_eq!(
-            source.user_words().iter().any(|word| word.word == "打tag"),
-            trial == 2
+            source
+                .user_words()
+                .iter()
+                .filter(|word| word.word == "打tag")
+                .count(),
+            1,
+            "第 {trial} 次"
         );
     }
     let listed = serde_json::to_value(source.handle(1, Request::ListUserWords)).unwrap();

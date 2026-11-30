@@ -9,6 +9,49 @@ pub(crate) fn user_dict_text(words: &[(String, String, f64)]) -> String {
     out
 }
 
+/// 导入的词库及其索引。几十万条时建索引要几百毫秒，所以在后台线程用 [`ExtraWords::prepare`]
+/// 建好，再在引擎线程用 [`UserLexicon::install_extra_words`] 换上。
+#[derive(Default)]
+pub struct ExtraWords {
+    words: Vec<(String, String, f64)>,
+    snapshot: Arc<MemoryLexicon>,
+}
+
+fn valid_extra_words(words: Vec<(String, String, f64)>) -> Vec<(String, String, f64)> {
+    words
+        .into_iter()
+        .filter(|(pinyin, word, _)| !word.is_empty() && parse_pinyin_keys(pinyin).is_ok())
+        .collect()
+}
+
+impl ExtraWords {
+    /// 去掉读音不合法的词条，建好查询和模糊音索引；可在任何线程调用。
+    pub fn prepare(words: Vec<(String, String, f64)>) -> Self {
+        Self::build(valid_extra_words(words))
+    }
+
+    fn build(words: Vec<(String, String, f64)>) -> Self {
+        let mut snapshot = MemoryLexicon::new();
+        for (pinyin, word, freq) in &words {
+            let _ = snapshot.insert(pinyin, word, *freq);
+        }
+        // 第一次模糊匹配也不能把导入词库的索引构建推给按键线程。
+        snapshot.prepare_fuzzy();
+        Self {
+            words,
+            snapshot: Arc::new(snapshot),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+}
+
 impl UserLexicon {
     pub fn new(base: Arc<dyn Lexicon>) -> Self {
         Self {
@@ -122,6 +165,15 @@ impl UserLexicon {
         match before {
             Some((code, freq)) => self.add(&code, word, freq).is_ok(),
             None => self.remove(word),
+        }
+    }
+
+    /// 逐条看学到的词（读音、词、频次），不复制整张表；按键路径上用。
+    pub(crate) fn visit_words(&self, mut visit: impl FnMut(&str, &str, f64)) {
+        if let Ok(words) = self.words.read() {
+            for (pinyin, word, freq) in words.iter() {
+                visit(pinyin, word, *freq);
+            }
         }
     }
 
@@ -348,29 +400,39 @@ impl UserLexicon {
 
     /// 整份替换导入的词库：(空格分音节的拼音, 词, 频次)。拼音不合法的跳过，返回收下的条数。
     pub fn set_extra_words(&self, words: Vec<(String, String, f64)>) -> usize {
-        let words: Vec<_> = words
-            .into_iter()
-            .filter(|(pinyin, word, _)| !word.is_empty() && parse_pinyin_keys(pinyin).is_ok())
-            .collect();
+        let words = valid_extra_words(words);
         let count = words.len();
         if self.extra.read().is_ok_and(|existing| *existing == words) {
             return count;
         }
-        let mut snapshot = MemoryLexicon::new();
-        for (pinyin, word, freq) in &words {
-            let _ = snapshot.insert(pinyin, word, *freq);
-        }
-        // 第一次模糊匹配也不能把导入词库的索引构建推给按键线程。
-        snapshot.prepare_fuzzy();
-        if let Ok(mut slot) = self.extra.write() {
-            *slot = words;
-        }
-        if let Ok(mut slot) = self.extra_snapshot.write() {
-            *slot = Arc::new(snapshot);
-        }
+        self.install_extra_words(ExtraWords::build(words));
+        count
+    }
+
+    /// 换上在别处建好的导入词库，返回换下来的旧词库。只换指针（毫秒级），
+    /// 几十万条的旧索引由调用方交给后台线程释放，不在按键线程析构。
+    pub fn install_extra_words(&self, prepared: ExtraWords) -> ExtraWords {
+        let ExtraWords { words, snapshot } = prepared;
+        let words = self
+            .extra
+            .write()
+            .map(|mut slot| std::mem::replace(&mut *slot, words))
+            .unwrap_or_default();
+        let snapshot = self
+            .extra_snapshot
+            .write()
+            .map(|mut slot| std::mem::replace(&mut *slot, snapshot))
+            .unwrap_or_default();
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        count
+        ExtraWords { words, snapshot }
+    }
+
+    /// 现在用的导入词库是否和这份一样（不复制词表）。
+    pub fn has_extra_words(&self, prepared: &ExtraWords) -> bool {
+        self.extra
+            .read()
+            .is_ok_and(|existing| *existing == prepared.words)
     }
 
     pub fn extra_words(&self) -> Vec<(String, String, f64)> {

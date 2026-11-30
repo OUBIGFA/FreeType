@@ -122,6 +122,11 @@ pub fn load_engine_from(
         }
     }
     stage("学习记录");
+    // 导入词库的索引也在载入线程建好，交接引擎后不必在引擎线程重建。
+    engine
+        .lexicon()
+        .install_extra_words(super::settings_requests::prepared_dictionaries(&store).1);
+    stage("导入词库");
     // 用户导入的模型优先；不可用时仍可使用随安装包发布的固定模型。
     let external = store.dir().join("wetype").join("nlrgpt2_nnlm.bin");
     for model in [external, resources.join("nnlm.bin")] {

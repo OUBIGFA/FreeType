@@ -281,3 +281,25 @@ fn model_promotes_an_existing_homophone_without_erasing_the_learned_first_choice
     assert_eq!(at, 1);
     assert_eq!(s.select(at).commit.as_deref(), Some("置顶"));
 }
+
+#[test]
+fn corrected_reading_stays_behind_an_exact_first_candidate() {
+    // 打的是完整、正确的拼音（nihao），模型改了读音（ni hai）给出的整句只排第二
+    let (e, d) = setup();
+    let mut s = Session::with_engine(&e);
+    for c in "nihao".chars() {
+        s.key(&Key::char(c));
+    }
+    let q = d.query.lock().unwrap().clone().unwrap();
+    *d.answer.lock().unwrap() = Some(Answer {
+        uncertain: Vec::new(),
+        key: q.key,
+        text: "你还".into(),
+        pinyin: "ni hai".into(),
+        words: vec![("你".into(), "ni".into()), ("还".into(), "hai".into())],
+    });
+    assert!(s.refresh_enhancement());
+    assert_eq!(s.candidates()[0].text, "你好");
+    assert_eq!(s.candidates()[1].text, "你还");
+    assert_eq!(s.key(&Key::char(' ')).commit.as_deref(), Some("你好"));
+}

@@ -56,6 +56,12 @@ pub fn local_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("FREETYPE_DATA_DIR") {
         return PathBuf::from(dir).join("local");
     }
+    // 单元测试不能写进本机正在使用的输入法的日志和词库校验缓存
+    if cfg!(test) {
+        return std::env::temp_dir()
+            .join(format!("freetype-server-test-{}", std::process::id()))
+            .join("local");
+    }
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)

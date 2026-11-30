@@ -130,7 +130,7 @@ impl<'e> Session<'e> {
                 && !tail_pinyin.is_empty()
                 && self.selections.iter().all(|s| !s.pinyin.is_empty())
             {
-                // 短词需再次确认；更长的整句仍按普通次数学习。
+                // 短词上屏一次就收录；更长的整句仍按普通次数学习。
                 let mut pinyin = String::new();
                 for selection in &self.selections {
                     pinyin.push_str(&selection.pinyin);
@@ -212,6 +212,8 @@ impl<'e> Session<'e> {
             pinyin
         };
         engine.record_composed_word(word, reading);
+        // 拼出来的词也按这串输入记一次选择：下次打同一串时它排第一
+        engine.record_code_choice(&self.input, word);
     }
 
     /// 上屏 text（空的不上屏，frame 取走），清空编辑区。

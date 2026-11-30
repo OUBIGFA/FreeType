@@ -298,24 +298,17 @@ fn boundary_and_pending_learning_sync_replay_does_not_multiply_or_revive_deletio
             .ok
     );
     assert_eq!(b.engine.as_ref().unwrap().sentence_boundaries().len(), 1);
-    assert!(!b
-        .engine
-        .as_ref()
-        .unwrap()
-        .user_words()
-        .iter()
-        .any(|(_, w, _)| w == "你好世界"));
-    b.engine
-        .as_ref()
-        .unwrap()
-        .record_merged_word("你好世界", "ni hao shi jie");
-    assert!(b
-        .engine
-        .as_ref()
-        .unwrap()
-        .user_words()
-        .iter()
-        .any(|(_, w, _)| w == "你好世界"));
+    // 合并出的词一次就收录；重复合并同一份同步文件不会让它多出一条
+    assert_eq!(
+        b.engine
+            .as_ref()
+            .unwrap()
+            .user_words()
+            .iter()
+            .filter(|(_, w, _)| w == "你好世界")
+            .count(),
+        1
+    );
     cleanup(&a);
     cleanup(&b);
 }

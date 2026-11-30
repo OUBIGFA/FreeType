@@ -282,23 +282,24 @@ fn changing_letters_preserves_nonoverlapping_confirmation() {
 }
 
 #[test]
-fn merged_name_needs_second_confirmation_even_after_backup() {
+fn merged_name_is_learned_at_once_and_survives_backup() {
     let e = engine();
+    // 明确合并出的词一次就收录
     e.record_merged_word("我喜欢你", "wo xi huan ni");
-    assert!(e.user_words().iter().all(|(_, w, _)| w != "我喜欢你"));
+    assert!(e.user_words().iter().any(|(_, w, _)| w == "我喜欢你"));
     let backup = e.export_learning().unwrap();
     let restored = engine();
     restored.import_learning(&backup).unwrap();
     restored.import_learning(&backup).unwrap();
-    assert!(restored
-        .user_words()
-        .iter()
-        .all(|(_, w, _)| w != "我喜欢你"));
-    restored.record_merged_word("我喜欢你", "wo xi huan ni");
-    assert!(restored
-        .user_words()
-        .iter()
-        .any(|(_, w, _)| w == "我喜欢你"));
+    assert_eq!(
+        restored
+            .user_words()
+            .iter()
+            .filter(|(_, w, _)| w == "我喜欢你")
+            .count(),
+        1,
+        "重复导入备份不会多出一条"
+    );
 }
 
 #[test]

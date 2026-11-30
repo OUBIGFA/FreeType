@@ -69,6 +69,9 @@ impl Host {
 
     /// 同步导出、预览、合并的后台工作；其他请求返回 None，照常在引擎线程处理。
     pub(super) fn sync_job(&self, request: &Request) -> Option<Result<Job, Response>> {
+        if let Some(job) = self.dictionary_job(request) {
+            return Some(Ok(job));
+        }
         let job: Result<Job, String> = match request {
             Request::ExportSyncSettings { path } => {
                 self.sync_snapshot().map(|(text, report, stamp, store)| {

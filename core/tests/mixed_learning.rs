@@ -121,8 +121,7 @@ fn explicitly_sensitive_session_does_not_learn_raw_letters() {
 #[test]
 fn segmented_mixed_word_is_learned_under_the_complete_input() {
     let engine = new_engine();
-    choose_mixed(&engine);
-    assert!(engine.user_words().is_empty());
+    // 分段拼成一次就收录
     choose_mixed(&engine);
     assert!(
         engine
@@ -143,7 +142,7 @@ fn segmented_mixed_word_is_learned_under_the_complete_input() {
             .any(|candidate| candidate.text == "打tag"),
         "不能错误地只绑定中文部分"
     );
-    assert_eq!(engine.history_count("打tag"), 2);
+    assert_eq!(engine.history_count("打tag"), 1, "拼过一次就记一次");
 }
 
 #[test]
@@ -218,8 +217,8 @@ fn mixed_words_history_and_pairs_survive_restart_and_backup() {
     let restarted = new_engine();
     restarted.load_user_dict(&words).unwrap();
     restarted.load_history(&history).unwrap();
-    assert!(restarted.user_words().is_empty());
-    // The first use must survive restart to confirm the same code on the next use.
+    // The word composed once is already learned and survives restart.
+    assert_eq!(restarted.input("datag")[0].text, "打tag");
     choose_mixed(&restarted);
     assert_eq!(restarted.input("datag")[0].text, "打tag");
     assert_eq!(restarted.history_count("打tag"), 2);

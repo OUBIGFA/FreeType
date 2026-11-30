@@ -19,6 +19,7 @@ pub mod ffi;
 pub mod graph;
 pub mod input_tools;
 pub mod learn;
+mod learned_recall;
 pub mod lexicon;
 pub mod llama;
 pub mod lm;
@@ -143,11 +144,6 @@ pub struct EngineConfig {
 /// （自然对数，和语言模型的分数同一个尺度）。见 [`Engine::word_lm_context_score`]。
 pub const MERGED_PAIR_SCORE: f64 = 1.5;
 
-/// 分几次选出来的词，多长以内按二次确认收录（人名、术语、成语大多在四个字以内）。
-pub const COMPOSED_WORD_MAX_CHARS: usize = 4;
-/// 混输短词按汉字数判断，同时沿用英文候选的长度范围，避免把长句当作造词。
-const MIXED_WORD_MAX_CHARS: usize = 32;
-
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
@@ -231,6 +227,8 @@ pub struct Engine {
     /// 束搜索查表结果的跨按键缓存，见 [`lexicon::MemoLexicon`]。
     lookup_memo: lexicon::LookupMemo,
     input_tools: OnceLock<input_tools::InputTools>,
+    /// 学到的词按读音长度分组的索引，见 [`learned_recall`]。
+    learned_index: std::sync::Mutex<learned_recall::LearnedIndex>,
 }
 
 impl Engine {
@@ -260,6 +258,7 @@ impl Engine {
             nnlm: RwLock::new(None),
             nnlm_path: RwLock::new(None),
             lookup_memo: lexicon::LookupMemo::default(),
+            learned_index: Default::default(),
         }
     }
 
@@ -370,6 +369,7 @@ impl Engine {
         } else {
             let mut found = self.pinyin_candidates(raw, None, true, at_ms)?;
             self.add_mixed_english(raw, at_ms, &mut found)?;
+            self.add_learned_typo_recall(raw, at_ms, &mut found);
             found
         };
         self.prepend_custom_codes(raw, at_ms, &mut result);

@@ -41,27 +41,116 @@ impl Host {
         engine.lexicon().set_custom_tsv(&phrases);
     }
 
-    pub(super) fn apply_dictionaries(&self) {
+    /// 重新读入导入词库。几十万条时读盘、建索引要几百毫秒：有主循环时放到后台任务线程，
+    /// 引擎线程只交换建好的索引；没有主循环（单元测试）时就地完成。文件没变就什么都不做。
+    pub(super) fn apply_dictionaries(&mut self) {
+        let store = Store::new(self.store.dir().to_path_buf());
+        if self.dictionaries.as_ref() == Some(&store.dictionaries_signature()) {
+            return;
+        }
+        if !self.tasks.has_main_loop() {
+            let (signature, prepared) = prepared_dictionaries(&store);
+            self.install_dictionaries(signature, prepared);
+            return;
+        }
+        self.tasks.submit(
+            Box::new(move || {
+                let (signature, prepared) = prepared_dictionaries(&store);
+                Step::Apply(Box::new(move |host: &mut Host| {
+                    host.install_dictionaries(signature, prepared);
+                    Response::ok()
+                }))
+            }),
+            None,
+        );
+    }
+
+    /// 引擎线程：换上后台建好的导入词库并刷新各输入框的候选；内容没变就不换，
+    /// 免得白白清掉查询缓存。换下的旧索引交给后台线程释放。
+    pub(super) fn install_dictionaries(
+        &mut self,
+        signature: crate::store::DictionariesSignature,
+        prepared: ExtraWords,
+    ) {
         let Some(engine) = self.engine.as_deref() else {
             return;
         };
-        let words = self
-            .store
-            .load_dictionaries()
-            .into_iter()
-            .flat_map(|(_, entries)| entries)
-            .map(|e| (e.pinyin, e.word, f64::from(e.weight.max(1))))
-            .collect();
-        engine.lexicon().set_extra_words(words);
-    }
-
-    pub(super) fn refresh_dictionary_candidates(&mut self) {
-        self.apply_dictionaries();
+        self.dictionaries = Some(signature);
+        if engine.lexicon().has_extra_words(&prepared) {
+            return;
+        }
+        let previous = engine.lexicon().install_extra_words(prepared);
+        self.tasks.submit(
+            Box::new(move || {
+                drop(previous);
+                Step::Done
+            }),
+            None,
+        );
         for client in self.clients.values_mut() {
             client.pending = None;
             client.state.session.refresh_candidates();
             client.state.dismiss_prediction();
         }
+    }
+
+    /// 词库管理请求（导入、改名启停、删词条、删除）：改文件和建索引都在后台任务线程，
+    /// 回到引擎线程只交换索引、登记修改。主循环经 [`Host::dispatch`] 提交，
+    /// 直接调用 [`Host::handle`] 时由 [`Host::run_inline`] 就地执行同一份工作。
+    pub(super) fn dictionary_job(&self, request: &Request) -> Option<Job> {
+        let store = Store::new(self.store.dir().to_path_buf());
+        let change: Box<dyn FnOnce(&Store) -> Response + Send> = match request.clone() {
+            Request::ImportDictionary { path, name } => {
+                let lexicon = PathBuf::from(&self.lexicon_in_use);
+                Box::new(move |store| {
+                    let reading =
+                        |words: &[String]| super::data_requests::reading_from(&lexicon, words);
+                    Self::report(store.import_dictionary(Path::new(&path), &name, &reading))
+                })
+            }
+            Request::RemoveDictionary { name } => {
+                Box::new(move |store| match store.remove_dictionary(&name) {
+                    Ok(()) => Response::ok(),
+                    Err(error) => Response::error(error),
+                })
+            }
+            Request::UpdateDictionary {
+                name,
+                new_name,
+                enabled,
+                description,
+            } => Box::new(move |store| {
+                match store.update_dictionary(&name, &new_name, enabled, &description) {
+                    Ok(_) => Response {
+                        dictionaries: Some(store.list_dictionaries()),
+                        ..Response::ok()
+                    },
+                    Err(error) => Response::error(error),
+                }
+            }),
+            Request::DeleteDictionaryEntries { name, entries } => Box::new(move |store| {
+                Self::report(
+                    store
+                        .delete_dictionary_entries(&name, &entries)
+                        .map(|removed| ImportReport {
+                            added: removed,
+                            ..ImportReport::default()
+                        }),
+                )
+            }),
+            _ => return None,
+        };
+        Some(Box::new(move || {
+            let response = change(&store);
+            if !response.ok {
+                return Step::Reply(response);
+            }
+            let (signature, prepared) = prepared_dictionaries(&store);
+            Step::Apply(Box::new(move |host: &mut Host| {
+                host.install_dictionaries(signature, prepared);
+                host.after_edit(response, true, true, false)
+            }))
+        }))
     }
 
     /// 开着上屏联想：提前建好它的词频表（只建一次），免得第一次联想时那个键卡一下。
@@ -235,4 +324,20 @@ impl Host {
             ..result.map_or_else(Response::error, |()| Response::ok())
         }
     }
+}
+
+/// 全部启用的导入词库，建好索引，连同读文件前的目录签名；只读文件，可在后台线程调用。
+pub(crate) fn prepared_dictionaries(
+    store: &Store,
+) -> (crate::store::DictionariesSignature, ExtraWords) {
+    let signature = store.dictionaries_signature();
+    let prepared = ExtraWords::prepare(
+        store
+            .load_dictionaries()
+            .into_iter()
+            .flat_map(|(_, entries)| entries)
+            .map(|e| (e.pinyin, e.word, f64::from(e.weight.max(1))))
+            .collect(),
+    );
+    (signature, prepared)
 }

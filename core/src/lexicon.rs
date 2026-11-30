@@ -27,6 +27,7 @@ mod memory;
 use memory::*;
 mod user;
 pub(crate) use user::user_dict_text;
+pub use user::ExtraWords;
 mod matching;
 pub(crate) use matching::fuzzy_query_key;
 use matching::*;
@@ -534,6 +535,31 @@ mod tests {
         let found = lex.lookup(&[xian.query(false)]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].word, "先");
+    }
+
+    #[test]
+    fn imported_words_are_built_elsewhere_and_only_swapped_in() {
+        let lex = UserLexicon::new(Arc::new(MemoryLexicon::new()));
+        let q = [Syllable::from_text("ni").unwrap().query(false)];
+        let before = lex.generation();
+        // 索引在别的线程建好；交换只换指针，旧的一份交还调用方另行释放
+        let prepared = std::thread::spawn(|| {
+            ExtraWords::prepare(vec![
+                ("ni".into(), "泥".into(), 100.0),
+                ("not pinyin".into(), "坏".into(), 1.0),
+            ])
+        })
+        .join()
+        .unwrap();
+        assert_eq!(prepared.len(), 1, "读音不合法的词条在准备时就去掉");
+        let previous = lex.install_extra_words(prepared);
+        assert!(previous.is_empty());
+        assert!(lex.generation() > before, "换了导入词库，查询缓存要失效");
+        assert_eq!(lex.lookup(&q)[0].word, "泥");
+        assert_eq!(lex.extra_words().len(), 1);
+        let previous = lex.install_extra_words(ExtraWords::prepare(Vec::new()));
+        assert_eq!(previous.len(), 1);
+        assert!(lex.lookup(&q).is_empty());
     }
 
     #[test]

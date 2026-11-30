@@ -505,3 +505,44 @@ fn add_user_word_accepts_tones_and_uppercase() {
         .any(|c| c == "女侠"));
     cleanup(&host);
 }
+
+#[test]
+fn dictionary_changes_run_beside_typing_and_answer_after_the_swap() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    let mut host = host("dictionary-background");
+    let path = host.data_dir().join("source.txt");
+    std::fs::create_dir_all(host.data_dir()).unwrap();
+    std::fs::write(&path, "韵酒\tyun jiu\t10000\n").unwrap();
+    let (apply_tx, apply_rx) = channel();
+    host.set_apply_channel(apply_tx);
+    // 占住后台线程：导入排在后面，按键照常处理，不等读文件和建索引。
+    let (release, blocked) = channel::<()>();
+    host.tasks.submit(
+        Box::new(move || {
+            let _ = blocked.recv();
+            Step::Done
+        }),
+        None,
+    );
+    let (reply, imported) = channel();
+    host.dispatch(
+        1,
+        Request::ImportDictionary {
+            path: path.display().to_string(),
+            name: "饮品".into(),
+        },
+        reply,
+    );
+    assert_eq!(typing(&mut host, "nihao").candidates[0], "你好");
+    assert!(imported.try_recv().is_err(), "导入不应在引擎线程里完成");
+    release.send(()).unwrap();
+    // 建好的索引交回引擎线程交换后才应答，应答以后就能打出来。
+    let apply = apply_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(imported.try_recv().is_err());
+    apply(&mut host);
+    assert!(imported.recv_timeout(Duration::from_secs(10)).unwrap().ok);
+    assert!(host.handle(1, Request::Reset { commit: false }).ok);
+    assert_eq!(typing(&mut host, "yunjiu").candidates[0], "韵酒");
+    cleanup(&host);
+}

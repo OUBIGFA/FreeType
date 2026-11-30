@@ -381,7 +381,7 @@ pub fn keyboard_neighbors(letter: u8) -> &'static [u8] {
     }
 }
 
-fn is_neighbor(a: u8, b: u8) -> bool {
+pub(crate) fn is_neighbor(a: u8, b: u8) -> bool {
     keyboard_neighbors(a).contains(&b)
 }
 

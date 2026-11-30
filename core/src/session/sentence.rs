@@ -47,6 +47,19 @@ impl<'e> Session<'e> {
         if first.text == answer.text && first.words == answer.words {
             return false;
         }
+        // 打的是完整、正确的拼音且首选就按它读时，模型改了读音（xide 读成 xi di 的「洗地」）的结果
+        // 只排第二：纠错不能盖过打全了的词。首选本身是纠错、模糊音或双拼时照旧让模型排第一。
+        let letters = |text: &str| -> String {
+            text.chars()
+                .filter(char::is_ascii_alphabetic)
+                .map(|c| c.to_ascii_lowercase())
+                .collect()
+        };
+        let typed = letters(&self.input);
+        let behind_exact = first.kind == CandidateKind::Word
+            && first.consumed == self.input.len()
+            && letters(&first.pinyin) == typed
+            && letters(&answer.pinyin) != typed;
         let previous: Vec<_> = first.text.chars().collect();
         let text = engine.shown_text(&answer.text);
         // 模型只能提升已有建议或加入新建议；原首选仍必须可选。按消费长度区分
@@ -72,6 +85,13 @@ impl<'e> Session<'e> {
             .into_iter()
             .map(|(w, p)| (engine.shown_text(&w), p))
             .collect();
+        if behind_exact {
+            self.candidates
+                .insert(1.min(self.candidates.len()), suggestion);
+            engine.apply_pins(&self.input, &mut self.candidates);
+            self.generation += 1;
+            return true;
+        }
         self.candidates.insert(0, suggestion);
         engine.apply_pins(&self.input, &mut self.candidates);
         let first = &self.candidates[0];
