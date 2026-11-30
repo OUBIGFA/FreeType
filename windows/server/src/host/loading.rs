@@ -83,6 +83,11 @@ pub fn load_engine_from(
     // 文本词库的联想词频表也要遍历全部词条。无论当前开关是否开启，都在
     // 后台准备，避免交接引擎或稍后开启联想时阻塞输入；编译词库直接复用索引。
     engine.prepare_prediction();
+    // 先载安装包的英文词表，再叠上生效中的更新包：更新包早于安装包时（还没有字母词 T恤），
+    // 安装包带的词条照样在；同一编码以更新包为准
+    if dictionary != resources {
+        let _ = engine.load_english(resources.join("english.txt"));
+    }
     let _ = engine.load_english(dictionary.join("english.txt"));
     let _ = engine.load_conversion(resources.join("s2t.tsv"));
     if resources.join("INPUT-TOOLS.json").is_file() {

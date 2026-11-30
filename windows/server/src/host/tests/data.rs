@@ -255,3 +255,25 @@ fn typing_while_the_dictionary_loads_says_so_and_recovers_once_ready() {
     assert_eq!(frame.title, None);
     cleanup(&host);
 }
+
+#[test]
+fn letter_words_from_the_installer_survive_an_older_update_package() {
+    // 生效中的更新包早于安装包时，它的英文词表可能还没有字母词（T恤）；安装包里的照样要能打出来
+    let root = std::env::temp_dir().join(format!("letter-words-{}", std::process::id()));
+    let (resources, package, store) = (root.join("app"), root.join("package"), root.join("data"));
+    for dir in [&resources, &package, &store] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(package.join("lexicon.tsv"), "ti xu\t剃须\t5000\n").unwrap();
+    std::fs::write(package.join("english.txt"), "hello\thello\n").unwrap();
+    std::fs::write(resources.join("english.txt"), "hello\thello\nT恤\ttxu\n").unwrap();
+    let loaded = crate::host::load_engine_from(&resources, &package, &store, "").unwrap();
+    let found: Vec<_> = loaded
+        .engine
+        .input("txu")
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    assert!(found.iter().any(|t| t == "T恤"), "{found:?}");
+    let _ = std::fs::remove_dir_all(root);
+}
