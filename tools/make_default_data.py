@@ -61,8 +61,9 @@ def source_snapshot(source, archives, scratch):
     prefix = f"{name}-{revision}/"
     directories = {"cn_dicts", "cn_dicts_cell", "cn_dicts_common", "en_dicts", "dicts"}
     root_files = {"LICENSE", "LICENSE-SCOPE.md", "NOTICE.md", source.get("dictionary", "")}
-    # 清单里点名的英文词表（含中英混合词表 cn_en.txt）不一定是 .dict.yaml，按名字放行
+    # 清单里点名的英文词表和字母词表（中英混合词表 cn_en.txt）不一定是 .dict.yaml，按名字放行
     root_files.update(source.get("english", []))
+    root_files.add(source.get("letterWords", ""))
     with tarfile.open(archive, "r:gz") as bundle:
         for member in bundle:
             if not member.isfile() or not member.name.startswith(prefix):
@@ -79,6 +80,27 @@ def source_snapshot(source, archives, scratch):
             with bundle.extractfile(member) as incoming, target.open("wb") as outgoing:
                 shutil.copyfileobj(incoming, outgoing)
     return destination
+
+
+# 字母词（T恤、卡拉OK）没有词频；按一个常用词给固定词频，排序由引擎按字母词规则处理。
+LETTER_WORD_WEIGHT = 100000
+
+
+def add_letter_words(entries, path):
+    """白霜的中英混合词表（每行「词<TAB>编码」）并进主词库：读音列写要打的小写字母串。"""
+    added = 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        word, _, code = line.partition("\t")
+        code = code.strip().lower()
+        has_han = any("\u3400" <= ch <= "\u9fff" for ch in word)
+        if not (has_han and code.isascii() and code.isalpha() and 2 <= len(code) <= 32):
+            continue
+        if (code, word) not in entries:
+            entries[(code, word)] = LETTER_WORD_WEIGHT
+            added += 1
+    return added
 
 
 def scale_frequencies(entries, total):
@@ -200,6 +222,7 @@ def build_data(args):
             added_count += 1
     del additional
     extra_count = sum(add_extra_chars(entries, frost / name) for name in primary["extraChars"])
+    letter_count = add_letter_words(entries, frost / primary["letterWords"]) if primary.get("letterWords") else 0
     if len(entries) < manifest["minimumEntries"]:
         raise ValueError("词库条数低于固定输入要求，未生成不完整数据。")
     raw = scratch / "merged.tsv"
@@ -281,7 +304,8 @@ def build_data(args):
         "version": manifest["version"],
         "sources": sources,
         "inputs": input_record(manifest_path, manifest, args.hotwords, blocklist, corpus_freq),
-        "counts": {"base": base_count, "wanxiangAdded": added_count, "extraChars": extra_count, "entries": count},
+        "counts": {"base": base_count, "wanxiangAdded": added_count, "extraChars": extra_count,
+                   "letterWords": letter_count, "entries": count},
         "files": {path.name: {"bytes": path.stat().st_size, "sha256": sha256(path)} for path in built.iterdir()},
     }
     (built / "MANIFEST.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n",

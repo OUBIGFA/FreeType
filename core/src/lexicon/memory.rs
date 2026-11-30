@@ -181,6 +181,19 @@ impl MemoryLexicon {
             buf.push(entry.initials.len() as u8);
             buf.extend_from_slice(&entry.initials);
         }
+        let letters: Vec<_> = self
+            .letters
+            .iter()
+            .flat_map(|(code, words)| words.iter().map(move |(word, freq)| (code, word, freq)))
+            .collect();
+        buf.extend_from_slice(&(letters.len() as u32).to_le_bytes());
+        for (code, word, freq) in letters {
+            for text in [code.as_bytes(), word.as_bytes()] {
+                buf.extend_from_slice(&(text.len() as u16).to_le_bytes());
+                buf.extend_from_slice(text);
+            }
+            buf.extend_from_slice(&freq.to_le_bytes());
+        }
         if let Some(parent) = cache.parent() {
             fs::create_dir_all(parent).ok();
         }
@@ -233,6 +246,26 @@ impl MemoryLexicon {
             lex.add_entry(keys, initials, word, freq);
         }
         lex.total_freq = total;
+        // 字母词附在快照末尾；旧版本写的快照没有这一段，读到末尾就停
+        if let Some(count) = data.get(cursor..cursor + 4) {
+            let count = u32::from_le_bytes(count.try_into().ok()?) as usize;
+            cursor += 4;
+            for _ in 0..count {
+                let mut text = || -> Option<String> {
+                    let len =
+                        u16::from_le_bytes(data.get(cursor..cursor + 2)?.try_into().ok()?) as usize;
+                    cursor += 2;
+                    let text = std::str::from_utf8(data.get(cursor..cursor + len)?).ok()?;
+                    cursor += len;
+                    Some(text.to_string())
+                };
+                let code = text()?;
+                let word = text()?;
+                let freq = f64::from_le_bytes(data.get(cursor..cursor + 8)?.try_into().ok()?);
+                cursor += 8;
+                lex.add_letter_word(code, &word, freq);
+            }
+        }
         Some(lex)
     }
 
@@ -240,12 +273,25 @@ impl MemoryLexicon {
     pub fn from_tsv_str(data: &str) -> Result<Self> {
         let mut lex = Self::new();
         Self::visit_tsv(data, |pinyin, word, freq| {
-            // 音节不认识（各地方言音、冷僻拼音）时跳过这一行。
+            // 音节不认识（各地方言音、冷僻拼音）时跳过这一行；读音列是字母串的字母词另存。
             if lex.insert(pinyin, word, freq).is_err() {
-                lex.skipped += 1;
+                match letter_code(pinyin, word) {
+                    Some(code) => lex.add_letter_word(code, word, freq),
+                    None => lex.skipped += 1,
+                }
             }
         })?;
         Ok(lex)
+    }
+
+    /// 收一个字母词（txu -> T恤），同一编码下按词频从高到低。
+    pub(crate) fn add_letter_word(&mut self, code: String, word: &str, freq: f64) {
+        let words = self.letters.entry(code).or_default();
+        match words.iter_mut().find(|(w, _)| w == word) {
+            Some(slot) => slot.1 = slot.1.max(freq),
+            None => words.push((word.to_string(), freq)),
+        }
+        words.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     }
 
     /// 与载入使用同一格式校验；备份不查询词条，不必构建整份查询索引。
@@ -491,6 +537,9 @@ impl MemoryLexicon {
 }
 
 impl Lexicon for MemoryLexicon {
+    fn letter_words(&self, code: &str) -> Vec<(String, f64)> {
+        self.letters.get(code).cloned().unwrap_or_default()
+    }
     fn long_completions(
         &self,
         prefix: &[SyllableKey],

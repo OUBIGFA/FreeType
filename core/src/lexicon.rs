@@ -123,6 +123,11 @@ impl SyllableKey {
 /// query 是一段连续音节；返回所有“音节序列恰好等于 query”的词。
 /// 简拼查询用 SyllableQuery::Jianpin，匹配每个音节的首字母。
 pub trait Lexicon: Send + Sync {
+    /// 字母词：编码正好是这串字母（小写）的词（txu -> T恤、kalaok -> 卡拉OK），词频从高到低。
+    /// 字母照原样、汉字敲拼音；默认词库里读音列写成字母串的词条。
+    fn letter_words(&self, _code: &str) -> Vec<(String, f64)> {
+        Vec::new()
+    }
     /// 至少两个完整音节起，取词频最高的更长汉字词；word_prefix 非空时还要匹配字面前缀。
     fn complete_long_word(&self, _prefix: &[SyllableKey], _word_prefix: &str) -> Option<LexEntry> {
         None
@@ -270,6 +275,9 @@ pub struct MemoLexicon<'a> {
 }
 
 impl Lexicon for MemoLexicon<'_> {
+    fn letter_words(&self, code: &str) -> Vec<(String, f64)> {
+        self.inner.letter_words(code)
+    }
     fn long_completions(
         &self,
         prefix: &[SyllableKey],
@@ -400,6 +408,23 @@ pub struct MemoryLexicon {
     total_freq: f64,
     /// 加载时被跳过的行数（未知音节等）。
     skipped: usize,
+    /// 字母词：读音列是字母串的词条（txu -> T恤），按编码查，见 [`Lexicon::letter_words`]。
+    letters: HashMap<String, Vec<(String, f64)>>,
+}
+
+/// 读音列写成字母串、词里有字母也有汉字的词条（`txu	T恤`、`t zi shi	T姿势`）的编码：
+/// 去掉分隔符的小写字母串。不是字母词时返回 None。
+pub(crate) fn letter_code(pinyin: &str, word: &str) -> Option<String> {
+    if !word.chars().any(|c| c.is_ascii_alphabetic()) || !word.chars().any(crate::autospace::is_han)
+    {
+        return None;
+    }
+    let code: String = pinyin
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\''))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    ((2..=32).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase())).then_some(code)
 }
 
 /// 给束搜索用的视图：精确读音之外，再加上模糊音读音的词。
@@ -460,6 +485,9 @@ impl<'a> FuzzyLexicon<'a> {
 }
 
 impl Lexicon for FuzzyLexicon<'_> {
+    fn letter_words(&self, code: &str) -> Vec<(String, f64)> {
+        self.inner.letter_words(code)
+    }
     fn lookup(&self, query: &[SyllableQuery]) -> Vec<LexEntry> {
         self.with_fuzzy(query, self.inner.lookup(query), false)
     }

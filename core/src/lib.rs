@@ -221,8 +221,6 @@ pub struct Engine {
     converter: RwLock<Arc<Converter>>,
     /// 英文词表：小写编码 -> 上屏形式（github -> GitHub）。
     english: RwLock<Arc<std::collections::BTreeMap<String, String>>>,
-    /// 字母词：小写编码 -> 词（txu -> T恤、kalaok -> 卡拉OK），来自英文词表里的中英混合词条。
-    latin: RwLock<Arc<std::collections::BTreeMap<String, Vec<String>>>>,
     /// 字级神经语言模型（微信输入法的 nlrgpt2，本机有才加载），给整句候选重排。
     nnlm: RwLock<Option<Arc<nnlm::Nnlm>>>,
     nnlm_path: RwLock<Option<std::path::PathBuf>>,
@@ -257,7 +255,6 @@ impl Engine {
             manual_pins: RwLock::new(session::ManualPins::new()),
             converter: RwLock::new(Arc::new(Converter::new())),
             english: RwLock::new(Arc::new(std::collections::BTreeMap::new())),
-            latin: RwLock::new(Arc::new(std::collections::BTreeMap::new())),
             nnlm: RwLock::new(None),
             nnlm_path: RwLock::new(None),
             lookup_memo: lexicon::LookupMemo::default(),

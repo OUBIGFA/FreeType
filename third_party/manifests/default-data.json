@@ -25,7 +25,8 @@
       "skipImports": ["cn_dicts/41448", "cn_dicts/GB18030-2022", "cn_dicts/corrections"],
       "importAliases": {"cn_dicts_cell/extthot": "cn_dicts_cell/exthot"},
       "extraChars": ["cn_dicts/41448.dict.yaml", "cn_dicts/GB18030-2022.dict.yaml"],
-      "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml", "en_dicts/cn_en.txt"]
+      "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml"],
+      "letterWords": "en_dicts/cn_en.txt"
     },
     {
       "name": "rime-wanxiang-data",

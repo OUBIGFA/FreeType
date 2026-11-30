@@ -145,22 +145,16 @@ impl Engine {
 
     /// 输入里能当字母词的每一段（可以是整串）：编码是要打的字母串，至少两个键（单敲 t 不出 T恤）。
     fn latin_spans(&self, input: &str) -> Vec<ExtraWord> {
-        let Some(latin) = self.latin.read().ok().map(|m| m.clone()) else {
-            return Vec::new();
-        };
         let mut out = Vec::new();
-        if latin.is_empty() {
-            return out;
-        }
         let n = input.len();
         for start in 0..n {
             for end in start + 2..=(start + MAX_ENGLISH_LEN).min(n) {
                 let key = &input[start..end];
-                for word in latin.get(key).into_iter().flatten() {
+                for (word, _) in self.lexicon.letter_words(key) {
                     out.push(ExtraWord {
                         start,
                         end,
-                        text: word.clone(),
+                        text: word,
                         code: key.to_string(),
                         cost: LATIN_WORD_COST,
                     });
