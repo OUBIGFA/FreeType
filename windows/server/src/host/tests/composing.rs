@@ -989,3 +989,83 @@ fn arrow_keys_caret_and_shuangpin_show_keys() {
     );
     cleanup(&host);
 }
+
+#[test]
+fn mixed_english_switch_adds_the_mixed_sentence_and_commits_it_with_spaces() {
+    let mut host = host("mixed-english");
+    let engine = Engine::new(
+        std::sync::Arc::new(
+            wowtype_core::MemoryLexicon::from_tsv_str(
+                "o\t哦\t9000000000\nzhe ge\t这个\t18103219\nzhe\t这\t9502312\ngei\t给\t5533382\n\
+de\t的\t452149407\na\t啊\t7114768\nbu cuo\t不错\t1187036\n",
+            )
+            .unwrap(),
+        ),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    );
+    engine.load_english_str("idea\n");
+    host.install_engine(Ok(engine));
+    assert!(!host.config().mixed_english, "默认关闭");
+    assert!(!typing(&mut host, "zhegeideabucuo")
+        .candidates
+        .iter()
+        .any(|c| c.contains("idea")));
+    press(&mut host, keysym::ESCAPE);
+    configure(&mut host, |c| {
+        c.mixed_english = true;
+        c.autospace = true;
+    });
+    let frame = typing(&mut host, "zhegeideabucuo");
+    assert_eq!(frame.candidates[0], "这个idea不错");
+    assert_eq!(
+        press(&mut host, 0x20).commit.as_deref(),
+        Some("这个 idea 不错")
+    );
+    assert!(
+        Host::new(Store::new(host.data_dir().to_path_buf()))
+            .config()
+            .mixed_english
+    );
+    cleanup(&host);
+}
+
+#[test]
+fn numpad_digits_switch_keeps_digits_in_the_pinyin_and_main_digits_still_choose() {
+    let mut host = host("numpad-digits");
+    host.install_engine(Ok(Engine::new(
+        std::sync::Arc::new(
+            wowtype_core::MemoryLexicon::from_tsv_str(
+                "zhe\t这\t9502312\nnian\t年\t5000000\nli shi\t历史\t2000000\n",
+            )
+            .unwrap(),
+        ),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    configure(&mut host, |c| {
+        c.numpad_digits = true;
+        c.autospace = true;
+    });
+    let numpad = |host: &mut Host, digits: &str| {
+        for d in digits.chars() {
+            assert!(press(host, keysym::KP_0 + d.to_digit(10).unwrap()).handled);
+        }
+    };
+    typing(&mut host, "zhe");
+    numpad(&mut host, "100");
+    let frame = typing(&mut host, "nianlishi");
+    assert_eq!(frame.candidates[0], "这100年历史");
+    assert_eq!(
+        press(&mut host, 0x20).commit.as_deref(),
+        Some("这 100 年历史")
+    );
+    typing(&mut host, "zhe");
+    assert_eq!(press(&mut host, '1' as u32).commit.as_deref(), Some("这"));
+    configure(&mut host, |c| c.numpad_digits = false);
+    typing(&mut host, "zhe");
+    assert_eq!(
+        press(&mut host, keysym::KP_0 + 1).commit.as_deref(),
+        Some("这"),
+        "关掉后小键盘数字照常选词"
+    );
+    cleanup(&host);
+}

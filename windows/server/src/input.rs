@@ -165,6 +165,7 @@ pub fn session_config(config: &Config) -> session::Config {
             _ => session::ArrowKeys::Candidates,
         },
         shuangpin_keys: config.shuangpin_show_keys,
+        numpad_digits: config.numpad_digits,
     }
 }
 

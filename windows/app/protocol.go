@@ -60,12 +60,13 @@ type Config struct {
 	RareChars         bool   `json:"rare_chars"`
 	Lexicon           string `json:"lexicon"`
 
-	ShiftToggle string `json:"shift_toggle"`
-	PageKeys    int    `json:"page_keys"`
-	SelectKeys  string `json:"select_keys"`
-	PickChar    bool   `json:"pick_char"`
-	ArrowKeys   string `json:"arrow_keys"`
-	NumpadDot   bool   `json:"numpad_dot"`
+	ShiftToggle  string `json:"shift_toggle"`
+	PageKeys     int    `json:"page_keys"`
+	SelectKeys   string `json:"select_keys"`
+	PickChar     bool   `json:"pick_char"`
+	ArrowKeys    string `json:"arrow_keys"`
+	NumpadDot    bool   `json:"numpad_dot"`
+	NumpadDigits bool   `json:"numpad_digits"`
 
 	FullwidthPunct       bool        `json:"fullwidth_punct"`
 	DigitHalfwidthPunct  bool        `json:"digit_halfwidth_punct"`
@@ -98,6 +99,7 @@ type Config struct {
 	ClipboardHistory     bool `json:"clipboard_history"`
 	EmailCompletion      bool `json:"email_completion"`
 	LongWordCompletion   bool `json:"long_word_completion"`
+	MixedEnglish         bool `json:"mixed_english"`
 	PredictNext          bool `json:"predict_next"`
 	PredictDigits        bool `json:"predict_digits"`
 	PredictSpace         bool `json:"predict_space"`

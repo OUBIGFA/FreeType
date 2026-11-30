@@ -168,6 +168,15 @@ impl Key {
             _ => None,
         }
     }
+
+    /// 小键盘数字对应的字符；修饰键规则同 [`Key::digit`]。
+    fn keypad_char(&self) -> Option<char> {
+        (keysym::KP_0..=keysym::KP_9)
+            .contains(&self.keysym)
+            .then(|| self.digit())
+            .flatten()
+            .map(|d| char::from(b'0' + d as u8))
+    }
 }
 
 /// V 模式计算器认的字符（数字、运算符、括号，小键盘也算；不看修饰键）。
@@ -312,6 +321,9 @@ pub struct Config {
     pub shuangpin_keys: bool,
     /// 打字途中方向键做什么（#129）。
     pub arrow_keys: ArrowKeys,
+    /// 小键盘数字当正文（默认关）：打字途中小键盘数字进输入串、不选词，主键盘数字照常选词
+    ///（zhe100nianlishi -> 这100年历史）。没在打字时小键盘数字照常交给外壳。
+    pub numpad_digits: bool,
 }
 
 impl Default for Config {
@@ -328,6 +340,7 @@ impl Default for Config {
             pick_char: true,
             shuangpin_keys: false,
             arrow_keys: ArrowKeys::Candidates,
+            numpad_digits: false,
         }
     }
 }

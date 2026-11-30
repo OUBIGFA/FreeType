@@ -1,7 +1,7 @@
 //! 打印几条输入的候选，配置和 fcitx5 插件一致（候选上限 18、英文词表、纠错）。
 //!
 //! ```
-//! wowtype-show --lexicon lexicon.tsv [--english english.txt] [--max 18] [--context 文本] 拼音...
+//! wowtype-show --lexicon lexicon.tsv [--english english.txt] [--max 18] [--context 文本] [--mixed] 拼音...
 //! ```
 //!
 //! 每个候选标出类型：`句` 整句（多个词拼的）、`词` 整个输入是一个词、
@@ -25,6 +25,7 @@ fn main() {
     let mut context = String::new();
     let mut max_candidates = 18usize;
     let mut scores = false;
+    let mut mixed = false;
     let mut inputs = Vec::new();
     let mut i = 1;
     while i < args.len() {
@@ -39,8 +40,9 @@ fn main() {
             "--context" => context = take(&mut i),
             "--max" => max_candidates = take(&mut i).parse().unwrap_or(18),
             "--scores" => scores = true,
+            "--mixed" => mixed = true,
             "-h" | "--help" => {
-                println!("wowtype-show --lexicon <tsv> [--lm <words.lm>] [--english <txt>] [--max n] [--context 文本] [--scores] 拼音...");
+                println!("wowtype-show --lexicon <tsv> [--lm <words.lm>] [--english <txt>] [--max n] [--context 文本] [--scores] [--mixed] 拼音...");
                 return;
             }
             other => inputs.push(other.to_string()),
@@ -63,7 +65,10 @@ fn main() {
     } else {
         Arc::new(BigramLm::default())
     };
-    let engine = Engine::new(lex, lm).with_config(config);
+    let engine = Engine::new(lex, lm).with_config(EngineConfig {
+        mixed_english: mixed,
+        ..config
+    });
     if !english_path.is_empty() {
         engine
             .load_english(&english_path)

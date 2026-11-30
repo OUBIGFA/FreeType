@@ -187,6 +187,9 @@ pub struct Config {
     pub arrow_keys: String,
     /// 小键盘的点直接上屏半角「.」；打字途中按小键盘的点进入网址、邮箱输入。
     pub numpad_dot: bool,
+    /// 小键盘数字进输入串（默认关）：打字途中按小键盘数字当正文（zhe100nianlishi -> 这100年历史），
+    /// 不再选词；主键盘数字照常选词。没在打字时小键盘数字照常直接上屏。
+    pub numpad_digits: bool,
 
     // —— 中英文与标点 ——
     /// 中文状态下标点用中文（，。）；关掉是英文标点。
@@ -245,6 +248,8 @@ pub struct Config {
     pub email_completion: bool,
     /// 至少四个完整音节后补一个词库长词，默认开启，与上屏联想独立。
     pub long_word_completion: bool,
+    /// 中英混输（默认关）：全拼里夹着英文词时给出中英混排的整句（zhegeideabucuo -> 这个idea不错）。
+    pub mixed_english: bool,
     /// 上屏联想：一个词上屏以后，候选窗接着给出常跟在它后面的词（默认关）。
     pub predict_next: bool,
     /// 上屏联想时数字键选联想词（默认关，数字照常输入）。
@@ -334,6 +339,7 @@ impl Default for Config {
             pick_char: true,
             arrow_keys: "candidates".into(),
             numpad_dot: true,
+            numpad_digits: false,
             fullwidth_punct: true,
             digit_halfwidth_punct: true,
             digit_punct_exceptions: true,
@@ -364,6 +370,7 @@ impl Default for Config {
             clipboard_history: false,
             email_completion: true,
             long_word_completion: true,
+            mixed_english: false,
             predict_next: false,
             predict_digits: false,
             predict_space: true,

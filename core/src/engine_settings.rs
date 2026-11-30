@@ -85,6 +85,11 @@ impl Engine {
         self.config.long_word_completion = on;
     }
 
+    /// 开关中英混输（默认关）：只对全拼生效，见 [`crate::mixed_english`]。
+    pub fn set_mixed_english(&mut self, on: bool) {
+        self.config.mixed_english = on;
+    }
+
     /// 是否也出 CJK 扩展 B 区及以后的单字（默认不出，常见字体显示不了；通用规范汉字表里的照常）。
     pub fn set_rare_ext_chars(&mut self, on: bool) {
         self.config.beam.rare_ext_chars = on;

@@ -217,6 +217,11 @@ impl<'e> Session<'e> {
             }
             return None;
         }
+        if let Some(c) = key.keypad_char().filter(|_| self.config.numpad_digits) {
+            // 小键盘数字当正文：进输入串，由引擎按数字切开前后的拼音
+            self.push_input(c);
+            return Some(true);
+        }
         if let Some(digit) = key.digit() {
             // 数字按当前页选词；Windows 可显示 10 个，0 对应第 10 个。
             // 不足 10 个时仍然只吃掉 0，计算器已在前面的分支处理。
@@ -342,7 +347,8 @@ impl<'e> Session<'e> {
                 return Some(true);
             }
             _ => {
-                if let Some(digit) = key.digit() {
+                let typed = self.config.numpad_digits && key.keypad_char().is_some();
+                if let Some(digit) = key.digit().filter(|_| !typed) {
                     // 数字选光标所在行的第几个
                     if (1..=GRID_COLS).contains(&digit) {
                         let index = cursor / GRID_COLS * GRID_COLS + digit - 1;

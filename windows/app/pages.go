@@ -891,6 +891,7 @@ func (s *settings) typingPage(c *ui.Context) {
 			changed = choose(c, "左右方向键", arrowKeys, &s.config.ArrowKeys, 200) || changed
 		})
 		changed = s.settingSwitch(c, "typing/以词定字", false, &s.config.PickChar) || changed
+		changed = s.settingSwitch(c, "typing/小键盘数字当正文", false, &s.config.NumpadDigits) || changed
 	})
 	section(c, "标点", func() {
 		showDigitHalf := s.showSetting("typing/数字标点保持半角")
@@ -940,6 +941,7 @@ func (s *settings) typingPage(c *ui.Context) {
 		changed = s.settingSwitch(c, "typing/小键盘的点输入「.」", false, &s.config.NumpadDot) || changed
 	})
 	section(c, "中英文混排", func() {
+		changed = s.settingSwitch(c, "typing/中英混输", false, &s.config.MixedEnglish) || changed
 		settingGroup(c, func() {
 			changed = s.settingSwitch(c, "typing/中英文之间自动加空格", false, &s.config.Autospace) || changed
 		}, s.config.Autospace || s.showSetting("typing/汉字和字母之间") || s.showSetting("typing/汉字和数字之间"), func() {

@@ -159,8 +159,31 @@ pub fn beam_search(
     lm: &dyn LanguageModel,
     config: &BeamConfig,
 ) -> Vec<BeamPath> {
+    beam_search_with_words(graph, lexicon, lm, config, &[])
+}
+
+/// 音节图以外另给的一个词：按字母区间 [start, end) 原样上屏（中英混输里的英文词）。
+///
+/// 它不经过词库查表，代价由调用方给定；语言模型照常打分（模型不认识的词只给回退分）。
+#[derive(Clone, Debug)]
+pub struct ExtraWord {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+    pub cost: f64,
+}
+
+/// 同 [`beam_search`]，但词格里多了 `extra` 这些词。中间夹着英文词的输入，
+/// 音节图本身可能走不通（prompt 切不成音节），所以有额外词时不先查整图连通。
+pub fn beam_search_with_words(
+    graph: &SyllableGraph,
+    lexicon: &dyn Lexicon,
+    lm: &dyn LanguageModel,
+    config: &BeamConfig,
+    extra: &[ExtraWord],
+) -> Vec<BeamPath> {
     let n = graph.len();
-    if n == 0 || !graph.has_complete_path() {
+    if n == 0 || (extra.is_empty() && !graph.has_complete_path()) {
         return Vec::new();
     }
 
@@ -203,6 +226,7 @@ pub fn beam_search(
             config,
             false,
         );
+        spans[pos].extend(extra.iter().filter(|w| w.start == pos).map(extra_span));
 
         for state in states {
             let parent = arena.len();
@@ -603,6 +627,28 @@ fn unknown_word(edge: &Edge) -> BeamWord {
         completion: 0,
         start: edge.start,
         end: edge.end,
+    }
+}
+
+fn extra_span(word: &ExtraWord) -> Span {
+    Span {
+        word: BeamWord {
+            text: word.text.clone(),
+            // 读音记打的字母：选中后按字母码学习，编辑区也按它切分
+            pinyin: word.text.to_ascii_lowercase(),
+            freq: 0.0,
+            known: true,
+            syllable_count: 1,
+            jianpin: false,
+            abbrev: 0,
+            ends_abbrev: false,
+            typos: 0,
+            swaps: 0,
+            completion: 0,
+            start: word.start,
+            end: word.end,
+        },
+        lexical: word.cost,
     }
 }
 

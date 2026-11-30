@@ -260,36 +260,7 @@ impl Engine {
         at_ms: u64,
         fuzzy: bool,
     ) -> Result<Vec<Candidate>> {
-        // fuzzy 时用包装视图：精确读音之外再加上模糊音读音的词。
-        let fuzzy_view;
-        let lexicon: &dyn Lexicon = if fuzzy {
-            fuzzy_view = FuzzyLexicon::new(
-                self.lexicon.as_ref(),
-                self.config.fuzzy_groups,
-                self.config.fuzzy_penalty,
-            );
-            &fuzzy_view
-        } else {
-            self.lexicon.as_ref()
-        };
-        let memo = self.memo_view(lexicon, fuzzy);
-        let lexicon: &dyn Lexicon = &memo;
-        let start = self.start_word();
-        let pairs = self
-            .pairs
-            .read()
-            .map_err(|_| anyhow::anyhow!("pairs lock poisoned"))?;
-        // 接着前文打：第一个词不在句首，不加句首分（上文搭配由排序特征 context_bigram_score 管）
-        let mid_sentence = !self.context().trim().is_empty();
-        let lm = LearnedLm {
-            base: self.lm.as_ref(),
-            pairs: &pairs,
-            start: start.as_deref(),
-            at_ms,
-            mid_sentence,
-        };
-        let mut paths = beam_search(graph, lexicon, &lm, &self.config.beam);
-        drop(pairs);
+        let mut paths = self.search_paths(graph, at_ms, fuzzy, &[])?;
         if paths.is_empty() {
             return Ok(Vec::new());
         }
@@ -323,6 +294,52 @@ impl Engine {
         let mut deduped = exact_syllable_first(deduped);
         deduped.truncate(self.config.max_candidates.max(1));
         Ok(deduped)
+    }
+
+    /// 在音节图上跑一次束搜索：词库视图（模糊音、跨按键缓存）和带用户搭配的语言模型
+    /// 与普通查询相同，`extra` 是音节图以外另加的词（中英混输的英文词）。
+    pub(super) fn search_paths(
+        &self,
+        graph: &SyllableGraph,
+        at_ms: u64,
+        fuzzy: bool,
+        extra: &[crate::beam::ExtraWord],
+    ) -> Result<Vec<BeamPath>> {
+        // fuzzy 时用包装视图：精确读音之外再加上模糊音读音的词。
+        let fuzzy_view;
+        let lexicon: &dyn Lexicon = if fuzzy {
+            fuzzy_view = FuzzyLexicon::new(
+                self.lexicon.as_ref(),
+                self.config.fuzzy_groups,
+                self.config.fuzzy_penalty,
+            );
+            &fuzzy_view
+        } else {
+            self.lexicon.as_ref()
+        };
+        let memo = self.memo_view(lexicon, fuzzy);
+        let lexicon: &dyn Lexicon = &memo;
+        let start = self.start_word();
+        let pairs = self
+            .pairs
+            .read()
+            .map_err(|_| anyhow::anyhow!("pairs lock poisoned"))?;
+        // 接着前文打：第一个词不在句首，不加句首分（上文搭配由排序特征 context_bigram_score 管）
+        let mid_sentence = !self.context().trim().is_empty();
+        let lm = LearnedLm {
+            base: self.lm.as_ref(),
+            pairs: &pairs,
+            start: start.as_deref(),
+            at_ms,
+            mid_sentence,
+        };
+        Ok(crate::beam::beam_search_with_words(
+            graph,
+            lexicon,
+            &lm,
+            &self.config.beam,
+            extra,
+        ))
     }
 
     /// 每条路径的神经语言模型特征：log P(整句 | 光标前的文本) 减去这批里最好的那条，≤ 0。

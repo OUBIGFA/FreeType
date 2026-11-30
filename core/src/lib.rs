@@ -12,6 +12,7 @@ pub mod calc;
 pub mod clipboard;
 pub mod convert;
 pub mod datetime;
+mod digit_input;
 pub mod emoji;
 pub mod enhancement;
 pub mod ffi;
@@ -23,6 +24,7 @@ pub mod llama;
 pub mod lm;
 mod long_completion;
 pub mod lookup_table;
+mod mixed_english;
 pub mod msime;
 pub mod nnlm;
 pub mod predict;
@@ -132,6 +134,9 @@ pub struct EngineConfig {
     pub long_word_completion: bool,
     /// 有神经语言模型时，按束搜索分数取前几条整句用它重排（0 表示不用）。
     pub nnlm_rerank: usize,
+    /// 中英混输：全拼里夹着英文词时给出中英混排的整句（zhegeideabucuo -> 这个idea不错）。
+    /// 默认关，见 [`mixed_english`]。
+    pub mixed_english: bool,
 }
 
 /// 上文末尾和候选连起来本身是一个词（我 + 要 = 我要）时，上文排序特征至少给这么多
@@ -165,6 +170,7 @@ impl Default for EngineConfig {
             more_candidates: true,
             long_word_completion: false,
             nnlm_rerank: 8,
+            mixed_english: false,
         }
     }
 }
@@ -355,14 +361,22 @@ impl Engine {
     }
 
     pub fn try_input_at(&self, raw: &str, at_ms: u64) -> Result<Vec<Candidate>> {
-        let mut result = if self.config.shuangpin {
+        // 数字只在外壳开了「小键盘数字当正文」时才会进输入串
+        let digits = raw.bytes().any(|b| b.is_ascii_digit());
+        let mut result = if digits {
+            self.digit_candidates(raw, at_ms)?
+        } else if self.config.shuangpin {
             self.shuangpin_candidates(raw, at_ms)?
         } else {
-            self.pinyin_candidates(raw, None, true, at_ms)?
+            let mut found = self.pinyin_candidates(raw, None, true, at_ms)?;
+            self.add_mixed_english(raw, at_ms, &mut found)?;
+            found
         };
         self.prepend_custom_codes(raw, at_ms, &mut result);
-        self.add_long_completion(raw, &mut result);
-        self.add_english_prefix(raw, at_ms, &mut result);
+        if !digits {
+            self.add_long_completion(raw, &mut result);
+            self.add_english_prefix(raw, at_ms, &mut result);
+        }
         self.promote_code_choices(raw, at_ms, &mut result);
         if let Ok(mut last) = self.last_words.write() {
             last.clear();

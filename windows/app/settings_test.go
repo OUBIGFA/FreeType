@@ -603,3 +603,30 @@ func TestSentenceEditorDefaultsOffAndSavesIndependently(t *testing.T) {
 // 设了 FREETYPE_SNAPSHOT_DIR 时把每一页画成 PNG（看设计用，平时跳过）。
 
 // 没开「记录剪贴板历史」时，指定软件的规则区也必须能操作（以前整块被禁用成灰色）。
+
+func TestMixedInputSwitchesDefaultOffAndSave(t *testing.T) {
+	for _, c := range []struct {
+		id, label string
+		value     func(Config) bool
+	}{
+		{"typing/中英混输", "中英混输", func(c Config) bool { return c.MixedEnglish }},
+		{"typing/小键盘数字当正文", "小键盘数字当正文", func(c Config) bool { return c.NumpadDigits }},
+	} {
+		s, backend := newTestSettings()
+		s.locateSetting(setting(c.id))
+		tt := ui.NewTester(s.view, 1000, 1800)
+		tt.Frame()
+		if c.value(s.config) {
+			t.Fatalf("%s 应默认关闭", c.label)
+		}
+		if err := tt.Click(c.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		s.refresh()
+		tt.Frame()
+		if !c.value(s.config) || !c.value(backend.config) {
+			t.Fatalf("打开 %s 后，保存和重新读取必须保留选择", c.label)
+		}
+	}
+}
