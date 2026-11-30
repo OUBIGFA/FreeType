@@ -505,9 +505,6 @@ pub(super) fn user_reading(input: &str, word: &str, frequency: f64) -> Result<St
 }
 
 impl Lexicon for UserLexicon {
-    fn letter_words(&self, code: &str) -> Vec<(String, f64)> {
-        self.base.letter_words(code)
-    }
     fn long_completions(
         &self,
         prefix: &[SyllableKey],

@@ -413,26 +413,3 @@ fn lookup_memo_follows_learning_and_fuzzy_settings() {
         first(&plain, "zongguo")
     });
 }
-
-#[test]
-fn compiled_index_keeps_letter_words() {
-    let (source, index) = fixture();
-    std::fs::write(
-        &source,
-        format!("{WORDS}txu\tT恤\t9000\nk a la o k\t卡拉OK\t8000\n"),
-    )
-    .unwrap();
-    MappedLexicon::compile(&source, &index).unwrap();
-    let mapped = MappedLexicon::open(&source, &index).unwrap();
-    assert_eq!(mapped.letter_words("txu"), [("T恤".to_string(), 9000.0)]);
-    assert_eq!(
-        mapped.letter_words("kalaok")[0].0,
-        "卡拉OK",
-        "分隔开的读音也合成一个编码"
-    );
-    assert!(mapped.letter_words("tx").is_empty());
-    // 和文本词库读出来的一样，普通词照常
-    let memory = MemoryLexicon::from_tsv_path(&source).unwrap();
-    assert_eq!(memory.letter_words("txu"), mapped.letter_words("txu"));
-    assert_eq!(mapped.lookup(&full("ni hao"))[0].word, "你好");
-}

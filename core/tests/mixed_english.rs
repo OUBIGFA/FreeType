@@ -105,18 +105,12 @@ fn choosing_the_mixed_sentence_commits_it_and_learns_it_for_the_same_input() {
 /// 字母词（T恤、卡拉OK）是普通词，不靠中英混输开关：整串打出来有它，句子里也能组进去。
 #[test]
 fn letter_words_work_with_mixed_input_off() {
-    // 字母词在默认词库里，读音列就是要打的字母串
-    let letters = "txu\tT恤\t100000\nt xu shan\tT恤衫\t100000\nkalaok\t卡拉OK\t100000\n";
-    let e = Engine::new(
-        Arc::new(MemoryLexicon::from_tsv_str(&format!("{WORDS}{letters}")).unwrap()),
-        Arc::new(BigramLm::default()),
-    );
-    assert!(!e.config().mixed_english);
+    let e = engine(false);
+    e.load_english_str("T恤\tTxu\nT恤\ttxu\n卡拉OK\tkalaOK\n卡拉OK\tkalaok\n");
     let alone = texts(&e, "txu");
     assert!(alone.iter().take(5).any(|t| t == "T恤"), "{alone:?}");
     let found = texts(&e, "zhegetxubucuo");
     assert_eq!(found[0], "这个T恤不错", "{found:?}");
     let found = texts(&e, "kalaok");
     assert!(found.iter().take(5).any(|t| t == "卡拉OK"), "{found:?}");
-    assert!(texts(&e, "txushan").iter().take(5).any(|t| t == "T恤衫"));
 }

@@ -73,8 +73,7 @@ class DefaultDataTests(unittest.TestCase):
                     "skipImports": ["cn_dicts/41448", "cn_dicts/GB18030-2022", "cn_dicts/corrections"],
                     "importAliases": {"cn_dicts_cell/extthot": "cn_dicts_cell/exthot"},
                     "extraChars": ["cn_dicts/41448.dict.yaml", "cn_dicts/GB18030-2022.dict.yaml"],
-                    "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml"],
-                    "letterWords": "en_dicts/cn_en.txt",
+                    "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml", "en_dicts/cn_en.txt"],
                 },
                 {
                     "name": "rime-wanxiang-data",
@@ -256,9 +255,8 @@ class DefaultDataTests(unittest.TestCase):
                          hashlib.sha256((self.output / "lexicon.tsv").read_bytes()).hexdigest())
         english = (self.output / "english.txt").read_text(encoding="utf-8")
         self.assertIn("100", english)
-        # 字母词表（cn_en.txt）并进主词库，读音列写要打的字母串；不再混进英文词表
-        self.assertNotIn("T恤", english)
-        self.assertIn("txu\tT恤\t", (self.output / "lexicon.tsv").read_text(encoding="utf-8"))
+        # 清单点名的非 .dict.yaml 词表（中英混合词 cn_en.txt）也要解出来拼进英文词表
+        self.assertIn("T恤\ttxu", english)
 
     def test_missing_primary_import_rejects_partial_dictionary(self):
         del self.frost_files["cn_dicts/base.dict.yaml"]

@@ -18,9 +18,6 @@ const FULL: u8 = 1;
 const INITIAL: u8 = 2;
 const FUZZY: u8 = 3;
 const PRIOR: u8 = 4;
-/// 字母词（txu -> T恤）：键是编码，值指向数据区里的一串（词、词频）。旧版本不查这个前缀，
-/// 读同一份索引照常可用，所以不改格式版本。
-const LETTER: u8 = 5;
 
 struct IndexBytes {
     file: Mmap,
@@ -153,7 +150,6 @@ impl MappedLexicon {
         let mut lex = MemoryLexicon::from_tsv_str(&text)?;
         drop(text);
         lex.estimate_placeholder_freqs(PLACEHOLDER_MIN_WORDS);
-        let letters = std::mem::take(&mut lex.letters);
         let mut bytes = Vec::from(*MAGIC);
         bytes.extend(cache_version().to_le_bytes());
         bytes.extend(source_crc.to_le_bytes());
@@ -236,21 +232,6 @@ impl MappedLexicon {
                 prefixed(PRIOR, entry.word.as_bytes()),
                 priors[&(entry.freq.ln() as f32).to_bits()],
             )?;
-        }
-        // 字母词放在词频表之后、FST 之前；键按编码排序，排在 PRIOR 键之后
-        let mut letters: Vec<_> = letters.into_iter().collect();
-        letters.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        for (code, words) in letters {
-            index.insert(
-                prefixed(LETTER, code.as_bytes()),
-                u64::try_from(bytes.len())?,
-            )?;
-            bytes.extend(u32::try_from(words.len())?.to_le_bytes());
-            for (word, freq) in words {
-                bytes.extend(u16::try_from(word.len())?.to_le_bytes());
-                bytes.extend(word.as_bytes());
-                bytes.extend(freq.to_le_bytes());
-            }
         }
         let index_start = u32::try_from(bytes.len())?;
         bytes[28..32].copy_from_slice(&index_start.to_le_bytes());
@@ -429,32 +410,6 @@ impl MappedLexicon {
 }
 
 impl Lexicon for MappedLexicon {
-    fn letter_words(&self, code: &str) -> Vec<(String, f64)> {
-        let Some(offset) = self.index.get(prefixed(LETTER, code.as_bytes())) else {
-            return Vec::new();
-        };
-        let data = self.index.as_fst().as_inner();
-        let read = || -> Option<Vec<(String, f64)>> {
-            let mut pos = usize::try_from(offset).ok()?;
-            let file = data.file.get(..data.start)?;
-            let count = u32::from_le_bytes(file.get(pos..pos + 4)?.try_into().ok()?) as usize;
-            pos += 4;
-            let mut out = Vec::with_capacity(count);
-            for _ in 0..count {
-                let len = u16::from_le_bytes(file.get(pos..pos + 2)?.try_into().ok()?) as usize;
-                pos += 2;
-                let word = std::str::from_utf8(file.get(pos..pos + len)?)
-                    .ok()?
-                    .to_string();
-                pos += len;
-                let freq = f64::from_le_bytes(file.get(pos..pos + 8)?.try_into().ok()?);
-                pos += 8;
-                out.push((word, freq));
-            }
-            Some(out)
-        };
-        read().unwrap_or_default()
-    }
     fn long_completions(
         &self,
         prefix: &[SyllableKey],
