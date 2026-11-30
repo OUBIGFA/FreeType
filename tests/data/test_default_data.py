@@ -43,6 +43,7 @@ class DefaultDataTests(unittest.TestCase):
             "cn_dicts/corrections.dict.yaml": "...\n角色\tjiao se\t0\n",
             "en_dicts/en.dict.yaml": "...\nhello\thello\t100\n",
             "en_dicts/en_ext.dict.yaml": "...\nFreeType\tfreetype\t1\n",
+            "en_dicts/cn_en.txt": "# Rime table\nT恤\ttxu\n",
             "LICENSE": "fixture GPL-3.0",
         }
         self.wanxiang_files = {
@@ -72,7 +73,7 @@ class DefaultDataTests(unittest.TestCase):
                     "skipImports": ["cn_dicts/41448", "cn_dicts/GB18030-2022", "cn_dicts/corrections"],
                     "importAliases": {"cn_dicts_cell/extthot": "cn_dicts_cell/exthot"},
                     "extraChars": ["cn_dicts/41448.dict.yaml", "cn_dicts/GB18030-2022.dict.yaml"],
-                    "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml"],
+                    "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml", "en_dicts/cn_en.txt"],
                 },
                 {
                     "name": "rime-wanxiang-data",
@@ -252,7 +253,10 @@ class DefaultDataTests(unittest.TestCase):
         self.assertEqual([item["revision"] for item in record["sources"]], ["1" * 40, "2" * 40])
         self.assertEqual(record["files"]["lexicon.tsv"]["sha256"],
                          hashlib.sha256((self.output / "lexicon.tsv").read_bytes()).hexdigest())
-        self.assertIn("100", (self.output / "english.txt").read_text(encoding="utf-8"))
+        english = (self.output / "english.txt").read_text(encoding="utf-8")
+        self.assertIn("100", english)
+        # 清单点名的非 .dict.yaml 词表（中英混合词 cn_en.txt）也要解出来拼进英文词表
+        self.assertIn("T恤\ttxu", english)
 
     def test_missing_primary_import_rejects_partial_dictionary(self):
         del self.frost_files["cn_dicts/base.dict.yaml"]

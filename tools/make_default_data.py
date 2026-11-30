@@ -61,6 +61,8 @@ def source_snapshot(source, archives, scratch):
     prefix = f"{name}-{revision}/"
     directories = {"cn_dicts", "cn_dicts_cell", "cn_dicts_common", "en_dicts", "dicts"}
     root_files = {"LICENSE", "LICENSE-SCOPE.md", "NOTICE.md", source.get("dictionary", "")}
+    # 清单里点名的英文词表（含中英混合词表 cn_en.txt）不一定是 .dict.yaml，按名字放行
+    root_files.update(source.get("english", []))
     with tarfile.open(archive, "r:gz") as bundle:
         for member in bundle:
             if not member.isfile() or not member.name.startswith(prefix):

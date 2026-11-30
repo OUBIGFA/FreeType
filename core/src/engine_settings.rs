@@ -135,6 +135,11 @@ impl Engine {
             .read()
             .map(|m| m.as_ref().clone())
             .unwrap_or_default();
+        let mut latin: std::collections::BTreeMap<String, Vec<String>> = self
+            .latin
+            .read()
+            .map(|m| m.as_ref().clone())
+            .unwrap_or_default();
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
@@ -144,6 +149,16 @@ impl Engine {
             let word = cols.next().unwrap_or("").trim();
             let code = cols.next().map(str::trim).unwrap_or(word);
             if code.len() < 2 || code.len() > 32 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
+                continue;
+            }
+            // 字母词（T恤<TAB>txu、卡拉OK<TAB>kalaok）：字母照原样、汉字敲拼音，编码就是要打的字母串
+            if word.chars().any(|c| c.is_ascii_alphabetic())
+                && word.chars().any(crate::autospace::is_han)
+            {
+                let words = latin.entry(code.to_ascii_lowercase()).or_default();
+                if !words.iter().any(|w| w == word) {
+                    words.push(word.to_string());
+                }
                 continue;
             }
             if word.is_empty() || !word.eq_ignore_ascii_case(code) {
@@ -166,6 +181,9 @@ impl Engine {
         let len = map.len();
         if let Ok(mut slot) = self.english.write() {
             *slot = Arc::new(map);
+        }
+        if let Ok(mut slot) = self.latin.write() {
+            *slot = Arc::new(latin);
         }
         len
     }

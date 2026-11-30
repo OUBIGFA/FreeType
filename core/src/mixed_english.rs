@@ -1,4 +1,5 @@
-//! 中英混输：全拼里夹着英文词时，给出中英混排的整句（zhegeideabucuo -> 这个idea不错）。
+//! 中英混输与字母词：全拼里夹着英文词时，给出中英混排的整句（zhegeideabucuo -> 这个idea不错）；
+//! 字母词（T恤、卡拉OK）不受中英混输开关限制，整串或句中（zhejiantxu -> 这件T恤）都能打出。
 //!
 //! 做法取自三家输入法（2026-11-30 核查）：
 //! - 水杉把 T恤、卡拉OK 这类字母词直接放进词格的跨度里，和中文词一起解整句；这里同样把英文词
@@ -17,6 +18,8 @@ use crate::beam::ExtraWord;
 /// 英文词在词格里的代价（自然对数），和一个相对词频约万分之一的中文词相当（想法、代码）。
 /// 词表没有词频，所有英文词同一个代价：比常用单字拼凑（这给的啊）便宜，比常用多字词贵。
 const ENGLISH_WORD_COST: f64 = 9.5;
+/// 字母词在词格里的代价：和英文词一样按一个常用词算，词表没有词频。
+const LATIN_WORD_COST: f64 = ENGLISH_WORD_COST;
 /// 读起来像拼音的英文词，按能读成的每个音节另加的代价：本身能切成完整拼音（women -> wo men），
 /// 或停在输入末尾、像是拼音还没打完（lush -> lu sh）。读成的音节越多，越要中文明显解不通才用；
 /// 固定加一份代价不够，一个长英文词吃掉的字母多，比好几个中文词加起来还便宜。
@@ -34,50 +37,69 @@ const SHORT_WORDS: &[&str] = &[
 ];
 
 impl Engine {
-    /// 开关打开时，把中英混排的整句加进全拼候选：比纯中文整句好就排第一，接近时排第二。
+    /// 把带英文的整句加进全拼候选：比纯中文整句好就排第一，接近时排第二。字母词（T恤、卡拉OK）
+    /// 是普通词，总是参与；英文词（idea、prompt）只在中英混输开关打开时参与。
     pub(super) fn add_mixed_english(
         &self,
         raw: &str,
         at_ms: u64,
         result: &mut Vec<Candidate>,
     ) -> Result<()> {
-        if !self.config.mixed_english || self.config.shuangpin {
+        if self.config.shuangpin {
             return Ok(());
         }
         let display = raw.trim();
         // 大写开头、带隔音符或数字的输入另有处理（原样上屏、强制切分），这里不猜
-        if display.len() < 4 || !display.bytes().all(|b| b.is_ascii_lowercase()) {
+        if display.len() < 2 || !display.bytes().all(|b| b.is_ascii_lowercase()) {
             return Ok(());
         }
-        let (extra, pinyin_like) = self.english_spans(display);
+        let (mut extra, mut pinyin_like) = if self.config.mixed_english && display.len() >= 4 {
+            self.english_spans(display)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let latin_from = extra.len();
+        // 字母词的编码本身读得成拼音（nka = n + ka），或停在末尾像没打完的拼音（dongl）时，
+        // 不加代价，但和英文词一样不占第二位：只有比纯中文整句更好时才排第一
+        for word in self.latin_spans(display) {
+            pinyin_like.push(
+                pinyin_reading(&word.code).is_some_and(|r| r.complete || word.end == display.len()),
+            );
+            extra.push(word);
+        }
         if extra.is_empty() {
             return Ok(());
         }
         let parsed = parse(display)?;
         let graph = self.full_input_graph(&parsed, self.config.typo_correction, true);
         let paths = self.search_paths(&graph, at_ms, self.config.fuzzy, &extra)?;
-        let english_at = |w: &BeamWord| {
+        let extra_at = |w: &BeamWord| {
             extra
                 .iter()
                 .position(|e| e.start == w.start && e.end == w.end && e.text == w.text)
         };
+        let english = |w: &BeamWord| extra_at(w).is_some_and(|i| i < latin_from);
+        let latin = |w: &BeamWord| extra_at(w).is_some_and(|i| i >= latin_from);
         let plain = paths.iter().find(|p| {
-            p.coverage >= 1.0 && p.words.iter().all(|w| w.known && english_at(w).is_none())
+            p.coverage >= 1.0 && p.words.iter().all(|w| w.known && extra_at(w).is_none())
         });
-        // 束搜索结果已按分数从高到低排好；取第一条中文、英文都有、没纠错的整句。
+        // 束搜索结果已按分数从高到低排好；取第一条没纠错、用了英文词或字母词的整句。
+        // 英文词要夹在中文里（整串英文由原有英文候选处理）；字母词本身就是中文词，可以单独成句。
         // 两个英文词紧挨着（fences + his）多半是把拼音硬拆成了英文，不要
         let Some(mixed) = paths.iter().find(|p| {
             p.typos == 0
                 && p.words.iter().all(|w| w.known)
-                && p.words.iter().any(|w| english_at(w).is_some())
-                && p.words.iter().any(|w| english_at(w).is_none())
+                && (p.words.iter().any(|w| latin(w))
+                    || (p.words.iter().any(|w| english(w))
+                        && p.words.iter().any(|w| extra_at(w).is_none())))
                 && !p
                     .words
                     .windows(2)
-                    .any(|pair| pair.iter().all(|w| english_at(w).is_some()))
+                    .any(|pair| pair.iter().all(|w| english(w)))
         }) else {
             return Ok(());
         };
+        let english_at = extra_at;
         let text = self.shown_text(&mixed.text);
         if result.iter().any(|c| c.text == text) {
             return Ok(());
@@ -121,6 +143,33 @@ impl Engine {
         Ok(())
     }
 
+    /// 输入里能当字母词的每一段（可以是整串）：编码是要打的字母串，至少两个键（单敲 t 不出 T恤）。
+    fn latin_spans(&self, input: &str) -> Vec<ExtraWord> {
+        let Some(latin) = self.latin.read().ok().map(|m| m.clone()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if latin.is_empty() {
+            return out;
+        }
+        let n = input.len();
+        for start in 0..n {
+            for end in start + 2..=(start + MAX_ENGLISH_LEN).min(n) {
+                let key = &input[start..end];
+                for word in latin.get(key).into_iter().flatten() {
+                    out.push(ExtraWord {
+                        start,
+                        end,
+                        text: word.clone(),
+                        code: key.to_string(),
+                        cost: LATIN_WORD_COST,
+                    });
+                }
+            }
+        }
+        out
+    }
+
     /// 输入里能当英文词的每一段（不含整串），以及它读起来是不是像拼音（见 [`PINYIN_LIKE_COST`]）。
     fn english_spans(&self, input: &str) -> (Vec<ExtraWord>, Vec<bool>) {
         let Some(english) = self.english.read().ok().map(|m| m.clone()) else {
@@ -146,8 +195,10 @@ impl Engine {
                 }
                 // 读起来像拼音的英文词：本身能切成完整拼音（women = wo men），或者停在输入末尾、
                 // 只差最后一个音节没打完（lush = lu + sh、dad = da + d，用户多半还在打中文）。
-                // 按能读成几个音节加代价、不占第二位，免得逐键打字时首选来回跳
-                let reading = pinyin_reading(key).filter(|r| r.complete || end == n);
+                // 按能读成几个音节加代价、不占第二位，免得逐键打字时首选来回跳。
+                // 两字母的白名单词（ok = o + k）本来就是专门挑出的常用英文，停在末尾也不当没打完的拼音
+                let reading =
+                    pinyin_reading(key).filter(|r| r.complete || (end == n && key.len() > 2));
                 if reading.is_some_and(|r| r.complete && key.len() < SPELLED_AS_PINYIN_MIN_LEN) {
                     continue;
                 }
@@ -157,6 +208,7 @@ impl Engine {
                     start,
                     end,
                     text: word.clone(),
+                    code: key.to_string(),
                     cost: ENGLISH_WORD_COST + penalty,
                 });
                 pinyin_like.push(guarded);

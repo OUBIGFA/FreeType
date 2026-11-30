@@ -1,11 +1,11 @@
 //! 中英混输：一串字母里夹着英文词时，整句候选把英文词原样放进句子（zhegeideabucuo -> 这个idea不错）。
-//! 词频取自默认词库的真实量级，`o` 只用来把总词频垫到和完整词库同一数量级，英文词代价才可比。
+//! 词频取自默认词库的真实量级，`eng` 只用来把总词频垫到和完整词库同一数量级，英文词代价才可比。
 use std::sync::Arc;
 
 use wowtype_core::session::{Key, Session};
 use wowtype_core::{BigramLm, Engine, MemoryLexicon};
 
-const WORDS: &str = "o\t哦\t9000000000\nde\t的\t452149407\nwo men\t我们\t26837971\nzhe ge\t这个\t18103219\n\
+const WORDS: &str = "eng\t鞥\t9000000000\no\t哦\t2000000\nke\t可\t3000000\ngan jue\t感觉\t5000000\nde\t的\t452149407\nwo men\t我们\t26837971\nzhe ge\t这个\t18103219\n\
 zhe\t这\t9502312\na\t啊\t7114768\nge\t个\t6342862\ngei\t给\t5533382\nwo\t我\t9000000\nmen\t们\t3000000\n\
 bu\t不\t9000000\ncuo\t错\t900000\nbu cuo\t不错\t1187036\nhen\t很\t2528995\nhao\t好\t9000000\n\
 hen hao\t很好\t3000000\nyong\t用\t3000000\nxie\t写\t1500000\ndai ma\t代码\t614521\nlai\t来\t3000000\n\
@@ -33,6 +33,8 @@ fn english_word_inside_pinyin_becomes_part_of_the_sentence() {
         ("zhegeprompthenhao", "这个prompt很好"),
         ("woyongpythonxiedaima", "我用Python写代码"),
         ("laidaoleparis", "来到了Paris"),
+        // 白名单里的两字母英文停在末尾（o + k 像没打完的拼音）也照常认
+        ("woganjuehenok", "我感觉很ok"),
     ] {
         let found = e.input(input);
         assert_eq!(found[0].text, sentence, "{input}: {:?}", texts(&e, input));
@@ -98,4 +100,17 @@ fn choosing_the_mixed_sentence_commits_it_and_learns_it_for_the_same_input() {
         .unwrap();
     assert_eq!(session.choose(at).commit.as_deref(), Some("这个idea不错"));
     assert_eq!(e.history_count("这个idea不错"), 1);
+}
+
+/// 字母词（T恤、卡拉OK）是普通词，不靠中英混输开关：整串打出来有它，句子里也能组进去。
+#[test]
+fn letter_words_work_with_mixed_input_off() {
+    let e = engine(false);
+    e.load_english_str("T恤\tTxu\nT恤\ttxu\n卡拉OK\tkalaOK\n卡拉OK\tkalaok\n");
+    let alone = texts(&e, "txu");
+    assert!(alone.iter().take(5).any(|t| t == "T恤"), "{alone:?}");
+    let found = texts(&e, "zhegetxubucuo");
+    assert_eq!(found[0], "这个T恤不错", "{found:?}");
+    let found = texts(&e, "kalaok");
+    assert!(found.iter().take(5).any(|t| t == "卡拉OK"), "{found:?}");
 }

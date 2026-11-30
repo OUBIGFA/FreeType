@@ -170,6 +170,8 @@ pub struct ExtraWord {
     pub start: usize,
     pub end: usize,
     pub text: String,
+    /// 打的字母（小写），作为这个词的读音：选中后按它学习，编辑区也按它切分。
+    pub code: String,
     pub cost: f64,
 }
 
@@ -634,8 +636,7 @@ fn extra_span(word: &ExtraWord) -> Span {
     Span {
         word: BeamWord {
             text: word.text.clone(),
-            // 读音记打的字母：选中后按字母码学习，编辑区也按它切分
-            pinyin: word.text.to_ascii_lowercase(),
+            pinyin: word.code.clone(),
             freq: 0.0,
             known: true,
             syllable_count: 1,
