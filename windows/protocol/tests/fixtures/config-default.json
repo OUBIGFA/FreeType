@@ -32,6 +32,7 @@
   "candidate_wheel": false,
   "clipboard_history": false,
   "corner_quotes": false,
+  "custom_update_proxy": "",
   "date_formats": [
     "%Y年%-m月%-d日",
     "%Y-%m-%d",
@@ -106,5 +107,6 @@
   "typo_correction": true,
   "typo_kinds": 15,
   "typo_mark": false,
+  "update_proxy": "",
   "vim_mode_apps": []
 }

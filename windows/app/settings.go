@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -58,10 +59,16 @@ type settings struct {
 	openIcon      func() (string, error)
 	brandIconBusy bool
 	// 更新动作由应用接入真实更新库；视图只显示状态并提交用户操作。
-	onCheckUpdates    func()
-	onUpdateNow       func()
-	onAutomaticUpdate func(bool)
-	updateStatus      updateState
+	onCheckUpdates                               func()
+	onUpdateNow                                  func()
+	onAutomaticUpdate                            func(bool)
+	updateStatus                                 updateState
+	onUpdateNetwork                              func(Config)
+	updateHTTP                                   *http.Client
+	proxyEditing                                 bool
+	proxySelection, customProxyDraft, proxyError string
+	onRestartService                             func() error
+	restarting, confirmRestart                   bool
 	// 词库更新包：管理器做网络与校验，视图只显示状态并提交操作。
 	dataUpdates *dataUpdates
 	dataUpdate  dataUpdateState
@@ -222,6 +229,9 @@ func (s *settings) refresh() {
 			}
 			if cerr == nil && config.Config != nil && revision == s.configRevision {
 				s.config = *config.Config
+				if s.onUpdateNetwork != nil {
+					s.onUpdateNetwork(s.config)
+				}
 				s.savedCandidateDiagnostics = s.config.CandidateDiagnostics
 				s.shuangpinExample = config.ShuangpinExample
 				s.loaded = true
@@ -309,6 +319,9 @@ func (s *settings) saveConfigResult(finished func(error)) {
 				s.shuangpinExample = resp.ShuangpinExample
 			}
 			s.updateBrandIcon()
+			if s.onUpdateNetwork != nil {
+				s.onUpdateNetwork(s.config)
+			}
 			if s.onAutomaticUpdate != nil {
 				s.onAutomaticUpdate(s.config.AutoUpdate)
 			}

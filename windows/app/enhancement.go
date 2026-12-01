@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/egoist/mygo/netproxy"
 )
 
 const novaModelURL = "https://github.com/nova-ime/nova-model/releases/download/v1/gpt2.gguf"
@@ -112,11 +110,17 @@ func (s *settings) downloadEnhancement() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	s.enhancementCancel = cancel
 	target := s.modelPath()
+	client := s.updateHTTP
+	if client == nil {
+		network := newUpdateNetwork()
+		network.configure(s.config)
+		client = &http.Client{Transport: network}
+	}
+	// Keep the shared route, but retain the model downloader's redirect policy.
+	downloadClient := *client
 	s.background(func() func() {
 		defer cancel()
-		transport := netproxy.Transport().Clone()
-		transport.ResponseHeaderTimeout = 30 * time.Second
-		err := downloadEnhancement(ctx, &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		downloadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			if req.URL.Scheme != "https" {
 				return fmt.Errorf("模型下载不接受非 HTTPS 跳转")
 			}
@@ -124,7 +128,8 @@ func (s *settings) downloadEnhancement() {
 				return fmt.Errorf("模型下载跳转次数过多")
 			}
 			return nil
-		}}, novaModelURL, target, novaModelSHA, novaModelBytes)
+		}
+		err := downloadEnhancement(ctx, &downloadClient, novaModelURL, target, novaModelSHA, novaModelBytes)
 		return func() {
 			s.enhancementBusy = false
 			s.enhancementCancel = nil

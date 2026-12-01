@@ -301,6 +301,9 @@ pub struct Config {
     pub hint_position: String,
     /// 开启后由托盘程序后台下载更新，下一次启动时交给完整安装器；默认关闭。
     pub auto_update: bool,
+    /// 公共 GitHub 更新和下载代理；空串为直连，custom 使用自定义 HTTPS 前缀。
+    pub update_proxy: String,
+    pub custom_update_proxy: String,
     /// 安装或更新完成后自动打开设置页；默认关闭，主动打开设置不受影响。
     pub show_settings_after_update: bool,
 }
@@ -411,6 +414,8 @@ impl Default for Config {
             hint_on_focus: false,
             hint_position: "top-left".into(),
             auto_update: false,
+            update_proxy: String::new(),
+            custom_update_proxy: String::new(),
             show_settings_after_update: false,
         }
     }
@@ -503,6 +508,11 @@ impl Config {
     /// 把越界的值拉回范围，不认识的取值换成默认值。
     pub fn sanitized(mut self) -> Self {
         let d = Config::default();
+        pick(
+            &mut self.update_proxy,
+            &["", "gh-proxy.com", "gh-proxy.org", "ghfast.top", "custom"],
+            &d.update_proxy,
+        );
         self.page_size = self.page_size.clamp(3, 10);
         self.font_size = self.font_size.clamp(12, 36);
         if self.preedit_size != 0 {

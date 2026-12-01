@@ -44,7 +44,7 @@ func (s *settings) view(c *ui.Context) {
 }
 
 func (s *settings) body(c *ui.Context, p palette) {
-	ui.Row(c).Grow(1).Disabled(s.resetting).Children(func() {
+	ui.Row(c).Grow(1).Disabled(s.resetting || s.restarting).Children(func() {
 		ui.Column(c).Width(236).FillHeight().Padding(space1, space3, space4, space3).Gap(space4).Children(func() {
 			ui.Row(c).Gap(space3).AlignItems(ui.Center).Padding(space1, space2).Children(func() {
 				s.logo(c, 32)
@@ -147,30 +147,40 @@ func (s *settings) logo(c *ui.Context, size float32) {
 func (s *settings) statusCard(c *ui.Context) {
 	p := colors(c)
 	t := c.Theme()
-	panel(c).Margin(space4, 0, 0, 0).Children(func() {
-		ui.Row(c).FillWidth().Gap(space4).Padding(space5, rowInset).AlignItems(ui.Center).Children(func() {
-			s.logo(c, 48)
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(space1).Children(func() {
-				ui.Text(c, "FreeType 输入法").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
-				switch {
-				case s.statusErr != "":
-					ui.Text(c, "无法连接输入法服务："+s.statusErr).TextColor(t.Danger).Wrap()
-				case s.status.Error != "":
-					ui.Text(c, s.status.Error).TextColor(t.Danger).Wrap()
-				case !s.status.Ready:
-					ui.Text(c, "输入法服务正在载入词库").TextColor(p.muted)
-				default:
-					ui.Row(c).Gap(space1).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, statusCheck).FontSize(textSize(c, 15)).TextColor(t.Success)
-						ui.Text(c, "正在运行 · 版本 "+s.version).FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
-					})
-					if s.status.LexiconWarning != "" {
-						ui.Text(c, s.status.LexiconWarning).Wrap()
+	s.settingBlock(c, "general/重启服务", func() {
+		panel(c).Margin(space4, 0, 0, 0).Children(func() {
+			ui.Row(c).FillWidth().Gap(space4).Padding(space5, rowInset).AlignItems(ui.Center).Children(func() {
+				s.logo(c, 48)
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(space1).Children(func() {
+					ui.Text(c, "FreeType 输入法").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
+					switch {
+					case s.restarting:
+						ui.Text(c, "正在重启输入法服务").TextColor(p.muted).Wrap()
+					case s.statusErr != "":
+						ui.Text(c, "无法连接输入法服务："+s.statusErr).TextColor(t.Danger).Wrap()
+					case s.status.Error != "":
+						ui.Text(c, s.status.Error).TextColor(t.Danger).Wrap()
+					case !s.status.Ready:
+						ui.Text(c, "输入法服务正在载入词库").TextColor(p.muted)
+					default:
+						ui.Row(c).Gap(space1).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, statusCheck).FontSize(textSize(c, 15)).TextColor(t.Success)
+							ui.Text(c, "正在运行 · 版本 "+s.version).FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+						})
+						if s.status.LexiconWarning != "" {
+							ui.Text(c, s.status.LexiconWarning).Wrap()
+						}
 					}
+				})
+				if ui.Button(c, "重启服务").Disabled(s.restarting || s.onRestartService == nil).Clicked() {
+					s.confirmRestart = true
 				}
 			})
 		})
 	})
+	if ui.AlertDialog(c, &s.confirmRestart, "重启输入法服务", "重启期间暂时无法输入；请先完成正在输入的内容；设置和学习记录会保存，待生效词库会在启动后应用", "取消", "确认重启") == 1 {
+		s.restartService()
+	}
 	section(c, "", func() {
 		s.defaultTipRow(c)
 	})
@@ -215,6 +225,7 @@ func (s *settings) generalPage(c *ui.Context) {
 		return
 	}
 	changed := false
+	s.updateNetworkSection(c)
 	section(c, "中英文切换", func() {
 		s.settingRow(c, "general/切换键", func() {
 			changed = choose(c, "切换键", shiftToggles, &s.config.ShiftToggle, 200) || changed

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/netproxy"
 	"github.com/egoist/mygo/ui"
 
 	// 语言目录：安装器和 mygo 自己的控件文字按系统语言显示（简体中文、繁体中文、英文）
@@ -25,12 +24,13 @@ import (
 )
 
 type app struct {
-	client    Backend
-	resources string
-	win       *mygo.Window
-	settings  *settings
-	tray      *mygo.Tray
-	updates   *updates
+	client        Backend
+	resources     string
+	win           *mygo.Window
+	settings      *settings
+	tray          *mygo.Tray
+	updates       *updates
+	updateNetwork *updateNetwork
 	// 词库更新包：检查、下载和校验在设置程序里进行，服务进程下次启动时切换。
 	dataUpdates *dataUpdates
 	syncer      *autoSync
@@ -55,6 +55,11 @@ func (a *app) openSettings() {
 	}
 	s := newSettings(a.client, mygo.App.Version())
 	s.resources = a.resources
+	s.onRestartService = func() error { return restartServer(a.client, a.resources, 60*time.Second) }
+	if a.updateNetwork != nil {
+		s.onUpdateNetwork = a.updateNetwork.configure
+		s.updateHTTP = &http.Client{Transport: a.updateNetwork}
+	}
 	s.config.BrandIcon, s.config.CustomBrandIcon = a.iconConfig.BrandIcon, a.iconConfig.CustomBrandIcon
 	if a.syncer != nil {
 		s.autoSync = a.syncer
@@ -285,9 +290,8 @@ func main() {
 	mygo.App.WhenReady(func() {
 		a.resources, _ = mygo.App.Path(mygo.PathResources)
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
-			transport := netproxy.Transport().Clone()
-			transport.ResponseHeaderTimeout = 30 * time.Second
-			a.updates, err = newUpdates(dir, mygo.App.Version(), &http.Client{Transport: transport}, "")
+			a.updateNetwork = newUpdateNetwork()
+			a.updates, err = newUpdates(dir, mygo.App.Version(), &http.Client{Transport: a.updateNetwork}, "")
 			if err != nil {
 				log.Println("initialize updates:", err)
 			} else {
@@ -303,9 +307,10 @@ func main() {
 		} else {
 			log.Println("update data directory:", err)
 		}
-		dataTransport := netproxy.Transport().Clone()
-		dataTransport.ResponseHeaderTimeout = 30 * time.Second
-		if manager, err := newDataUpdates(a.client, &http.Client{Transport: dataTransport}, ""); err != nil {
+		if a.updateNetwork == nil {
+			a.updateNetwork = newUpdateNetwork()
+		}
+		if manager, err := newDataUpdates(a.client, &http.Client{Transport: a.updateNetwork}, ""); err != nil {
 			log.Println("initialize dictionary updates:", err)
 		} else {
 			a.dataUpdates = manager
@@ -360,6 +365,7 @@ func main() {
 								s := a.settings
 								a.win.Update(func() { s.applyRestored(response) })
 							} else if response.Config != nil {
+								a.updateNetwork.configure(*response.Config)
 								if err := a.applyBrandIcon(*response.Config); err != nil {
 									log.Println("restore brand icon:", err)
 								}
@@ -390,6 +396,7 @@ func main() {
 			}
 			// 服务确认启动后再读取图标，开机时服务尚未就绪也能恢复已保存的外观。
 			loadedConfig := *config.Config
+			a.updateNetwork.configure(loadedConfig)
 			mygo.RunOnMain(func() {
 				if err := a.applyBrandIcon(loadedConfig); err != nil {
 					log.Println("load brand icon:", err)

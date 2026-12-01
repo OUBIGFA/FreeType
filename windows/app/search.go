@@ -9,6 +9,9 @@ import (
 type settingItem struct{ ID, Title, Description, Section, Keywords string }
 
 var settingsItems = []settingItem{
+	{"general/重启服务", "重启服务", "保存设置和学习记录后重新启动输入法服务", "常规", "词库 生效 恢复"},
+	{"general/更新与下载代理", "更新与下载代理", "用于软件和词库更新检查、文件及模型下载；默认直连；更改后从下一次请求生效", "网络", "GitHub gh-proxy.com gh-proxy.org ghfast.top 镜像 加速"},
+	{"general/自定义代理前缀", "自定义代理前缀", "填写镜像站提供的 HTTPS 前缀，可带路径；需支持 GitHub API 才能检查更新", "网络", "自定义 加速 连接 网址"},
 	{"general/默认输入法", "默认输入法", "", "常规", "Windows 系统设置 语言"},
 	{"general/中文 / 英文", "中文 / 英文", "", "现在的状态", "当前输入状态 切换键"},
 	{"general/标点", "标点", "", "现在的状态", "中文标点 英文标点"},

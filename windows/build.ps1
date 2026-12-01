@@ -343,6 +343,11 @@ if (-not $SkipTests) {
     Step 'Testing installer preparation with disposable processes'
     $env:FREETYPE_TEST_RESOURCES = Join-Path $Stage 'data'
     $env:FREETYPE_TEST_SOURCE_BUNDLE = $SourceBundle
+    # Exercise the new settings action against this build, with a separate pipe,
+    # data directory and no desktop UI; never restart the installed service.
+    $env:FREETYPE_TEST_SERVER = Join-Path $Root 'target\release\FreeTypeServer.exe'
+    Invoke-Native go @('test', '-run', '^TestRestartRealServicePreservesDataAndChangesProcess$', '.') $AppDir
+    Remove-Item Env:FREETYPE_TEST_SERVER
     Invoke-Native python @('-X', 'utf8', '-m', 'unittest', 'discover', '-s', 'tests/windows', '-v')
 }
 

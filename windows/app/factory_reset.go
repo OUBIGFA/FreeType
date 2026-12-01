@@ -68,6 +68,10 @@ func (s *settings) resetSettings() {
 				s.cancelSyncPreview()
 			}
 			s.updateBrandIcon()
+			if s.onUpdateNetwork != nil {
+				s.onUpdateNetwork(s.config)
+			}
+			s.proxyEditing = false
 			if s.onTray != nil {
 				s.onTray(s.config.TrayIcon)
 			}

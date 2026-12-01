@@ -128,6 +128,8 @@ type Config struct {
 	HintOnFocus             bool   `json:"hint_on_focus"`
 	HintPosition            string `json:"hint_position"`
 	AutoUpdate              bool   `json:"auto_update"`
+	UpdateProxy             string `json:"update_proxy"`
+	CustomUpdateProxy       string `json:"custom_update_proxy"`
 	ShowSettingsAfterUpdate bool   `json:"show_settings_after_update"`
 }
 

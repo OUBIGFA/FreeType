@@ -1019,6 +1019,10 @@ func (s *settings) applyRestored(response Response) {
 	if response.Config != nil {
 		s.config = *response.Config
 		s.loaded = true
+		s.proxyEditing = false
+		if s.onUpdateNetwork != nil {
+			s.onUpdateNetwork(s.config)
+		}
 	}
 	if response.Status != nil {
 		s.status = *response.Status

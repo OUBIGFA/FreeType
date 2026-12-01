@@ -299,6 +299,24 @@ mod tests {
     }
 
     #[test]
+    fn update_proxy_defaults_direct_and_preserves_custom_prefix() {
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.update_proxy, "");
+        for proxy in ["", "gh-proxy.com", "gh-proxy.org", "ghfast.top", "custom"] {
+            let config = Config {
+                update_proxy: proxy.into(),
+                custom_update_proxy: "https://mirror.example/gh/".into(),
+                ..old.clone()
+            }
+            .sanitized();
+            let restored: Config =
+                serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+            assert_eq!(restored.update_proxy, proxy);
+            assert_eq!(restored.custom_update_proxy, "https://mirror.example/gh/");
+        }
+    }
+
+    #[test]
     fn showing_settings_after_update_defaults_off_and_round_trips() {
         let old: Config = serde_json::from_str("{}").unwrap();
         assert_eq!(
