@@ -232,32 +232,10 @@ func (a *app) makeTray() {
 		log.Println("tray icon:", err)
 		return
 	}
-	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "打开设置", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
-		{Label: "切换中文 / 英文", Click: func(*mygo.MenuItem, *mygo.Window) {
-			go a.client.Call(op("toggle_mode"))
-		}},
-		{Label: "中文 / 英文标点", Click: func(*mygo.MenuItem, *mygo.Window) {
-			go a.client.Call(command("toggle_punct"))
-		}},
-		{Label: "简体 / 繁体", Click: func(*mygo.MenuItem, *mygo.Window) {
-			go a.client.Call(command("toggle_traditional"))
-		}},
-		{Label: "显示 / 隐藏悬浮状态栏", Click: func(*mygo.MenuItem, *mygo.Window) {
-			go a.client.Call(command("toggle_status_bar"))
-		}},
-		mygo.Separator(),
-		{Label: "重新载入设置和词库", Click: func(*mygo.MenuItem, *mygo.Window) {
-			go a.client.Call(op("reload"))
-		}},
-		mygo.Separator(),
-		{Label: "关闭设置和托盘", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-	})
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "freetype",
 		Icon:    a.iconTray,
 		ToolTip: "FreeType 输入法",
-		Menu:    menu,
 	})
 	if err != nil {
 		log.Println("tray:", err)
@@ -266,6 +244,12 @@ func (a *app) makeTray() {
 	// 左键单击或双击托盘图标都直接打开设置；窗口已打开时只切到前台，不重复创建。
 	// 右键仍弹出菜单。mygo 在 Windows 上每次左键松开都会回调一次。
 	tray.OnClick(a.openSettings)
+	// mygo 的 Windows 11 菜单会另行放大字号和行距；这里让系统绘制，与语言栏一致。
+	tray.OnRightClick(func() {
+		if err := showTrayMenu(a.trayMenuItems()); err != nil {
+			log.Println("tray menu:", err)
+		}
+	})
 	a.tray = tray
 }
 
