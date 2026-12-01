@@ -10,6 +10,155 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
 #[test]
+fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
+    use freetype_protocol::{Key, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+    let _desktop = PrivateDesktop::new();
+    let dir = std::env::temp_dir().join(format!("freetype-symbol-window-{}", std::process::id()));
+    let mut host = Host::new(Store::new(dir));
+    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str("ni hao\t你好\t1000\n").unwrap();
+    let engine = wowtype_core::Engine::new(
+        std::sync::Arc::new(lexicon),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    );
+    engine.load_english_str("GPT\ngpt\nfoo\n");
+    host.install_engine(Ok(engine));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "symbol-window-test.exe".into(),
+        },
+    );
+    let instance = HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0);
+    let window = CandidateWindow::new(instance).unwrap();
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    let captured = clicks.clone();
+    set_click_handler(Some(Box::new(move |click| {
+        captured.borrow_mut().push(click)
+    })));
+    for (horizontal, preedit, size) in [
+        (true, true, 18),
+        (true, false, 18),
+        (false, true, 27),
+        (false, false, 27),
+    ] {
+        let mut config = host.handle(1, Request::GetConfig).config.unwrap();
+        config.horizontal = horizontal;
+        config.candidate_preedit = preedit;
+        config.font_size = size;
+        config.autospace = false;
+        host.handle(1, Request::SetConfig { config });
+        for (sample, text) in ["GPT-4", "gpt-4", "foo_bar"].into_iter().enumerate() {
+            host.handle(1, Request::Reset { commit: false });
+            window.hide();
+            let mut first_item = None;
+            let mut first_origin = None;
+            let mut typed = String::new();
+            for ch in text.chars() {
+                typed.push(ch);
+                let key = Key {
+                    keysym: ch as u32,
+                    modifiers: u32::from(ch.is_ascii_uppercase() || ch == '_'),
+                    test: false,
+                };
+                let frame = host
+                    .handle(1, Request::Key { key, before: None })
+                    .frame
+                    .unwrap();
+                window.update(&frame, Some(rect(200, 200, 2, 20)));
+                let data = data_of(window.hwnd).unwrap();
+                let item = data.layout.items[0];
+                let mut bounds = RECT::default();
+                unsafe {
+                    GetWindowRect(window.hwnd, &mut bounds).unwrap();
+                }
+                let (layout, pixels) = rendered(data.view.clone(), data.scale);
+                save_render(
+                    &format!("symbol-{sample}-{horizontal}-{preedit}-{size}-{typed}"),
+                    &layout,
+                    &pixels,
+                );
+                if !typed.contains(['-', '_']) {
+                    first_item = Some(item);
+                    first_origin = Some((bounds.left, bounds.top));
+                    continue;
+                }
+                let before = first_item.unwrap();
+                assert_eq!(
+                    (bounds.left, bounds.top),
+                    first_origin.unwrap(),
+                    "{typed}: 符号不能移动候选窗"
+                );
+                assert_eq!(
+                    item.top, before.top,
+                    "{typed}: 符号不能增加说明行或改变候选行位置"
+                );
+                assert_eq!(
+                    item.bottom - item.top,
+                    before.bottom - before.top,
+                    "{typed}: 候选行高必须沿用普通规则"
+                );
+                assert!(frame.title.is_none() && frame.hint.is_none());
+                assert_eq!(frame.panel, Panel::Normal);
+                assert!(frame.annotations.is_empty());
+                assert_eq!(frame.vertical, !horizontal);
+                // 窗口宽度只能按当前输入和候选测量，不能被额外说明撑大。
+                let ordinary = View {
+                    title: None,
+                    ..data.view.clone()
+                };
+                let (expected, _) = rendered(ordinary, data.scale);
+                assert_eq!(
+                    (data.layout.width, data.layout.height),
+                    (expected.width, expected.height)
+                );
+                window.update(&frame, Some(rect(200, 200, 2, 20)));
+                let mut repeated = RECT::default();
+                unsafe {
+                    GetWindowRect(window.hwnd, &mut repeated).unwrap();
+                }
+                assert_eq!(bounds, repeated, "重复绘制不能抖动");
+                assert_eq!(data_of(window.hwnd).unwrap().layout.items[0], item);
+                if typed == text {
+                    clicks.borrow_mut().clear();
+                    let point = LPARAM(
+                        (((item.top + item.bottom) / 2) << 16 | ((item.left + item.right) / 2))
+                            as isize,
+                    );
+                    unsafe {
+                        SendMessageW(window.hwnd, WM_LBUTTONDOWN, Some(WPARAM(0)), Some(point));
+                        SendMessageW(window.hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(point));
+                    }
+                    assert_eq!(
+                        *clicks.borrow(),
+                        vec![Click::Candidate {
+                            action: CandidateAction::Select { index: 0 },
+                            revision: frame.page_revision
+                        }]
+                    );
+                    let commit = host
+                        .handle(
+                            1,
+                            Request::CandidateAction {
+                                revision: frame.page_revision,
+                                action: CandidateAction::Select { index: 0 },
+                            },
+                        )
+                        .frame
+                        .unwrap();
+                    assert_eq!(commit.commit.as_deref(), Some(text));
+                }
+            }
+        }
+    }
+    window.hide();
+    set_click_handler(None);
+}
+
+#[test]
 fn sentence_editor_does_not_change_candidate_geometry_or_content() {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     let _desktop = PrivateDesktop::new();

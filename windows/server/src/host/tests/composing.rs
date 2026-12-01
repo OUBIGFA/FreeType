@@ -472,6 +472,7 @@ fn emoji_shortcut_toggles_the_panel_like_upstream() {
 fn email_completion_page_keys_match_the_visible_page_arrows() {
     let mut host = host("email-page-keys");
     let first = typing(&mut host, "abc@");
+    assert!(first.title.is_none(), "邮箱输入也不能用说明行撑大候选窗");
     let at_top = press(&mut host, keysym::LEFT);
     assert_eq!(at_top.cursor, Some(0), "邮箱补全开头按左键应停在第一项");
     assert!(first.has_next);
@@ -537,6 +538,8 @@ fn symbol_strings_keep_case_digits_and_symbols_until_commit() {
                 if typed.contains(['-', '_']) {
                     assert_eq!(actual.preedit, typed, "shuangpin={shuangpin}");
                     assert_eq!(actual.candidates[0], typed);
+                    assert!(actual.title.is_none(), "连续输入不能向普通候选窗加说明行");
+                    assert_eq!(actual.panel, Panel::Normal);
                     assert!(
                         actual.labels.iter().all(String::is_empty),
                         "数字是正文，不标选词序号"

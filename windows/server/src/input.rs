@@ -1116,7 +1116,7 @@ fn raw_frame(raw: &Raw, handled: bool, config: &Config) -> Frame {
         handled,
         preedit_cursor: utf16_len(&raw.text),
         preedit: raw.text.clone(),
-        title: Some("空格选中 · 回车原样上屏 · 方向键挑选".into()),
+        // 原样输入仍使用普通候选窗；说明行会撑大窗口并把候选行向下推。
         labels: vec![String::new(); candidates.len()],
         candidates,
         cursor: Some(cursor - start),
