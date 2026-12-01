@@ -11,6 +11,147 @@ fn engine(words: &str) -> Engine {
     )
 }
 
+// Exact interjections and common abbreviated words coexist in the shipped dictionary.
+// Leaving out the interjections would let the old empty-result fallback hide this bug.
+const ABBREVIATION_WORDS: &str = "ng\t嗯\t2761977\nng\t㕶\t13\nhm\t噷\t13\nhng\t哼\t13\n\
+na ge\t那个\t4612354\nna ge\t哪个\t954604\nhou mian\t后面\t4000000\nhao ma\t好吗\t2000000\n\
+hen nan guo\t很难过\t100000\nni geng hao\t你更好\t100000\nhao\t好\t2000000\ne\t额\t300000\n\
+shi\t是\t9000000\nshang hai\t上海\t3000000\nhua r\t花儿\t100000\n";
+
+#[test]
+fn known_consonant_only_syllables_keep_abbreviated_words_reachable() {
+    let mut e = engine(ABBREVIATION_WORDS);
+    e.set_max_candidates(100);
+    for typo in [false, true] {
+        e.set_typo_correction(typo);
+        for (input, word, exact) in [
+            ("ng", "那个", "嗯"),
+            ("hm", "后面", "噷"),
+            ("hng", "很难过", "哼"),
+        ] {
+            let found = e.input(input);
+            assert!(
+                found.iter().take(3).any(|c| c.text == word),
+                "{input}, typo={typo}: {found:?}"
+            );
+            if input != "hng" {
+                assert_eq!(found[0].text, word, "{input}, typo={typo}");
+            }
+            assert!(found.iter().any(|c| c.text == exact), "{input}: {found:?}");
+            assert!(found.iter().filter(|c| c.text == word).count() == 1);
+        }
+        assert!(e.input("ng").iter().any(|c| c.text == "㕶"));
+        for (input, word) in [("shi", "是"), ("shanghai", "上海"), ("huar", "花儿")] {
+            assert_eq!(e.input(input)[0].text, word);
+        }
+    }
+}
+
+#[test]
+fn interjection_paths_do_not_hide_mixed_or_delimited_abbreviations() {
+    let mut e = engine(ABBREVIATION_WORDS);
+    e.set_typo_correction(false);
+    e.set_max_candidates(100);
+    for (input, word) in [
+        ("nge", "那个"),
+        ("nghao", "你更好"),
+        ("n'g", "那个"),
+        ("h'm", "后面"),
+    ] {
+        let found = e.input(input);
+        assert!(
+            found
+                .iter()
+                .any(|c| c.text == word && c.consumed == input.len()),
+            "{input}: {found:?}"
+        );
+    }
+    // Rare exact entries cannot suppress a frequent two-syllable word either.
+    let e = engine("ng\t㕶\t13\nna ge\t那个\t4612354\n");
+    assert_eq!(e.input("ng")[0].text, "那个");
+}
+
+#[test]
+fn ambiguous_abbreviation_choices_keep_exact_candidates_and_input_specific_learning() {
+    use wowtype_core::session::{Key, Session};
+    let e = engine(ABBREVIATION_WORDS);
+    for word in ["哪个", "嗯", "哪个"] {
+        let mut s = Session::with_engine(&e);
+        for ch in "ng".chars() {
+            s.key(&Key::char(ch));
+        }
+        let at = s.candidates().iter().position(|c| c.text == word).unwrap();
+        assert_eq!(s.choose(at).commit.as_deref(), Some(word));
+        assert_eq!(e.input("ng")[0].text, word);
+    }
+    // Selecting the abbreviated reading must not erase the exact interjection.
+    assert!(e.input("ng").iter().any(|c| c.text == "嗯"));
+    assert!(e.input("nage").iter().any(|c| c.text == "哪个"));
+}
+
+#[test]
+fn learning_abbreviated_dictionary_words_saves_their_complete_readings() {
+    use wowtype_core::session::{Key, Session};
+    let e = engine(ABBREVIATION_WORDS);
+    for (input, word, reading) in [
+        ("ng", "哪个", "na ge"),
+        ("hm", "后面", "hou mian"),
+        ("shh", "上海", "shang hai"),
+        ("nge", "那个", "na ge"),
+    ] {
+        for _ in 0..3 {
+            let mut s = Session::with_engine(&e);
+            for ch in input.chars() {
+                s.key(&Key::char(ch));
+            }
+            let at = s.candidates().iter().position(|c| c.text == word).unwrap();
+            assert_eq!(s.choose(at).commit.as_deref(), Some(word));
+        }
+        assert!(
+            e.user_words()
+                .iter()
+                .any(|(p, w, _)| p == reading && w == word),
+            "{input}: {:?}",
+            e.user_words()
+        );
+    }
+}
+
+#[test]
+fn disabling_abbreviation_fallback_keeps_exact_interjections() {
+    let e = engine(ABBREVIATION_WORDS).with_config(wowtype_core::EngineConfig {
+        jianpin_fallback: false,
+        typo_correction: false,
+        ..Default::default()
+    });
+    let found = e.input("ng");
+    assert_eq!(found[0].text, "嗯");
+    assert!(!found.iter().any(|c| c.text == "那个"));
+}
+
+#[test]
+fn abbreviated_recall_does_not_remove_the_exact_reading_tail() {
+    let mut words = String::from("na ge\t那个\t4612354\n");
+    // More exact words than the beam can retain; later pages must still find them.
+    for (index, word) in
+        "嗯㕶啊阿呵嗄腌锕吖錒是时事市使十石世式师诗试史视士室食实识始示适势释氏饰拾逝誓侍"
+            .chars()
+            .enumerate()
+    {
+        words.push_str(&format!("ng\t{word}\t{}\n", 100 + index));
+    }
+    let mut e = engine(&words);
+    e.set_typo_correction(false);
+    e.set_max_candidates(100);
+    let found = e.input("ng");
+    for word in ["那个", "嗯", "㕶", "侍"] {
+        assert!(
+            found.iter().any(|c| c.text == word && c.consumed == 2),
+            "{word}: {found:?}"
+        );
+    }
+}
+
 #[test]
 fn rare_exact_words_remain_reachable_among_frequent_fuzzy_words_without_learning() {
     let mut words = String::from("shang ping\t上屏\t323\nshang pin\t商品\t489240\n");

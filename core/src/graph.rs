@@ -130,6 +130,13 @@ impl Edge {
             _ => 1,
         }
     }
+
+    /// A whole consonant-only syllable also spells several initials. Its exact
+    /// dictionary hit must not rule out that reading (even for rare entries).
+    fn conflicts_with_abbreviation(&self) -> bool {
+        matches!(self.kind, EdgeKind::Full { syllable, .. }
+            if syllable.text.len() > 1 && syllable.text.bytes().all(is_jianpin_letter))
+    }
 }
 
 /// 音节图。
@@ -231,9 +238,27 @@ impl SyllableGraph {
         self.has_path(|e| !e.typo)
     }
 
-    /// 补全若必须把中间 r 当儿化，仍应比较 r 作为后一个字声母的混合简拼。
+    /// 补全若必须把中间 r 当儿化，或把多个声母当成叹词音节，仍须比较混合简拼。
     pub(crate) fn has_path_without_erhua_or_typo(&self) -> bool {
-        self.has_path(|e| !e.typo && !matches!(e.kind, EdgeKind::Full { erhua: true, .. }))
+        self.has_path(|e| {
+            !e.typo
+                && !e.conflicts_with_abbreviation()
+                && !matches!(e.kind, EdgeKind::Full { erhua: true, .. })
+        })
+    }
+
+    /// 只有不依赖声母串音节的精确路径，才足以跳过简拼查询。
+    /// 正常全拼和合法儿化仍走快速路径，不为每个输入扩大搜索。
+    pub(crate) fn has_unambiguous_exact_path(&self) -> bool {
+        self.has_path(|e| !e.typo && e.completion == 0 && !e.conflicts_with_abbreviation())
+    }
+
+    /// Prefix and later-page queries need both readings too: replacing the full
+    /// graph would lose exact entries that were outside the first search beam.
+    pub(crate) fn with_abbreviations(mut self) -> Self {
+        build_jianpin_edges(&self.input, &mut self.edges);
+        self.mode = GraphMode::Mixed;
+        self
     }
 
     /// 这条补全边是不是把一个已经打全的音节接长成了别的音节（yin -> ying、xian -> xiang）。

@@ -59,9 +59,8 @@ impl Engine {
         } else {
             Vec::new()
         };
-        // 不靠补全、纠错就能完整解析：直接用全拼。
-        // 但能切成音节不等于词库里有词：hm、hng 这类叹词音节词库不收，以前只给出原样的 hm，
-        // 打 hm（后面、好吗）一个中文候选都没有。一个认识的词都凑不出来就接着试简拼。
+        // 精确已知词通常足以解释输入；但声母串也可能是独立音节，命中叹词不能
+        // 取消它的简拼读法。两个读法继续用现有索引查询、合并打分，不删完整读音。
         if full.has_exact_path() {
             self.keep_exact_syllable(&full, &mut full_found, at_ms, fuzzy)?;
             if !fuzzy && self.config.fuzzy_fallback && !self.config.shuangpin {
@@ -73,7 +72,7 @@ impl Engine {
                     && !c.words.is_empty()
                     && c.words.iter().all(|w| w.known)
             });
-            if !self.config.jianpin_fallback || any_known {
+            if !self.config.jianpin_fallback || (any_known && full.has_unambiguous_exact_path()) {
                 return Ok(full_found);
             }
         }

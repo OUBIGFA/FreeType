@@ -327,8 +327,10 @@ impl Engine {
         }
         let typo = self.config.typo_correction && !self.config.shuangpin;
         let full = self.full_input_graph(&parsed, typo, false);
-        let graph = if full.has_exact_path() || !self.config.jianpin_fallback {
+        let graph = if full.has_unambiguous_exact_path() || !self.config.jianpin_fallback {
             full
+        } else if full.has_exact_path() {
+            full.with_abbreviations()
         } else {
             let completion_explains = SyllableGraph::build(
                 &parsed,
@@ -408,8 +410,10 @@ impl Engine {
         }
         let typo = self.config.typo_correction && !self.config.shuangpin;
         let full = self.full_input_graph(&parsed, typo, completion);
-        let graph = if full.has_exact_path() || !self.config.jianpin_fallback {
+        let graph = if full.has_unambiguous_exact_path() || !self.config.jianpin_fallback {
             full
+        } else if full.has_exact_path() {
+            full.with_abbreviations()
         } else {
             let completion_explains = full.has_path_without_erhua_or_typo();
             abbrev_graph(&parsed, completion_explains).unwrap_or(full)

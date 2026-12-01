@@ -105,6 +105,16 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
                     self.assertFalse(committed["preedit"])
         config.update(sentence_editor=False, fuzzy=False, page_size=7)
         self.call(connection, "set_config", config=config)
+        # An exact interjection is not evidence that initials were unintended.
+        # Exercise the shipped index and models, not only a dictionary without ng/hm.
+        for typo in (False, True):
+            config["typo_correction"] = typo
+            self.call(connection, "set_config", config=config)
+            for code, expected in [("ng", "那个"), ("hm", "后面"), ("n'g", "那个")]:
+                self.call(connection, "reset", commit=False)
+                for char in code:
+                    frame = self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": False})["frame"]
+                self.assertIn(expected, frame["candidates"], (code, typo, frame["candidates"]))
         for _ in range(10):
             self.call(connection, "focus", active=True, before="")
             for code, expected in [("nihao", "你好"), ("zhongguo", "中国"), ("yingai", "应该"), ("shijie", "世界")]:

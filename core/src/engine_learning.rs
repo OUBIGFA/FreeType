@@ -33,7 +33,7 @@ impl Engine {
     pub(super) fn add_learned_word(&self, word: &str, pinyin: &str, heat: f64) {
         // 候选带的拼音已经是全拼（双拼也翻好了）；以前的前端会传双拼键位串（如 "vsgo"），
         // 那样的要先展开，否则用户词会带着一串无效音节存进去，永远也打不出来。
-        let pinyin = if self.config.shuangpin
+        let mut pinyin = if self.config.shuangpin
             && !word.chars().any(|c| c.is_ascii_alphabetic())
             && !pinyin.trim().contains(' ')
             && crate::lexicon::parse_pinyin_keys(pinyin.trim()).is_err()
@@ -45,7 +45,7 @@ impl Engine {
         if pinyin.trim().is_empty() {
             return;
         }
-        // 频次随选用次数增长但有上限，避免用户词压过通用高频词
+        // 频次随选用次数增长但有上限；已有足够权重时不重复展开简拼读音。
         let freq = (1000.0 * heat).min(50_000.0);
         let before = self.lexicon.user_word(word);
         if before
@@ -53,6 +53,52 @@ impl Engine {
             .is_some_and(|(_, existing)| *existing >= freq)
         {
             return;
+        }
+        // 简拼候选保留输入形态供排版、纠错判断使用；入库时按同一读音查询找回
+        // 已选词的完整读音，不能把 n g 当成音节存下，也不能猜别的同音词。
+        if pinyin
+            .split_whitespace()
+            .any(crate::syllable::is_abbrev_syllable)
+            && !word.chars().any(|c| c.is_ascii_alphabetic())
+        {
+            let query: Option<Vec<_>> = pinyin
+                .split_whitespace()
+                .map(|part| {
+                    if let Some(syllable) = crate::syllable::Syllable::from_text(part) {
+                        Some(syllable.query(false))
+                    } else if crate::syllable::is_abbrev_syllable(part) {
+                        let bytes = part.as_bytes();
+                        Some(SyllableQuery::Jianpin {
+                            letter: if bytes.len() == 2 {
+                                crate::syllable::jianpin_digraph(bytes[0], bytes[1])?
+                            } else {
+                                bytes[0]
+                            },
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if let Some(entry) = query.and_then(|query| {
+                self.lexicon
+                    .lookup(&query)
+                    .into_iter()
+                    .find(|entry| entry.word == word)
+            }) {
+                pinyin = entry
+                    .keys
+                    .iter()
+                    .map(|key| {
+                        SyllableQuery::Full {
+                            id: key.id,
+                            erhua: key.erhua,
+                        }
+                        .display()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+            }
         }
         if self.lexicon.add(&pinyin, word, freq).is_ok() {
             if let Some(after) = self.lexicon.user_word(word) {
