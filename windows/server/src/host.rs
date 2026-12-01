@@ -150,6 +150,10 @@ impl Drop for Host {
 
 /// 改设置里引擎的部分。
 fn configure_engine(engine: &mut Engine, config: &Config) {
+    if let Err(error) = engine.set_date_formats(&config.date_formats) {
+        crate::log(&format!("日期格式未应用：{error}"));
+    }
+    engine.set_symbol_suggest(config.symbol_suggest);
     engine.set_max_candidates(MAX_CANDIDATES);
     engine.set_fuzzy(config.fuzzy);
     engine.set_fuzzy_groups(config.fuzzy_groups);

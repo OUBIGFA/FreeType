@@ -1,5 +1,5 @@
 {
-  "lockSha256": "e26b8b38b69ab25a4120f2b2343bf9b924f6b038f76c78e638628925f626ba6e",
+  "lockSha256": "14bfc4ef564e0b06298d3b3a376da6d2b376589abf51f80bed1c94f68eb7e085",
   "packages": [
     {
       "name": "aho-corasick",
@@ -70,6 +70,11 @@
       "name": "cfg-if",
       "version": "1.0.5",
       "checksum": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+    },
+    {
+      "name": "chrono",
+      "version": "0.4.45",
+      "checksum": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
     },
     {
       "name": "clang-sys",

@@ -396,7 +396,21 @@ fn pruned_with_limits(
 
 /// 按衰减阈值与容量上限裁剪「输入码 -> 词」记录，返回按字典序排好的列表。
 pub(crate) fn pruned_code_choices(codes: &UserPairs) -> Vec<(String, String, HistoryEntry)> {
-    pruned_with_limits(&HashMap::new(), codes, 0, MAX_CODE_CHOICES).1
+    let mut result = pruned_with_limits(&HashMap::new(), codes, 0, MAX_CODE_CHOICES).1;
+    // Date preferences are format counts, not aging word frequencies. Bound obsolete templates.
+    result.retain(|(code, _, _)| code != crate::datetime::DATE_HISTORY);
+    let mut dates: Vec<_> = codes
+        .iter()
+        .filter(|(code, word, entry)| {
+            *code == crate::datetime::DATE_HISTORY && clean_token(word) && entry.count > 0.0
+        })
+        .map(|(code, word, entry)| (code.to_owned(), word.to_owned(), entry))
+        .collect();
+    dates.sort_by(|a, b| b.2.last_used_ms.cmp(&a.2.last_used_ms));
+    dates.truncate(128);
+    result.extend(dates);
+    result.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    result
 }
 
 /// 就地裁剪「输入码 -> 词」记录。

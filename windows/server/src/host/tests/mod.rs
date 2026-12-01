@@ -6,6 +6,7 @@ use freetype_protocol::{digit_punct, keysym, Panel};
 mod backup;
 mod composing;
 mod data;
+mod date_symbols;
 mod modes;
 mod phrases;
 mod prediction;

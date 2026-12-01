@@ -3,7 +3,7 @@ name = "wowtype-core"
 version = "0.3.11"
 edition = "2021"
 description = "WeType 风格拼音输入法引擎骨架（音节图 + 束搜索 + 排序）"
-license = "MIT OR Apache-2.0"
+license = "(MIT OR Apache-2.0) AND MPL-2.0"
 
 [lib]
 name = "wowtype_core"
@@ -43,6 +43,8 @@ path = "src/bin/probe.rs"
 
 [dependencies]
 anyhow = "1.0"
+# Date templates share the strftime syntax used by Rime; no timezone database is bundled.
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 # Static dictionaries reuse a compact FST and a read-only file mapping.
 crc32fast = "=1.5.5"
 fst = "=0.4.7"

@@ -122,6 +122,15 @@ fn rows(snapshot: &Value) -> Result<BTreeMap<String, Value>, String> {
         }
     }
     // 最近表情按列表整体更新，避免并集合并把已清理的顺序变成字典序。
+    // Older learning backups have no code choices. New snapshots must carry them as records,
+    // including stable date-format preferences, rather than dropping them during reconstruction.
+    if let Some(records) = snapshot["learning"]["codes"].as_array() {
+        for row in records {
+            let code = row[0].as_str().ok_or("输入码记录无效")?;
+            let word = row[1].as_str().ok_or("输入码选项无效")?;
+            rows.insert(key(&["codes", code, word]), row.clone());
+        }
+    }
     for domain in ["boundaries", "pending"] {
         if let Some(records) = snapshot["learning"][domain].as_object() {
             for (reading, value) in records {
@@ -165,7 +174,7 @@ fn validate(journal: &Journal) -> Result<(), String> {
             Some("dictionary" | "common" | "words" | "history" | "boundaries" | "pending") => {
                 parts.len() == 2
             }
-            Some("quick" | "pairs") => parts.len() == 3,
+            Some("quick" | "pairs" | "codes") => parts.len() == 3,
             Some("entry") => parts.len() == 4,
             Some("recent") => parts.len() == 1,
             _ => false,
@@ -236,7 +245,7 @@ pub(crate) fn attach(
             && defaults.get(&parts[1]) == Some(value);
         let learned_at = match parts[0].as_str() {
             "history" => value.get(2).and_then(Value::as_u64),
-            "pairs" => value.get(3).and_then(Value::as_u64),
+            "pairs" | "codes" => value.get(3).and_then(Value::as_u64),
             "words" => current
                 .get(&key(&["history", &parts[1]]))
                 .and_then(|history| history.get(2))
@@ -312,8 +321,30 @@ fn is_schema_default_config_entry(key_json: &str, value: &Value, defaults: &Valu
 fn journal_from_snapshot(snapshot: &Value) -> Result<Journal, String> {
     let actual = rows(snapshot)?;
     if let Some(value) = snapshot.get("sync_records").filter(|v| !v.is_null()) {
-        let journal: Journal = serde_json::from_value(value.clone()).map_err(error)?;
+        let mut journal: Journal = serde_json::from_value(value.clone()).map_err(error)?;
         validate(&journal)?;
+        // Previous versions exported code choices but never journaled this domain. Migrate
+        // only an entirely absent domain at version zero, so it cannot override a new edit.
+        let code_prefix = "[\"codes\",";
+        if !journal
+            .records
+            .keys()
+            .any(|key| key.starts_with(code_prefix))
+        {
+            for (key, value) in actual
+                .iter()
+                .filter(|(key, _)| key.starts_with(code_prefix))
+            {
+                journal.records.insert(
+                    key.clone(),
+                    Record {
+                        modified: 0,
+                        origin: "0".repeat(32),
+                        value: Some(value.clone()),
+                    },
+                );
+            }
+        }
         let defaults = config_defaults()?;
         let live: BTreeMap<_, _> = journal
             .records
@@ -382,7 +413,7 @@ fn label(name: &str, local: &Journal, remote: &Journal) -> String {
         Some("config") => "设置",
         Some("dictionary") => "词库",
         Some("entry") => "导入词",
-        Some("words" | "history" | "pairs") => "学习",
+        Some("words" | "history" | "pairs" | "codes") => "学习",
         Some("quick") => "短语",
         Some("common") => "常用语",
         _ => "最近表情",
@@ -432,7 +463,7 @@ pub(crate) fn merge(local: &Value, remote: &Value) -> Result<(Value, SyncMergePr
     result["quick_phrases"] = json!([]);
     result["common_phrases"] = json!([]);
     result["dictionaries"] = json!([]);
-    for name in ["words", "history", "pairs"] {
+    for name in ["words", "history", "pairs", "codes"] {
         result["learning"][name] = json!([]);
     }
     result["learning"]["boundaries"] = json!({});
@@ -469,7 +500,7 @@ pub(crate) fn merge(local: &Value, remote: &Value) -> Result<(Value, SyncMergePr
                 .as_array_mut()
                 .unwrap()
                 .push(value.clone()),
-            "words" | "history" | "pairs" => result["learning"][&parts[0]]
+            "words" | "history" | "pairs" | "codes" => result["learning"][&parts[0]]
                 .as_array_mut()
                 .unwrap()
                 .push(value.clone()),

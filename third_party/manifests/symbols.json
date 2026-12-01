@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/metasequoiaime/msime-dictionary",
+  "revision": "864af0c905534cedc4643e21c9f7f69c085d0499",
+  "license": "MPL-2.0",
+  "sourcePath": "sources/symbols/symbol-names.tsv",
+  "path": "core/data/symbol-names.tsv",
+  "bytes": 13516,
+  "sha256": "122ed4989d9bc5302d055f693dc85104bc7797501ac454f890f434491bc58530",
+  "codeRepository": "https://github.com/metasequoiaime/msime",
+  "codeRevision": "e0953abd4501c293eaffcbbf63dce598951308c4",
+  "codePath": "crates/engine/src/local/symbol_candidates.rs",
+  "modifications": "Full data unchanged; query adapted for FreeType with general hao/fuhao suffix aliases",
+  "licenseEvidence": "third_party/licenses/msime-symbols-MPL-2.0.txt"
+}

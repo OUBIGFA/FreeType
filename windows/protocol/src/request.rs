@@ -258,6 +258,10 @@ pub enum Request {
     /// 现在开着窗口的程序（设置里添加指定软件时挑）。
     ListApps,
     GetConfig,
+    /// Preview uses the same formatter as actual candidates and does not change settings.
+    PreviewDateFormats {
+        formats: Vec<String>,
+    },
     /// 所有输入宿主可读取已公开显示的图像；不暴露整份设置，不建立输入会话。
     GetBrandIcon {
         #[serde(default)]

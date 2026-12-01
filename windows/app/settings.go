@@ -16,6 +16,8 @@ import (
 // settings 是设置窗口的状态。界面在主线程上画；找服务进程的事放到 goroutine 里做，
 // 做完用 apply 回到主线程改状态。
 type settings struct {
+	dateFormatsOpen, dateFormatsBusy                                                        bool
+	dateFormatsText, dateFormatsError, dateFormatsPreview                                   string
 	enhancement                                                                             EnhancementStatus
 	enhancementBusy, enhancementRefreshing, enhancementDownloaded, confirmEnhancementDelete bool
 	enhancementChecked                                                                      time.Time
@@ -250,6 +252,11 @@ func (s *settings) refresh() {
 
 // saveConfig 把整份设置交给服务进程（立即生效）。
 func (s *settings) saveConfig() {
+	s.saveConfigResult(nil)
+}
+
+// Editors remain open until the service confirms the write, so failures stay recoverable.
+func (s *settings) saveConfigResult(finished func(error)) {
 	if s.pendingSaveTimer != nil {
 		s.pendingSaveTimer.Stop()
 		s.pendingSaveTimer = nil
@@ -257,6 +264,7 @@ func (s *settings) saveConfig() {
 	s.pendingSave = false
 	c := s.config
 	c.AppPresetRules = slices.Clone(c.AppPresetRules)
+	c.DateFormats = slices.Clone(c.DateFormats)
 	s.configRevision++
 	revision := s.configRevision
 	previous := s.configSaveTail
@@ -270,8 +278,14 @@ func (s *settings) saveConfig() {
 			<-previous
 		}
 		resp, err := s.backend.Call(op("set_config", "config", c))
+		if err == nil && !resp.OK {
+			err = fmt.Errorf("%s", resp.Error)
+		}
 		close(done)
 		return func() {
+			if finished != nil {
+				defer finished(err)
+			}
 			if err == nil {
 				confirmed := c
 				if resp.Config != nil {

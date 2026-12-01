@@ -91,23 +91,25 @@ type Config struct {
 	HotkeyEnglish        string      `json:"hotkey_english"`
 	HotkeyRadical        string      `json:"hotkey_radical"`
 
-	QuickPhrases         bool `json:"quick_phrases"`
-	EmojiSuggest         bool `json:"emoji_suggest"`
-	DateTime             bool `json:"date_time"`
-	Calculator           bool `json:"calculator"`
-	Toolbar              bool `json:"toolbar"`
-	ClipboardHistory     bool `json:"clipboard_history"`
-	EmailCompletion      bool `json:"email_completion"`
-	LongWordCompletion   bool `json:"long_word_completion"`
-	MixedEnglish         bool `json:"mixed_english"`
-	PredictNext          bool `json:"predict_next"`
-	PredictDigits        bool `json:"predict_digits"`
-	PredictSpace         bool `json:"predict_space"`
-	PredictDoubleSpace   bool `json:"predict_double_space"`
-	PredictArrows        bool `json:"predict_arrows"`
-	TypingStats          bool `json:"typing_stats"`
-	CandidateDiagnostics bool `json:"candidate_diagnostics"`
-	StatsRetention       int  `json:"stats_retention"`
+	QuickPhrases         bool     `json:"quick_phrases"`
+	EmojiSuggest         bool     `json:"emoji_suggest"`
+	DateTime             bool     `json:"date_time"`
+	DateFormats          []string `json:"date_formats"`
+	SymbolSuggest        bool     `json:"symbol_suggest"`
+	Calculator           bool     `json:"calculator"`
+	Toolbar              bool     `json:"toolbar"`
+	ClipboardHistory     bool     `json:"clipboard_history"`
+	EmailCompletion      bool     `json:"email_completion"`
+	LongWordCompletion   bool     `json:"long_word_completion"`
+	MixedEnglish         bool     `json:"mixed_english"`
+	PredictNext          bool     `json:"predict_next"`
+	PredictDigits        bool     `json:"predict_digits"`
+	PredictSpace         bool     `json:"predict_space"`
+	PredictDoubleSpace   bool     `json:"predict_double_space"`
+	PredictArrows        bool     `json:"predict_arrows"`
+	TypingStats          bool     `json:"typing_stats"`
+	CandidateDiagnostics bool     `json:"candidate_diagnostics"`
+	StatsRetention       int      `json:"stats_retention"`
 
 	HotkeyEmoji       string `json:"hotkey_emoji"`
 	HotkeyPunct       string `json:"hotkey_punct"`
@@ -142,6 +144,7 @@ func defaultConfig() Config {
 		DefaultMode: "chinese", ModeScope: "global",
 		AppPresetRules: []AppPreset{}, VimModeApps: []string{},
 		QuickPhrases: true, EmojiSuggest: true, DateTime: true, Calculator: true, Toolbar: true, EmailCompletion: true, LongWordCompletion: true,
+		DateFormats: []string{"%Y年%-m月%-d日", "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d", "%-m月%-d日", "%Y年%-m月%-d日 星期{星期}"}, SymbolSuggest: true,
 		PredictSpace: true, PredictDoubleSpace: true, PredictArrows: true, StatsRetention: 365,
 		HotkeyEmoji: "off", HotkeyPunct: "off", HotkeyTraditional: "off", HotkeyMode: "off",
 		TrayIcon: true, HintOnToggle: true, HintPosition: "top-left", BarScale: 100, BarIconSize: 15, BarHideSeconds: 4, BarShadow: true, BarParts: 11,
@@ -305,6 +308,7 @@ type typingDay struct {
 
 // Response 是一条应答。
 type Response struct {
+	DateFormatPreview    []string                `json:"date_format_preview,omitempty"`
 	Enhancement          *EnhancementStatus      `json:"enhancement,omitempty"`
 	DictionaryUpdate     *DictionaryUpdateStatus `json:"dictionary_update,omitempty"`
 	CandidateDiagnostics *CandidateDiagnostics   `json:"candidate_diagnostics,omitempty"`

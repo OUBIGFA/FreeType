@@ -1,0 +1,9 @@
+FreeType reuses the complete symbol-names.tsv from Metasequoia IME.
+Data: https://github.com/metasequoiaime/msime-dictionary/blob/864af0c905534cedc4643e21c9f7f69c085d0499/sources/symbols/symbol-names.tsv
+Code: https://github.com/metasequoiaime/msime/blob/e0953abd4501c293eaffcbbf63dce598951308c4/crates/engine/src/local/symbol_candidates.rs
+Copyright: Metasequoia IME contributors. License: MPL-2.0.
+FreeType modifications: shuangpin decoder integration, dictionary-wide name suffix aliases,
+and candidate placement adapted to FreeType. The symbol data is unmodified.
+Corresponding source: core/src/symbol_candidates.rs and core/data/symbol-names.tsv
+at https://github.com/OUBIGFA/FreeType (the installer build-info identifies the exact tree).
+The same files are retained in the corresponding local Sources archive.

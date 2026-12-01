@@ -1,0 +1,93 @@
+package main
+
+import (
+	"fmt"
+	"github.com/egoist/mygo/ui"
+	"slices"
+	"strings"
+)
+
+func (s *settings) openDateFormats() {
+	s.dateFormatsText = strings.Join(s.config.DateFormats, "\n")
+	s.dateFormatsError, s.dateFormatsPreview = "", ""
+	s.dateFormatsOpen = true
+}
+
+// The actual service validates and previews templates; the UI never runs a second formatter.
+func (s *settings) submitDateFormats(save bool) {
+	if s.dateFormatsBusy {
+		return
+	}
+	text := s.dateFormatsText
+	formats := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	s.dateFormatsBusy = true
+	s.background(func() func() {
+		response, err := s.backend.Call(Request{"op": "preview_date_formats", "formats": formats})
+		if err == nil && !response.OK {
+			err = fmt.Errorf("%s", response.Error)
+		}
+		return func() {
+			s.dateFormatsBusy = false
+			if text != s.dateFormatsText {
+				return
+			}
+			if err != nil {
+				s.dateFormatsError = err.Error()
+				s.dateFormatsPreview = ""
+				return
+			}
+			s.dateFormatsError = ""
+			s.dateFormatsPreview = strings.Join(response.DateFormatPreview, "\n")
+			if save {
+				previous := slices.Clone(s.config.DateFormats)
+				s.config.DateFormats = formats
+				s.dateFormatsBusy = true
+				s.saveConfigResult(func(err error) {
+					s.dateFormatsBusy = false
+					if err != nil {
+						if slices.Equal(s.config.DateFormats, formats) {
+							s.config.DateFormats = previous
+						}
+						s.dateFormatsError = "保存失败：" + err.Error()
+						return
+					}
+					s.dateFormatsOpen = false
+				})
+			}
+		}
+	})
+}
+
+func (s *settings) dateFormatsDialog(c *ui.Context) {
+	ui.Modal(c, &s.dateFormatsOpen, func() {
+		ui.Column(c).Gap(space3).Width(dateFormatDialogWidth).MaxWidthPercent(100).Children(func() {
+			ui.Text(c, "日期格式").FontSize(textSize(c, fontHeading)).FontWeight(600)
+			caption(c, "每行一个格式；选用次数相同时按行顺序排列")
+			ui.TextArea(c, &s.dateFormatsText).Label("日期格式列表").Height(dateFormatEditorHeight)
+			caption(c, "%Y 年　%m 月　%d 日　%H 时　%M 分　%S 秒；%-m、%-d 不补零；{星期} 显示一至日")
+			if s.dateFormatsError != "" {
+				ui.Text(c, s.dateFormatsError).Wrap().TextColor(c.Theme().Danger)
+			}
+			if s.dateFormatsPreview != "" {
+				ui.Scroll(c).Height(dateFormatPreviewHeight).FillWidth().Children(func() {
+					ui.Text(c, s.dateFormatsPreview).Wrap().FontSize(textSize(c, fontCaption))
+				})
+			}
+			ui.Row(c).Gap(space2).Justify(ui.End).Children(func() {
+				if ui.Button(c, "恢复默认格式").Disabled(s.dateFormatsBusy).Clicked() {
+					s.dateFormatsText = strings.Join(defaultConfig().DateFormats, "\n")
+					s.dateFormatsError, s.dateFormatsPreview = "", ""
+				}
+				if ui.Button(c, "预览").Disabled(s.dateFormatsBusy).Clicked() {
+					s.submitDateFormats(false)
+				}
+				if ui.Button(c, "取消").Disabled(s.dateFormatsBusy).Clicked() {
+					s.dateFormatsOpen = false
+				}
+				if ui.PrimaryButton(c, "保存").Disabled(s.dateFormatsBusy).Clicked() {
+					s.submitDateFormats(true)
+				}
+			})
+		})
+	})
+}

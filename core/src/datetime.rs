@@ -2,7 +2,7 @@
 //! 日期、时间候选：打 riqi / shijian / xingqi（或英文 date / time）时，在首选词后面
 //! 给出当前日期、时间的几种写法。
 //!
-//! 只认完整拼音，不认 rq、sj 这类简拼——它们太常见，平时打别的词会被打扰。
+//! rq、sj 与完整名称共用结果；日期偏好按格式保存，不把每天的日期学成普通词。
 //! 当前时间由调用方（输入法插件）按本地时区传进来，这里不读系统时钟，方便测试。
 
 /// 本地时间。weekday：0 = 星期日，1 = 星期一 …… 6 = 星期六。
@@ -18,6 +18,142 @@ pub struct LocalTime {
 }
 
 const WEEKDAYS: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+
+pub const MAX_DATE_FORMATS: usize = 32;
+pub(crate) const DATE_HISTORY: &str = "datetime:date";
+
+pub fn default_date_formats() -> Vec<String> {
+    [
+        "%Y年%-m月%-d日",
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%Y.%m.%d",
+        "%Y%m%d",
+        "%-m月%-d日",
+        "%Y年%-m月%-d日 星期{星期}",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+pub fn normalize_key(key: &str) -> String {
+    key.chars()
+        .filter(|c| !matches!(c, '\'' | ' '))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+pub fn is_date_key(key: &str) -> bool {
+    matches!(key, "riqi" | "rq" | "date")
+}
+
+/// Reuse Chrono's checked strftime parser; locale-independent Chinese weekday is explicit.
+pub fn format_date(pattern: &str, now: &LocalTime) -> Result<String, String> {
+    use chrono::{
+        format::{Item, StrftimeItems},
+        NaiveDate,
+    };
+    use std::fmt::Write;
+    if pattern.is_empty() || pattern.chars().count() > 128 || pattern.chars().any(char::is_control)
+    {
+        return Err("每个格式需有 1–128 个字符，且不能换行".into());
+    }
+    let pattern = pattern.replace("{星期}", WEEKDAYS[(now.weekday % 7) as usize]);
+    let items: Vec<_> = StrftimeItems::new(&pattern).collect();
+    if items.iter().any(|item| matches!(item, Item::Error)) {
+        return Err("日期格式无效，请检查 % 后的格式符".into());
+    }
+    let date = NaiveDate::from_ymd_opt(now.year, now.month, now.day)
+        .and_then(|d| d.and_hms_opt(now.hour, now.minute, now.second))
+        .ok_or("当前日期或时间无效")?;
+    let mut text = String::new();
+    write!(&mut text, "{}", date.format_with_items(items.iter()))
+        .map_err(|_| "该格式需要时区等未提供的信息")?;
+    if text.trim().is_empty() || text.chars().any(char::is_control) || text.chars().count() > 256 {
+        return Err("日期结果为空、过长或包含换行".into());
+    }
+    Ok(text)
+}
+
+pub fn validate_date_formats(formats: &[String]) -> Result<(), String> {
+    if formats.is_empty() || formats.len() > MAX_DATE_FORMATS {
+        return Err(format!("请保留 1–{MAX_DATE_FORMATS} 个日期格式"));
+    }
+    let now = LocalTime {
+        year: 2026,
+        month: 12,
+        day: 1,
+        hour: 9,
+        minute: 5,
+        second: 7,
+        weekday: 2,
+    };
+    for (index, format) in formats.iter().enumerate() {
+        format_date(format, &now).map_err(|error| format!("第 {} 行：{error}", index + 1))?;
+        if formats[..index].contains(format) {
+            return Err(format!("第 {} 行：格式重复", index + 1));
+        }
+    }
+    Ok(())
+}
+
+impl crate::Engine {
+    pub fn set_date_formats(&self, formats: &[String]) -> Result<(), String> {
+        validate_date_formats(formats)?;
+        *self.date_formats.write().unwrap() = formats.to_vec();
+        Ok(())
+    }
+
+    pub fn set_symbol_suggest(&self, enabled: bool) {
+        self.symbol_suggest
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(crate) fn date_candidates(&self, now: &LocalTime) -> Vec<(String, String)> {
+        let formats = self.date_formats.read().unwrap();
+        let history = self.code_choices.read().unwrap();
+        let mut ranked: Vec<_> = formats
+            .iter()
+            .map(|f| {
+                (
+                    f,
+                    history
+                        .get(DATE_HISTORY, f)
+                        .map_or(0.0, |entry| entry.count),
+                )
+            })
+            .collect();
+        // Stable sort keeps the configured order for formats with equal usage.
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut result = Vec::new();
+        for (format, _) in ranked {
+            if let Ok(text) = format_date(format, now) {
+                if !result.iter().any(|(_, existing)| *existing == text) {
+                    result.push((format.clone(), text));
+                }
+            }
+        }
+        result
+    }
+
+    pub(crate) fn record_date_format(&self, format: &str) {
+        // Reuse the learning journal and background snapshot writer, without aging preferences.
+        let mut codes = self.code_choices.write().unwrap();
+        let before = codes.get(DATE_HISTORY, format);
+        let after = crate::HistoryEntry {
+            count: before.map_or(1.0, |entry| entry.count + 1.0),
+            last_used_ms: crate::now_ms(),
+        };
+        codes.insert(DATE_HISTORY.into(), format.into(), after);
+        self.note_learning(crate::learn::Change::Code(
+            DATE_HISTORY.into(),
+            format.into(),
+            before,
+            after,
+        ));
+    }
+}
 
 /// 触发词本身是哪个词（riqi -> 日期）：日期时间的写法挂在它后面，它要排第一。英文触发词没有。
 pub fn trigger_word(key: &str) -> Option<&'static str> {

@@ -238,6 +238,9 @@ pub struct Config {
     pub emoji_suggest: bool,
     /// riqi、shijian 给日期时间候选。
     pub date_time: bool,
+    /// strftime templates; list order breaks ties between equally used formats.
+    pub date_formats: Vec<String>,
+    pub symbol_suggest: bool,
     /// V 模式计算器、数字转大写。
     pub calculator: bool,
     /// 只打 v 再按空格打开工具栏（剪贴板、常用语、符号、表情）。
@@ -365,6 +368,19 @@ impl Default for Config {
             quick_phrases: true,
             emoji_suggest: true,
             date_time: true,
+            date_formats: [
+                "%Y年%-m月%-d日",
+                "%Y-%m-%d",
+                "%Y/%m/%d",
+                "%Y.%m.%d",
+                "%Y%m%d",
+                "%-m月%-d日",
+                "%Y年%-m月%-d日 星期{星期}",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            symbol_suggest: true,
             calculator: true,
             toolbar: true,
             clipboard_history: false,

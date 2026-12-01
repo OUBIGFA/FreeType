@@ -121,6 +121,7 @@
 - **键帽** `keyCap`：13 / 500，`subtle` 底加 `border` 边，圆角 8。
 - **搜索结果**：全部结果放一块面板，用细线分隔；每条是可聚焦的按钮行，标题后跟「页面 · 分组」。
 - **弹窗**：使用 mygo 的 `Modal` / `AlertDialog`；标题 17 / 600，正文次要文字，按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。
+- **日期格式弹窗**：`dateFormatDialogWidth` 500、`dateFormatEditorHeight` 160、`dateFormatPreviewHeight` 80；输入区与预览区各自滚动，最小窗口和 150% 文字下保留操作按钮。
 - **候选窗预览**：模仿真实候选窗，窗口圆角 8（Windows 11 `DWMWCP_ROUND`）、选中底色块圆角 4（`paint.rs`），不套用设置页令牌（`previewWindowRadius`、`previewItemRadius`）；预览窗保留一层淡阴影，模仿系统投影。预览舞台本身是一块普通面板。
 
 ## 文案

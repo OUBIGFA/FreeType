@@ -153,6 +153,20 @@ impl<'e> Session<'e> {
         if self.config.date_time && self.selections.is_empty() {
             self.add_date_time(&mut all, input, engine.config().shuangpin);
         }
+        if engine
+            .symbol_suggest
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            crate::symbol_candidates::insert(
+                &mut all,
+                input,
+                engine
+                    .config()
+                    .shuangpin
+                    .then_some(engine.config().shuangpin_scheme),
+                self.config.page_size,
+            );
+        }
         engine.apply_pins(input, &mut all);
         all
     }
@@ -163,7 +177,7 @@ impl<'e> Session<'e> {
             return;
         };
         // 全拼看打的字母（riqi、rq、date 等）；双拼看首选的拼音
-        let key = if shuangpin {
+        let key = if shuangpin && input != "rq" {
             if first.consumed < input.len() {
                 return;
             }
@@ -174,16 +188,29 @@ impl<'e> Session<'e> {
         let Some(now) = (self.clock)() else {
             return;
         };
-        let extra: Vec<Candidate> = crate::datetime::candidates(&key, &now)
-            .into_iter()
-            .map(|text| Candidate::plain(text, input.len()))
-            .collect();
+        let normalized = crate::datetime::normalize_key(&key);
+        let extra: Vec<Candidate> = if crate::datetime::is_date_key(&normalized) {
+            self.engine
+                .unwrap()
+                .date_candidates(&now)
+                .into_iter()
+                .map(|(format, text)| Candidate {
+                    date_format: Some(format),
+                    ..Candidate::plain(text, input.len())
+                })
+                .collect()
+        } else {
+            crate::datetime::candidates(&key, &now)
+                .into_iter()
+                .map(|text| Candidate::plain(text, input.len()))
+                .collect()
+        };
         if extra.is_empty() {
             return;
         }
         // 写法是给「时间」这个词的：接着前文打时它可能不在第一（日期后面接 shijian，
         // 语料里「…日事件」多，事件排第一），先把它挪到第一，写法再跟在后面
-        if let Some(word) = crate::datetime::trigger_word(&key) {
+        if let Some(word) = crate::datetime::trigger_word(&normalized) {
             if let Some(at) = all.iter().position(|c| c.text == word).filter(|&at| at > 0) {
                 let trigger = all.remove(at);
                 all.insert(0, trigger);

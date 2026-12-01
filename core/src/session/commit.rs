@@ -41,8 +41,22 @@ impl<'e> Session<'e> {
                 self.last_choice = Some(chosen);
             }
             CandidateKind::Plain if chosen.consumed >= remaining => {
+                let mark =
+                    if chosen.date_format.is_some() && !self.no_learn && !self.defer_learning() {
+                        self.engine.map(|engine| {
+                            let mark = engine.learn_mark();
+                            engine.record_date_format(chosen.date_format.as_deref().unwrap());
+                            (mark, engine.learn_mark())
+                        })
+                    } else {
+                        None
+                    };
                 let text = self.selected_text() + &chosen.text;
                 self.finish(text);
+                if let Some((start, end)) = mark.filter(|(start, end)| start < end) {
+                    self.committed_learning.push((start, end));
+                    self.learning_changed = true;
+                }
                 self.last_choice = Some(chosen);
             }
             _ if chosen.consumed < remaining => {

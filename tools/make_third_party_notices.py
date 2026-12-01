@@ -317,6 +317,19 @@ def collect(output):
                                      ROOT / "third_party/licenses", ["OpenCC-LICENSE.txt", "OpenCC-AUTHORS.txt"],
                                      ROOT / "core/data/s2t.tsv"))
     licenses = ROOT / "third_party/licenses"
+    symbols = json.loads((ROOT / "third_party/manifests/symbols.json").read_text(encoding="utf-8"))
+    symbol_source = ROOT / symbols["path"]
+    if symbol_source.stat().st_size != symbols["bytes"] or sha256(symbol_source) != symbols["sha256"]:
+        raise ValueError("Symbol dictionary differs from the pinned upstream source")
+    for identifier, revision, source in [
+        ("data:msime-symbols", symbols["revision"], symbol_source),
+        ("engine:msime-symbol-candidates", symbols["codeRevision"], ROOT / "core/src/symbol_candidates.rs"),
+    ]:
+        component = copy_component(output, identifier, revision, licenses,
+            ["msime-symbols-MPL-2.0.txt", "msime-symbols-NOTICE.txt"], source)
+        component["sourceUrl"] = symbols["repository"] if identifier.startswith("data:") else symbols["codeRepository"]
+        component["licenseExpression"] = "MPL-2.0"
+        components.append(component)
     components.append(copy_component(output, "engine:wowtype-core", authorization["wowtype"]["revision"], licenses,
                                      ["Apache-2.0-LICENSE.txt", "WowType-README.txt", "WowType-Cargo.toml.txt"]))
     components.append(copy_component(output, "engine:wowtype-candidate-diagnostics",

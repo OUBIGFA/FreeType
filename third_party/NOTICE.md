@@ -17,6 +17,12 @@
 
 ## 2. 引擎与应用依赖
 
+### 水杉符号词库与查询
+
+符号名称表逐字节复用 [msime-dictionary](https://github.com/metasequoiaime/msime-dictionary/blob/864af0c905534cedc4643e21c9f7f69c085d0499/sources/symbols/symbol-names.tsv)，固定修订 `864af0c905534cedc4643e21c9f7f69c085d0499`；文件头明确以 MPL-2.0 发布。查询模块改编自 [msime](https://github.com/metasequoiaime/msime/blob/e0953abd4501c293eaffcbbf63dce598951308c4/crates/engine/src/local/symbol_candidates.rs) 的同名模块，固定修订 `e0953abd4501c293eaffcbbf63dce598951308c4`，MPL-2.0，Metasequoia IME contributors。FreeType 适配双拼解码、候选位置及通用名称后缀；完整原表不改动。`core/src/symbol_candidates.rs` 和 `core/data/symbol-names.tsv` 保留该许可及修改声明，对应源码随本地 Sources 归档保留，也可按本包构建修订从 FreeType 公开仓库获取。
+
+日期模板解析使用 Chrono 0.4.45，MIT 或 Apache-2.0；不附带时区数据库。
+
 ### 独立英文词典与拆字查询数据
 
 英文词条、短语、音标及中文释义取自 [ECDICT](https://github.com/skywind3000/ECDICT)，固定修订 `39cfb9672c0906b63569e0453c2e6abfb9ab182a`，MIT，Copyright (c) 2025 Linwei。FreeType 过滤词缀及非字母表达、规整查询编码，并生成只读索引；未复制水杉的英文实现。

@@ -61,6 +61,8 @@ pub struct BrandIcon {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_format_preview: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enhancement: Option<EnhancementStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dictionary_update: Option<DictionaryUpdateStatus>,

@@ -419,6 +419,8 @@ pub struct Candidate {
     pub long_completion: bool,
     pub pin_key: Option<String>,
     pub pin_position: u8,
+    /// Stable format identity, never today's rendered text; used only for date preferences.
+    pub date_format: Option<String>,
     /// 选中时上屏的字：emoji 推荐在句尾对上时是「整句 + emoji」，其余和 text 一样。
     pub commit: String,
     /// emoji 本身（推荐候选显示的是「开心😊」，这里是「😊」）；不是 emoji 为空。

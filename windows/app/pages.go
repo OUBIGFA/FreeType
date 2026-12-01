@@ -978,7 +978,16 @@ func (s *settings) featuresPage(c *ui.Context) {
 		s.enhancementRow(c)
 		changed = s.settingSwitch(c, "features/长词前缀补全", false, &s.config.LongWordCompletion) || changed
 		changed = s.settingSwitch(c, "features/邮箱、网址补全", false, &s.config.EmailCompletion) || changed
-		changed = s.settingSwitch(c, "features/日期时间", false, &s.config.DateTime) || changed
+		settingGroup(c, func() {
+			changed = s.settingSwitch(c, "features/日期时间", false, &s.config.DateTime) || changed
+		}, s.config.DateTime || s.showSetting("features/日期格式"), func() {
+			s.settingSubRow(c, "features/日期格式", func() {
+				if ui.Button(c, "编辑格式").Clicked() {
+					s.openDateFormats()
+				}
+			})
+		})
+		changed = s.settingSwitch(c, "features/中文名称输入符号", false, &s.config.SymbolSuggest) || changed
 		changed = s.settingSwitch(c, "features/V 模式：计算与数字大写", false, &s.config.Calculator) || changed
 		changed = s.settingSwitch(c, "features/快捷短语混入候选", false, &s.config.QuickPhrases) || changed
 		changed = s.settingSwitch(c, "features/输出繁体", false, &s.config.Traditional) || changed
@@ -1003,6 +1012,7 @@ func (s *settings) featuresPage(c *ui.Context) {
 		hint(c, "联想词来自内置语言模型和学习记录；常用搭配优先显示；搭配记录随学习备份导入导出")
 	}
 	s.appPresetSection(c)
+	s.dateFormatsDialog(c)
 	s.vimSection(c)
 	section(c, "英文候选与拆字查字", func() {
 		changed = s.settingSwitch(c, "features/英文拼写建议", false, &s.config.EnglishCorrection) || changed

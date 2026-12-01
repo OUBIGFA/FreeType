@@ -2,6 +2,7 @@
 
 机器可读记录见 [upstreams.json](manifests/upstreams.json)，仓库检查器会核对其中的修订号和 WowType 归档摘要。
 默认词库与语言模型的固定输入见 [default-data.json](manifests/default-data.json)。数据生成和打包会核对归档、转换输入及输出摘要。
+符号名称词库及查询适配的固定来源见 [symbols.json](manifests/symbols.json)：水杉名称表逐字节复用，查询文件保留 MPL-2.0 并注明 FreeType 改动；完整源码、许可和署名随对应来源包保留。日期模板解析复用 Chrono 0.4.45（MIT 或 Apache-2.0），日期排序参考水杉按稳定格式标识记忆的做法。
 
 随包总声明见 [NOTICE.md](NOTICE.md)。统一构建入口将它安装为 `THIRD-PARTY-NOTICES.txt`，并从实际 Rust/Go 依赖归集许可原文到 `third-party/`，将完整来源和必要源码单独写入仅供本地重建的 `FreeType-<版本>-Sources.tar.xz`，不上传此归档；安装目录 `third-party/SOURCES.txt` 记录来源包的准确文件名、摘要及获取位置。生成清单记录组件版本和逐文件 SHA-256，不入库；固定许可文本、公共后缀数据与 NSIS 源码输入见 [notice-inputs.json](manifests/notice-inputs.json)。
 

@@ -279,6 +279,23 @@ impl Host {
                 ..Response::ok()
             },
             Request::GetConfig => self.config_response(),
+            Request::PreviewDateFormats { formats } => {
+                let preview =
+                    wowtype_core::datetime::validate_date_formats(&formats).and_then(|()| {
+                        let now = wowtype_core::session::system_time().ok_or("无法读取本地时间")?;
+                        formats
+                            .iter()
+                            .map(|f| wowtype_core::datetime::format_date(f, &now))
+                            .collect()
+                    });
+                match preview {
+                    Ok(rows) => Response {
+                        date_format_preview: Some(rows),
+                        ..Response::ok()
+                    },
+                    Err(error) => Response::error(error),
+                }
+            }
             Request::GetBrandIcon { known_revision } => Response {
                 brand_icon: (known_revision != Some(self.brand_icon_revision)).then(|| BrandIcon {
                     revision: self.brand_icon_revision,

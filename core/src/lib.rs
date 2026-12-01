@@ -36,6 +36,7 @@ pub mod session;
 pub mod session_ffi;
 pub mod shuangpin;
 pub mod syllable;
+pub mod symbol_candidates;
 pub mod symbols;
 pub mod train;
 pub mod translate;
@@ -217,6 +218,9 @@ pub struct Engine {
     word_prior: OnceLock<HashMap<u64, f32>>,
     /// 显式固定排位与自动选词热度互不影响。
     manual_pins: RwLock<session::ManualPins>,
+    /// Date templates are shared by all sessions; writes happen only when settings change.
+    date_formats: RwLock<Vec<String>>,
+    symbol_suggest: std::sync::atomic::AtomicBool,
     /// 简繁字符映射表。
     converter: RwLock<Arc<Converter>>,
     /// 英文词表：小写编码 -> 上屏形式（github -> GitHub）。
@@ -235,6 +239,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(lexicon: Arc<dyn Lexicon>, lm: Arc<dyn LanguageModel>) -> Self {
+        symbol_candidates::prepare();
         let merged = Arc::new(UserLexicon::new(lexicon.clone()));
         Self {
             base_lexicon: lexicon,
@@ -255,6 +260,8 @@ impl Engine {
             word_prior: OnceLock::new(),
             input_tools: OnceLock::new(),
             manual_pins: RwLock::new(session::ManualPins::new()),
+            date_formats: RwLock::new(datetime::default_date_formats()),
+            symbol_suggest: std::sync::atomic::AtomicBool::new(true),
             converter: RwLock::new(Arc::new(Converter::new())),
             english: RwLock::new(Arc::new(std::collections::BTreeMap::new())),
             latin: RwLock::new(Arc::new(std::collections::BTreeMap::new())),

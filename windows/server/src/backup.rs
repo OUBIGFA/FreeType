@@ -368,6 +368,7 @@ fn prepare(mut data: SettingsBackup, parts: Vec<BackupPart>) -> Result<PreparedB
     if data.format != "freetype-settings" || data.version != 1 {
         return Err("不是支持的 FreeType 全部设置备份".into());
     }
+    wowtype_core::datetime::validate_date_formats(&data.config.date_formats)?;
     if !data.config.lexicon.is_empty() || data.config.clone().sanitized() != data.config {
         return Err("备份中的设置取值不正确".into());
     }

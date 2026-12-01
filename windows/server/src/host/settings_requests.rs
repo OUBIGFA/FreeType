@@ -214,6 +214,7 @@ impl Host {
     }
 
     pub(super) fn save_config(&mut self, config: Config) -> Result<(), String> {
+        wowtype_core::datetime::validate_date_formats(&config.date_formats)?;
         let config = config.sanitized();
         if config.default_mode == DefaultMode::Global
             && self.config.default_mode != DefaultMode::Global
