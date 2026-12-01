@@ -233,11 +233,6 @@ impl SyllableGraph {
         self.has_path(|_| true)
     }
 
-    /// 不靠纠错边能否走完（补全可以）。
-    pub fn has_path_without_typo(&self) -> bool {
-        self.has_path(|e| !e.typo)
-    }
-
     /// 补全若必须把中间 r 当儿化，或把多个声母当成叹词音节，仍须比较混合简拼。
     pub(crate) fn has_path_without_erhua_or_typo(&self) -> bool {
         self.has_path(|e| {

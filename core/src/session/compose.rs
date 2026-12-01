@@ -209,14 +209,30 @@ impl<'e> Session<'e> {
             return;
         }
         // 写法是给「时间」这个词的：接着前文打时它可能不在第一（日期后面接 shijian，
-        // 语料里「…日事件」多，事件排第一），先把它挪到第一，写法再跟在后面
+        // 语料里「…日事件」多，事件排第一），先把它往前挪，写法再跟在后面。
+        // 排序第一规则优先：用户在这串输入下选过的词（promote_code_choices 已排在最前）
+        // 留在它前面，同 Rime 日期候选只按质量分插入、不改动用户词的做法。
+        let mut slot = 0;
         if let Some(word) = crate::datetime::trigger_word(&normalized) {
-            if let Some(at) = all.iter().position(|c| c.text == word).filter(|&at| at > 0) {
+            let engine = self.engine.unwrap();
+            let now = crate::now_ms();
+            let chosen = |c: &Candidate| {
+                c.text != word
+                    && engine.code_choice_heat(input, &c.text, now) + 1e-3
+                        >= crate::learn::MIN_PICK_HEAT
+            };
+            slot = all.iter().take_while(|c| chosen(c)).count();
+            if let Some(at) = all
+                .iter()
+                .position(|c| c.text == word)
+                .filter(|&at| at > slot)
+            {
                 let trigger = all.remove(at);
-                all.insert(0, trigger);
+                all.insert(slot, trigger);
             }
         }
-        all.splice(1..1, extra);
+        let at = (slot + 1).min(all.len());
+        all.splice(at..at, extra);
     }
 
     /// V 模式（计算器）：没选过词、v 开头、后面只有数字和运算符。
@@ -230,8 +246,7 @@ impl<'e> Session<'e> {
         let Some(rest) = self.input.strip_prefix(prefix) else {
             return false;
         };
-        rest.bytes()
-            .all(|c| c.is_ascii_digit() || b"+-*/%^.()".contains(&c))
+        rest.bytes().all(|c| crate::calc::is_expr_char(c as char))
     }
 
     /// 还没选词那部分输入的显示：全拼分音节（nihao → ni hao），双拼显示成全拼

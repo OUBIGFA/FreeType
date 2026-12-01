@@ -77,8 +77,8 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
 
     def test_shipped_dictionary_resident_memory(self):
         # Exercise the packaged resources and actual server, including both language models.
-        root = Path(__file__).resolve().parents[2]
-        self.env["FREETYPE_RESOURCE_DIR"] = os.environ.get("FREETYPE_TEST_RESOURCES", str(root / ".local/data"))
+        # 默认用构建脚本暂存的安装包数据（含 lexicon.ftd）；.local/data 只有文本词库，会整份载入内存。
+        self.env["FREETYPE_RESOURCE_DIR"] = os.environ.get("FREETYPE_TEST_RESOURCES", str(ROOT / "windows/app/resources/data"))
         (self.data / "config.json").write_text("{}", encoding="utf-8")
         server, connection = self.ready()
         # 首次输入回归：不靠已选词热度掩盖模糊音召回、补全排序和编辑区提交缺陷。

@@ -143,6 +143,29 @@ fn date_time_follows_trigger_word_even_when_it_is_not_first() {
 }
 
 #[test]
+fn date_time_trigger_word_stays_behind_the_users_choice() {
+    // 排序第一规则：同一输入下选过的词排在最前。「时间」只挪到选过的词后面，写法跟在「时间」后面
+    let lexicon: Arc<dyn Lexicon> = Arc::new(
+        MemoryLexicon::from_tsv_str(
+            "shi jian	时间	900000
+shi jian	事件	500000
+",
+        )
+        .unwrap(),
+    );
+    let engine: &'static Engine = Box::leak(Box::new(Engine::new(
+        lexicon,
+        Arc::new(BigramLm::default()),
+    )));
+    let mut session = with(engine);
+    type_keys(&mut session, "shijian");
+    choose_text(&mut session, "事件");
+    let mut session = with(engine);
+    type_keys(&mut session, "shijian");
+    assert_eq!(texts(&mut session)[..3], ["事件", "时间", "10:20"]);
+}
+
+#[test]
 fn insertion_order_emoji_keycap_date_time() {
     // 外壳的顺序：emoji 推荐插第 3 个，然后在第一页里找数字字跟按键 emoji，
     // 最后日期时间插在首选后面（把前面插的往后挤）

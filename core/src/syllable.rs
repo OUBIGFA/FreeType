@@ -113,13 +113,6 @@ pub fn fuzzy_canon(text: &str) -> String {
     format!("{head}{tail}")
 }
 
-/// 音节在模糊音下的规范 ID；找不到对应规范音节时返回自身。
-pub fn fuzzy_id(id: SyllableId) -> Option<SyllableId> {
-    let text = *SYLLABLES.get(id as usize)?;
-    let canon = fuzzy_canon(text);
-    Some(Syllable::from_text(&canon).map(|s| s.id).unwrap_or(id))
-}
-
 /// 模糊音分组（位掩码），可以分别打开。
 ///
 /// 两个音节算相同：声母最多换一步、韵母最多换一步（各用一个打开的分组），

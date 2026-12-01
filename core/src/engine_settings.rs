@@ -33,10 +33,6 @@ impl Engine {
         }
     }
 
-    pub fn has_nnlm(&self) -> bool {
-        self.nnlm.read().map(|m| m.is_some()).unwrap_or(false)
-    }
-
     pub fn with_config(mut self, config: EngineConfig) -> Self {
         self.config = config;
         self
@@ -188,10 +184,6 @@ impl Engine {
         len
     }
 
-    pub fn english_len(&self) -> usize {
-        self.english.read().map(|m| m.len()).unwrap_or(0)
-    }
-
     pub fn load_conversion<P: AsRef<std::path::Path>>(&self, path: P) -> Result<usize> {
         let conv = Converter::from_tsv_path(path)?;
         let len = conv.len();
@@ -206,10 +198,6 @@ impl Engine {
         if let Ok(mut slot) = self.converter.write() {
             *slot = Arc::new(conv);
         }
-    }
-
-    pub fn conversion_len(&self) -> usize {
-        self.converter.read().map(|c| c.len()).unwrap_or(0)
     }
 
     /// 把候选转成繁体，并合并转换后重复的候选。分词不转，还是词库里的写法（学词用）。

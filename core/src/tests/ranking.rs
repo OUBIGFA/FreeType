@@ -563,3 +563,70 @@ fn ltr_valid_reflects_ranker() {
     assert!(!cands.is_empty());
     assert_eq!(cands[0].features.ltr_valid, 1.0);
 }
+
+/// 造一个用完整个输入的候选：`words` 是 (词, 拼音)。
+fn shaped(words: &[(&str, &str)], score: f64) -> Candidate {
+    Candidate {
+        text: words.iter().map(|w| w.0).collect(),
+        pinyin: words.iter().map(|w| w.1).collect::<Vec<_>>().join(" "),
+        score,
+        features: Feature {
+            coverage_score: 1.0,
+            ..Feature::default()
+        },
+        words: words
+            .iter()
+            .map(|&(text, pinyin)| CandidateWord {
+                text: text.into(),
+                pinyin: pinyin.into(),
+                freq: 1000.0,
+                known: true,
+            })
+            .collect(),
+        consumed: 0,
+        long_completion: false,
+    }
+}
+
+#[test]
+fn sentence_head_is_second_only_for_inputs_of_four_syllables_or_more() {
+    // c0497f6：短输入（dejian）的句首词排在整句候选后面，不把「得见」挤出前几位；
+    // 4 个音节以上的整句常常不全对，句首词放第二位
+    let texts = |v: &[Candidate]| v.iter().map(|c| c.text.clone()).collect::<Vec<_>>();
+    let mut short = vec![
+        shaped(&[("的", "de"), ("见", "jian")], -1.0),
+        shaped(&[("得见", "de jian")], -2.0),
+    ];
+    compose_candidates(&mut short, vec![shaped(&[("的", "de")], -3.0)], 10);
+    assert_eq!(texts(&short), ["的见", "得见", "的"]);
+
+    let mut long = vec![
+        shaped(&[("我们", "wo men"), ("明天", "ming tian")], -1.0),
+        shaped(&[("卧门明天", "wo men ming tian")], -2.0),
+    ];
+    compose_candidates(&mut long, vec![shaped(&[("我们", "wo men")], -3.0)], 10);
+    assert_eq!(texts(&long), ["我们明天", "我们", "卧门明天"]);
+}
+
+#[test]
+fn equal_scores_are_ordered_by_text_in_every_engine() {
+    // dc0ee3d：分数并列时按文字排，候选顺序不随 HashMap 的迭代顺序变化
+    let tsv = "ta\t塔\t5000\nta\t踏\t5000\nta\t獭\t5000\nta\t挞\t5000\n";
+    let first: Vec<String> = engine(tsv)
+        .input("ta")
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    for _ in 0..8 {
+        let again: Vec<String> = engine(tsv)
+            .input("ta")
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(again, first);
+    }
+    let words: Vec<&String> = first.iter().filter(|t| t.chars().count() == 1).collect();
+    let mut sorted = words.clone();
+    sorted.sort();
+    assert_eq!(words, sorted, "{first:?}");
+}

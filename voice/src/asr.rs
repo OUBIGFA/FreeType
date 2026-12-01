@@ -284,6 +284,9 @@ mod tests {
         );
     }
 
+    // 把临时文件路径交给 POSIX sh：Windows 路径里的反斜杠会被 sh 当成转义符。语音模块
+    // 只在 Linux 上使用，Windows 版不含它（windows/build.ps1 不测这个包）。
+    #[cfg(unix)]
     #[test]
     fn wav_placeholder_is_substituted() {
         // 识别器需要 --wav=路径 这种形式时，用占位符指定位置

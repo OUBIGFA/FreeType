@@ -89,6 +89,9 @@ impl TextSink for CommandSink {
 mod tests {
     use super::*;
 
+    // 把临时文件路径交给 POSIX sh：Windows 路径里的反斜杠会被 sh 当成转义符。语音模块
+    // 只在 Linux 上使用，Windows 版不含它（windows/build.ps1 不测这个包）。
+    #[cfg(unix)]
     #[test]
     fn clipboard_sink_feeds_copy_command() {
         let path = std::env::temp_dir().join(format!("wowtype_clip_{}.txt", std::process::id()));

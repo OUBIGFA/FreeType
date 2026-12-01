@@ -235,7 +235,12 @@ pub struct Engine {
     input_tools: OnceLock<input_tools::InputTools>,
     /// 学到的词按读音长度分组的索引，见 [`learned_recall`]。
     learned_index: std::sync::Mutex<learned_recall::LearnedIndex>,
+    /// 最近建过的完整音节图，见 [`Engine::full_input_graph`]。
+    graph_memo: std::sync::Mutex<Vec<(GraphKey, SyllableGraph)>>,
 }
+
+/// 决定一张完整音节图的全部输入：字母、纠错和补全开关、纠错种类、模糊音分组（关着时是 0）。
+type GraphKey = (crate::syllable::ParsedInput, bool, bool, u8, u32);
 
 impl Engine {
     pub fn new(lexicon: Arc<dyn Lexicon>, lm: Arc<dyn LanguageModel>) -> Self {
@@ -269,6 +274,7 @@ impl Engine {
             nnlm_path: RwLock::new(None),
             lookup_memo: lexicon::LookupMemo::default(),
             learned_index: Default::default(),
+            graph_memo: Default::default(),
         }
     }
 
@@ -385,6 +391,7 @@ impl Engine {
         self.prepend_custom_codes(raw, at_ms, &mut result);
         if !digits {
             self.add_long_completion(raw, &mut result);
+            self.restore_chosen_completions(raw, &mut result);
             self.add_english_prefix(raw, at_ms, &mut result);
         }
         self.promote_code_choices(raw, at_ms, &mut result);

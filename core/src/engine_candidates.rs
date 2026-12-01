@@ -619,9 +619,7 @@ impl Engine {
         } else if exact {
             // 拼音完整的中文，原始拼音串没必要出现
             return;
-        } else if !has_known_word {
-            Some(0)
-        } else if literal {
+        } else if !has_known_word || literal {
             Some(0)
         } else if top_typos >= 2.0 {
             Some(1)

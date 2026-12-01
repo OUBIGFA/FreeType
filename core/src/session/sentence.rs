@@ -70,6 +70,11 @@ impl<'e> Session<'e> {
                 && c.kind == CandidateKind::Word
                 && !c.long_completion
         });
+        // 同字只改了读音、首选又是按打全的读音来的：首选保持原样。否则下面先移出再插到
+        // 第二位，原来的第二名（常是句首单字）会顶到第一
+        if behind_exact && existing == Some(0) {
+            return false;
+        }
         let mut suggestion = existing
             .map(|i| self.candidates.remove(i))
             .unwrap_or_else(|| Candidate {

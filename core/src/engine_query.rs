@@ -21,6 +21,26 @@ impl Engine {
         typo: bool,
         completion: bool,
     ) -> SyllableGraph {
+        // 一次按键里整句查询、翻页长尾和中英混输要同一张图。带纠错建一次约 0.4 ms，复制只是
+        // 几十条边；键里含建图用到的全部设置，改设置不用另外清缓存。只留最近几张，跨按键不复用。
+        let key = (
+            input.clone(),
+            typo,
+            completion,
+            self.config.typo_kinds,
+            if self.config.fuzzy {
+                self.config.fuzzy_groups
+            } else {
+                0
+            },
+        );
+        if let Some(graph) = self.graph_memo.lock().ok().and_then(|memo| {
+            memo.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, graph)| graph.clone())
+        }) {
+            return graph;
+        }
         let mut graph = SyllableGraph::build_with_typos(
             input,
             GraphOptions {
@@ -33,6 +53,12 @@ impl Engine {
         );
         if self.config.fuzzy {
             graph.add_fuzzy_spellings(self.config.fuzzy_groups);
+        }
+        if let Ok(mut memo) = self.graph_memo.lock() {
+            if memo.len() >= 4 {
+                memo.remove(0);
+            }
+            memo.push((key, graph.clone()));
         }
         graph
     }

@@ -119,6 +119,12 @@ fn main() {
     }
 
     if let Some(path) = typing_path {
+        // 服务进程在载入阶段预建模糊音与联想索引（windows/server/src/host/loading.rs），
+        // 不预建的话第一次纠错兜底要遍历整份词库，会把启动成本算进逐键用时。
+        let started = Instant::now();
+        engine.prepare_fuzzy();
+        engine.prepare_prediction();
+        println!("索引预建 {:?}", started.elapsed());
         typing_latency(&engine, &path);
         return;
     }

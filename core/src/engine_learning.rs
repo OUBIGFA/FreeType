@@ -211,6 +211,20 @@ impl Engine {
             .map_or(0.0, |entry| learn::decayed(entry, at_ms))
     }
 
+    /// 这串输入下选过、热度还够「选过的提前」的词（词库写法），没有顺序。
+    pub(super) fn code_choice_words(&self, input: &str, at_ms: u64) -> Vec<String> {
+        let Ok(codes) = self.code_choices.read() else {
+            return Vec::new();
+        };
+        codes
+            .map_get(&self.code_scope(input))
+            .into_iter()
+            .flatten()
+            .filter(|(_, entry)| learn::decayed(**entry, at_ms) + 1e-3 >= learn::MIN_PICK_HEAT)
+            .map(|(word, _)| word.clone())
+            .collect()
+    }
+
     /// 输入码的存盘键：方案名 + 小写输入，和固定排位用同一种写法。
     pub(super) fn code_scope(&self, input: &str) -> String {
         self.pin_scope(input.trim())

@@ -219,6 +219,87 @@ impl Engine {
         }
     }
 
+    /// 这串输入下选过的长词补全按读音找回来，排位交给 promote_code_choices 按选用热度定。
+    ///
+    /// [`Engine::add_long_completion`] 按首选词查补全：用户改选了同音词（中华仁民）、开着模糊音时
+    /// 首选按模糊读音来（keneng 的「肯恩」）以后，以前选过的「中华人民共和国」「可能是」就查不到了。
+    /// Rime 的用户词典按「编码 + 词」记住选择，选过的词不随首选变化；这里用候选里所有按打全读音
+    /// 给出的读法去找。只在选过的词不在候选里时查，读音的查询结果有缓存。
+    pub(crate) fn restore_chosen_completions(&self, raw: &str, candidates: &mut Vec<Candidate>) {
+        if !self.config.long_word_completion {
+            return;
+        }
+        let at = crate::now_ms();
+        let mut missing: Vec<String> = self
+            .code_choice_words(raw, at)
+            .into_iter()
+            .filter(|word| {
+                let text = self.shown_text(word);
+                !candidates.iter().any(|c| c.text == text)
+            })
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let mut readings: Vec<String> = Vec::new();
+        for c in candidates.iter() {
+            if c.consumed == raw.len()
+                && !c.long_completion
+                && !c.pinyin.is_empty()
+                && c.features.typo_count == 0.0
+                && c.features.prefix_completion == 0.0
+                && !c.words.is_empty()
+                && c.words.iter().all(|w| w.known)
+                && !readings.contains(&c.pinyin)
+            {
+                readings.push(c.pinyin.clone());
+            }
+        }
+        for pinyin in readings.iter().take(4) {
+            let Ok(prefix) = parse_pinyin_keys(pinyin) else {
+                continue;
+            };
+            if prefix.len() < 2 || prefix.iter().any(|key| key.erhua) {
+                continue;
+            }
+            missing.retain(|word| {
+                let head: String = word.chars().take(prefix.len()).collect();
+                let Some(entry) = self
+                    .lexicon
+                    .long_completions(&prefix, &head, 32)
+                    .into_iter()
+                    .find(|entry| &entry.word == word)
+                else {
+                    return true;
+                };
+                let pinyin = entry
+                    .keys
+                    .iter()
+                    .map(|key| crate::Syllable::from_id(key.id).unwrap().text.to_owned())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                candidates.push(Candidate {
+                    text: self.shown_text(&entry.word),
+                    pinyin: pinyin.clone(),
+                    score: candidates.last().map_or(0.0, |c| c.score - 1.0),
+                    features: Feature::default(),
+                    words: vec![CandidateWord {
+                        text: entry.word,
+                        pinyin,
+                        freq: entry.freq,
+                        known: true,
+                    }],
+                    consumed: raw.len(),
+                    long_completion: true,
+                });
+                false
+            });
+            if missing.is_empty() {
+                break;
+            }
+        }
+    }
+
     pub(crate) fn add_english_prefix(&self, raw: &str, at: u64, candidates: &mut Vec<Candidate>) {
         if !self.config.long_word_completion
             || !self.config.english_candidate

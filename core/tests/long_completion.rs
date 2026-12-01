@@ -325,3 +325,65 @@ fn long_completion_keeps_the_raw_candidate_when_the_list_is_full() {
     assert_eq!(candidates[0].text, "中华人民");
     assert!(candidates.iter().any(|c| c.text == "zhonghuarenmin"));
 }
+
+#[test]
+fn chosen_completion_stays_when_a_homophone_becomes_first() {
+    // 补全按首选词查找；用户改选同音词「中华仁民」以后，这串输入下选过的「中华人民共和国」
+    // 不能因为首选变了就消失（同 Rime 按「编码 + 词」记住选择）
+    let engine = engine();
+    let choose = |text: &str| {
+        let mut session = Session::with_engine(&engine);
+        for key in "zhonghuarenmin".chars() {
+            session.key(&Key::char(key));
+        }
+        let index = session
+            .candidates()
+            .iter()
+            .position(|c| c.text == text)
+            .unwrap_or_else(|| panic!("没有候选 {text}"));
+        session.choose(index);
+    };
+    choose("中华人民共和国");
+    choose("中华仁民");
+    choose("中华仁民");
+    let texts: Vec<_> = engine
+        .input("zhonghuarenmin")
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    assert_eq!(texts[..2], ["中华仁民", "中华人民共和国"], "{texts:?}");
+}
+
+#[test]
+fn chosen_completion_stays_when_a_fuzzy_reading_becomes_first() {
+    // 模糊音下首选按模糊读音来（keneng 的「肯恩」读 ken en），补全按首选查不到；
+    // 这串输入下选过的「可能是」仍按打全的读音「可能」找回
+    let mut engine = Engine::new(
+        Arc::new(
+            MemoryLexicon::from_tsv_str(
+                "ke neng\t可能\t9000\nken en\t肯恩\t100\nke neng shi\t可能是\t5000\n",
+            )
+            .unwrap(),
+        ),
+        Arc::new(BigramLm::default()),
+    );
+    engine.set_long_word_completion(true);
+    engine.set_fuzzy(true);
+    let choose = |text: &str| {
+        let mut session = Session::with_engine(&engine);
+        for key in "keneng".chars() {
+            session.key(&Key::char(key));
+        }
+        let index = session
+            .candidates()
+            .iter()
+            .position(|c| c.text == text)
+            .unwrap_or_else(|| panic!("没有候选 {text}"));
+        session.choose(index);
+    };
+    choose("可能是");
+    choose("肯恩");
+    choose("肯恩");
+    let texts: Vec<_> = engine.input("keneng").into_iter().map(|c| c.text).collect();
+    assert_eq!(texts[..2], ["肯恩", "可能是"], "{texts:?}");
+}

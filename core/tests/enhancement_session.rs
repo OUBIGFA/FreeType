@@ -303,3 +303,27 @@ fn corrected_reading_stays_behind_an_exact_first_candidate() {
     assert_eq!(s.candidates()[1].text, "你还");
     assert_eq!(s.key(&Key::char(' ')).commit.as_deref(), Some("你好"));
 }
+
+#[test]
+fn same_text_with_a_corrected_reading_keeps_the_exact_first_candidate() {
+    // 模型给出与首选同字、但读音改过的结果：只能排第二的规则不能反把首选挤下去
+    let (e, d) = setup();
+    let mut s = Session::with_engine(&e);
+    for c in "nihao".chars() {
+        s.key(&Key::char(c));
+    }
+    let before: Vec<_> = s.candidates().iter().map(|c| c.text.clone()).collect();
+    assert_eq!(before[0], "你好");
+    let q = d.query.lock().unwrap().clone().unwrap();
+    *d.answer.lock().unwrap() = Some(Answer {
+        uncertain: Vec::new(),
+        key: q.key,
+        text: "你好".into(),
+        pinyin: "ni hai".into(),
+        words: vec![("你好".into(), "ni hai".into())],
+    });
+    s.refresh_enhancement();
+    let after: Vec<_> = s.candidates().iter().map(|c| c.text.clone()).collect();
+    assert_eq!(after, before);
+    assert_eq!(s.candidates()[0].pinyin, "ni hao");
+}

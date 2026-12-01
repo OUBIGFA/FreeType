@@ -5,7 +5,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use wowtype_voice::asr::{AsrChannel, ProcessChannel};
 use wowtype_voice::sink::TextSink;
 use wowtype_voice::{read_wav, vad::Vad, write_wav, Typer};
 
@@ -71,8 +70,12 @@ fn wav_roundtrip_preserves_samples() {
     let _ = std::fs::remove_file(&path);
 }
 
+// 把临时文件路径交给 POSIX sh：Windows 路径里的反斜杠会被 sh 当成转义符。语音模块
+// 只在 Linux 上使用，Windows 版不含它（windows/build.ps1 不测这个包）。
+#[cfg(unix)]
 #[test]
 fn process_channel_receives_valid_wav() {
+    use wowtype_voice::asr::{AsrChannel, ProcessChannel};
     // 用 {wav} 占位符让脚本自己检查文件是否存在且非空
     let mut ch =
         ProcessChannel::from_command_line("probe", r#"sh -c "test -s {wav} && echo 收到音频""#);
