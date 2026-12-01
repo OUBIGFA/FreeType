@@ -830,10 +830,10 @@ impl ClientState {
         out
     }
 
-    /// 要不要进邮箱、网址补全，或小键盘的点直接上屏。
+    /// 要不要进入带符号的原样输入、邮箱网址补全，或让小键盘的点直接上屏。
     fn maybe_raw(&mut self, key: &Key, env: &Env) -> Option<Out> {
-        // V 模式的小数点交给核心；否则首个数后的小键盘点会清掉算式并进入网址补全。
-        if matches!(key.keysym, 0x2e | keysym::KP_DECIMAL) && self.session.calc_active() {
+        // V 模式的负号和小数点交给核心，不能把负数或小数当成英文、网址。
+        if matches!(key.keysym, 0x2d | 0x2e | keysym::KP_DECIMAL) && self.session.calc_active() {
             return None;
         }
         let composing = self.session.composing();
@@ -844,6 +844,24 @@ impl ClientState {
                 .input()
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric());
+        if plain_input
+            && matches!(key.keysym, 0x2d | 0x5f)
+            && self
+                .session
+                .input()
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic())
+            && !(env.config.sentence_editor
+                && self
+                    .session
+                    .sentence_view()
+                    .is_some_and(|view| view.cursor.is_some()))
+        {
+            // 采用雾凇的字母后下划线识别，并扩展到连字符；先于翻页和标点，
+            // 不依赖大小写、词表或邮箱补全开关。已选的中文和正在编辑的词块保留原规则。
+            let mark = char::from_u32(key.keysym).unwrap();
+            return Some(self.start_raw(format!("{}{mark}", self.session.input()), env));
+        }
         if key.keysym == keysym::KP_DECIMAL && env.config.numpad_dot {
             if plain_input {
                 return Some(self.start_raw(format!("{}.", self.session.input()), env));

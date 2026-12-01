@@ -485,6 +485,160 @@ fn email_completion_page_keys_match_the_visible_page_arrows() {
 }
 
 #[test]
+fn symbol_strings_keep_case_digits_and_symbols_until_commit() {
+    let mut host = host("symbol-strings");
+    for shuangpin in [false, true] {
+        configure(&mut host, |c| {
+            c.shuangpin = shuangpin;
+            c.autospace = false;
+            // 连续输入不依赖邮箱补全或中英混输，也不靠英文词表命中。
+            c.email_completion = false;
+            c.mixed_english = false;
+        });
+        for text in ["GPT-4", "gpt-4", "Gpt_4", "foo_bar", "xzq-7_A", "nihao_"] {
+            let mut typed = String::new();
+            for ch in text.chars() {
+                typed.push(ch);
+                let key = Key {
+                    keysym: ch as u32,
+                    modifiers: if ch.is_ascii_uppercase() || ch == '_' {
+                        modifier::SHIFT
+                    } else {
+                        0
+                    },
+                    test: true,
+                };
+                let preview = host
+                    .handle(
+                        1,
+                        Request::Key {
+                            key: key.clone(),
+                            before: None,
+                        },
+                    )
+                    .frame
+                    .unwrap();
+                let actual = host
+                    .handle(
+                        1,
+                        Request::Key {
+                            key: Key { test: false, ..key },
+                            before: None,
+                        },
+                    )
+                    .frame
+                    .unwrap();
+                assert!(preview.handled && actual.handled, "{text}: {typed}");
+                assert!(
+                    actual.commit.is_none(),
+                    "{text} 提前上屏: {:?}",
+                    actual.commit
+                );
+                if typed.contains(['-', '_']) {
+                    assert_eq!(actual.preedit, typed, "shuangpin={shuangpin}");
+                    assert_eq!(actual.candidates[0], typed);
+                    assert!(
+                        actual.labels.iter().all(String::is_empty),
+                        "数字是正文，不标选词序号"
+                    );
+                    assert_eq!(preview.preedit, actual.preedit, "预判不能重复插入字符");
+                }
+            }
+            assert_eq!(
+                press(&mut host, keysym::RETURN).commit.as_deref(),
+                Some(text)
+            );
+        }
+    }
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_support_backspace_space_and_cancel() {
+    let mut host = host("symbol-edit");
+    configure(&mut host, |c| c.autospace = false);
+    typing(&mut host, "GPT-41");
+    assert_eq!(press(&mut host, keysym::BACKSPACE).preedit, "GPT-4");
+    assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("GPT-4"));
+    typing(&mut host, "foo_bar");
+    let cancel = press(&mut host, keysym::ESCAPE);
+    assert!(cancel.preedit.is_empty() && cancel.candidates.is_empty());
+    assert!(cancel.commit.is_none());
+    typing(&mut host, "a_");
+    assert_eq!(press(&mut host, keysym::BACKSPACE).preedit, "a");
+    assert!(press(&mut host, keysym::BACKSPACE).preedit.is_empty());
+    assert_eq!(typing(&mut host, "nihao").candidates[0], "你好");
+    assert_eq!(press(&mut host, '1' as u32).commit.as_deref(), Some("你好"));
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_preserve_chinese_paging_punctuation_and_selected_text() {
+    let mut host = host("symbol-chinese");
+    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str(
+        "ni hao\t你好\t1000\nni hao\t拟好\t900\nni hao\t尼好\t800\nni hao\t逆好\t700\nshi jie\t世界\t1000\n",
+    ).unwrap();
+    host.install_engine(Ok(Engine::new(
+        std::sync::Arc::new(lexicon),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    configure(&mut host, |c| {
+        c.autospace = false;
+        c.page_size = 3;
+    });
+    let first = typing(&mut host, "nihao");
+    assert!(first.has_next);
+    let next = press(&mut host, '=' as u32);
+    assert!(next.has_prev);
+    assert_eq!(
+        press(&mut host, keysym::PAGE_UP).candidates,
+        first.candidates
+    );
+    assert_eq!(
+        press(&mut host, ',' as u32).commit.as_deref(),
+        Some("你好，")
+    );
+    configure(&mut host, |c| c.page_size = 9);
+    let frame = typing(&mut host, "nihaoshijie");
+    let index = frame.candidates.iter().position(|s| s == "你好").unwrap();
+    let selected = host.handle(1, Request::Select { index }).frame.unwrap();
+    assert!(selected.preedit.starts_with("你好"));
+    assert_eq!(
+        press(&mut host, '_' as u32).commit.as_deref(),
+        Some("你好世界——")
+    );
+    // 没有字母前缀时仍按普通中文标点处理。
+    assert_eq!(press(&mut host, '_' as u32).commit.as_deref(), Some("——"));
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_do_not_replace_a_focused_sentence_block() {
+    let mut host = host("symbol-sentence-focus");
+    configure(&mut host, |c| c.sentence_editor = true);
+    let frame = typing(&mut host, "nihaoshijie");
+    let focused = host
+        .handle(
+            1,
+            Request::CandidateAction {
+                revision: frame.page_revision,
+                action: CandidateAction::SentenceFocus { at: 5 },
+            },
+        )
+        .frame
+        .unwrap();
+    assert_eq!(focused.sentence.as_ref().unwrap().cursor, Some(5));
+    let after = press(&mut host, '-' as u32);
+    assert_eq!(
+        after.preedit, focused.preedit,
+        "正在编辑词块时负号仍是编辑区翻页"
+    );
+    assert_eq!(after.sentence.as_ref().unwrap().cursor, Some(5));
+    assert!(after.commit.is_none());
+    cleanup(&host);
+}
+
+#[test]
 fn composing_swallows_ctrl_combinations() {
     let mut host = host("ctrl");
     typing(&mut host, "ni");
