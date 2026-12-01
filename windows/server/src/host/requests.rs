@@ -479,6 +479,7 @@ impl Host {
                     Err(e) => Response::error(format!("写入文件失败：{e}")),
                 }
             }
+            request @ Request::ExportDictionaryWords { .. } => self.run_inline(&request),
             Request::ExportLearning { path } => self.export_learning(Path::new(&path)),
             Request::ImportLearning { path } => self.import_learning(Path::new(&path)),
             Request::ExportSettings { path, parts } => self.export_settings(

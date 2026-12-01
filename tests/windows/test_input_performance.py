@@ -291,3 +291,62 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         document = json.loads(destination.read_text(encoding="utf-8"))
         self.assertEqual(document["main_lexicon"].encode("utf-8"), main.read_bytes())
         self.assertLess(elapsed, 3, f"Backup rebuilt the full custom dictionary: {elapsed:.2f} seconds")
+
+    def test_dictionary_word_export_keeps_real_input_responsive(self):
+        import threading
+        # Use the shipped compiled index, not an unoptimized debug rebuild of 3M TSV rows.
+        self.env["FREETYPE_RESOURCE_DIR"] = os.environ.get("FREETYPE_TEST_RESOURCES", str(ROOT / "windows/app/resources/data"))
+        (self.data / "config.json").write_text("{}", encoding="utf-8")
+        _, connection = self.ready()
+        admin = self.connect()
+        self.call(admin, "hello", session=False, app="FreeType.exe")
+        (self.data / "dicts").mkdir(exist_ok=True)
+        (self.data / "dicts/导出测试.txt").write_text(
+            "".join(f"测试{i}\tce shi\t1000\n" for i in range(300000)), encoding="utf-8")
+
+        def typing_cycle():
+            self.call(connection, "reset", commit=False)
+            samples = []
+            for char in "nihao ":
+                started = time.perf_counter()
+                response = self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": False})
+                samples.append((time.perf_counter() - started) * 1000)
+            self.assertEqual(response["frame"]["commit"], "你好")
+            return samples
+
+        for _ in range(25):
+            typing_cycle()
+        baseline = [value for _ in range(25) for value in typing_cycle()]
+        done, responses, failures = threading.Event(), [], []
+        destination = self.root / "converted-source.tsv"
+
+        def export():
+            try:
+                for _ in range(3):
+                    responses.append(self.call(admin, "export_dictionary_words", path=str(destination),
+                        dictionaries=["导出测试"], learning=True, main_lexicon=False))
+            except BaseException as error:
+                failures.append(str(error))
+            finally:
+                done.set()
+
+        worker = threading.Thread(target=export, daemon=True)
+        worker.start()
+        busy = []
+        deadline = time.monotonic() + 30
+        while not done.is_set() or len(busy) < 150:
+            busy.extend(typing_cycle())
+            self.assertLess(time.monotonic(), deadline, "后台导出未在时限内完成")
+        worker.join(timeout=5)
+        self.assertFalse(failures, failures)
+        self.assertEqual(len(responses), 3)
+        self.assertGreaterEqual(responses[0]["report"]["added"], 300000)
+        self.assertTrue(destination.is_file())
+        percentile = lambda rows: sorted(rows)[int((len(rows) - 1) * .95)]
+        report = {"baseline": {"keys": len(baseline), "p95_ms": percentile(baseline), "max_ms": max(baseline)},
+                  "exporting": {"keys": len(busy), "p95_ms": percentile(busy), "max_ms": max(busy)}, "dictionary_entries": 300000}
+        if path := os.environ.get("FREETYPE_CONVERSION_PERF_REPORT"):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        self.assertLess(max(busy), 200, report)
+        self.assertLess(percentile(busy), max(20, percentile(baseline) * 3), report)

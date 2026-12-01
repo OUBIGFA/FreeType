@@ -330,6 +330,13 @@ pub enum Request {
     ExportUserDictionary {
         path: String,
     },
+    /// 跨输入法迁移：所选来源汇总为词语、完整编码、权重三列 UTF-8 文本。
+    ExportDictionaryWords {
+        path: String,
+        dictionaries: Vec<String>,
+        learning: bool,
+        main_lexicon: bool,
+    },
     /// 完整学习备份（JSON）：词条、次数、时间和搭配。
     ExportLearning {
         path: String,

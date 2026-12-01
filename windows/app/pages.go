@@ -41,6 +41,7 @@ func (s *settings) view(c *ui.Context) {
 		ui.Row(c).Height(max(bar.Height, 32)).Shrink(0).DragWindow()
 		s.body(c, p)
 	})
+	s.dictionaryConversionDialog(c)
 }
 
 func (s *settings) body(c *ui.Context, p palette) {
@@ -1105,6 +1106,7 @@ func (s *settings) reportView(c *ui.Context) {
 
 func (s *settings) dictsPage(c *ui.Context) {
 	pageHeader(c, "词库", "")
+	s.dictionaryConversionSection(c)
 	section(c, "主词库", func() {
 		current := "默认；白霜＋万象＋项目热词"
 		if s.config.Lexicon != "" {
@@ -1286,6 +1288,11 @@ func (s *settings) learnedPage(c *ui.Context) {
 	}
 	pageHeader(c, "学到的词", "选词次数和搭配影响候选排序；可在此删除学习记录，也可长按候选或按 Ctrl + Delete 删除")
 	section(c, "", func() {
+		s.settingRow(c, "learned/导出词库", func() {
+			if ui.Button(c, "导出词库").Clicked() {
+				s.openDictionaryConversion(true)
+			}
+		})
 		s.settingRow(c, "learned/学习备份", func() {
 			if ui.Button(c, "导入").Clicked() {
 				s.importLearning()

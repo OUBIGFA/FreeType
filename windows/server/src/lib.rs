@@ -4,6 +4,7 @@ mod backup;
 mod candidate_diagnostics;
 pub mod dictfmt;
 mod dictionary_catalog;
+mod dictionary_export;
 #[cfg(windows)]
 pub mod dictionary_updates;
 #[cfg(windows)]

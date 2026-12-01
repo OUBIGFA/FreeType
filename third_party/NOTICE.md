@@ -89,6 +89,12 @@ NSIS `COPYING` 区分通用代码的 zlib/libpng 许可、bzip2 压缩模块的 
 
 ## 5. 更新这份声明
 
+### 词库格式转换
+
+设置程序通过独立命令行进程调用未修改的深蓝词库转换 v3.7.0，源码固定为 `studyzy/imewlconverter@7ffec25f56a0a57ed9a9d180c116703daba8efba`，发布方采用 GPL-3.0。软件随附独立的 .NET 10.0.7 运行时，不要求用户安装 .NET；转换只处理本地文件，不启用联网词频生成。格式列表来自该固定引擎实际提供的能力，目标输入法的版本与导入入口仍须匹配。
+
+安装目录 `third-party/tool/dictionary-converter@3.7.0/` 保留转换器、.NET、System.CommandLine、SharpZipLib、UTF.Unknown、ZstdSharp 及 Microsoft.Extensions.DependencyInjection 的许可与声明。UTF.Unknown 的 MPL-1.1/GPL-2.0/LGPL-2.1 原文及固定修订源码均保留。来源包包含转换器原始源码、这些独立依赖的固定源码及精确依赖包；未修改的 .NET 运行时来源为 `https://github.com/dotnet/runtime/tree/v10.0.7`。完整下载地址、版本和摘要见 `third_party/manifests/dictionary-converter.json`，准备入口为 `tools/prepare_dictionary_converter.py`。
+
 升级依赖、替换图标、改动词库或修改上游代码后，重新运行统一构建入口。构建从锁定依赖提取原文；缺许可文件、缺 MPL 对应源码、数据修订不匹配或摘要不符时停止，不能复用另一份安装器的声明。
 
 项目来源登记为 `https://github.com/OUBIGFA/FreeType/tree/main/third_party`。公开发布前核对本次包的许可清单没有未解决项，并核对固定修订源码链接、必要修改及生成脚本的取得方式；本地来源归档不上传。来源包还包含该构建源码树的 `project/FreeType-source.tar`，用于核对转换脚本和预编译索引生成代码；安装器与来源包的配对记录在 `build-info.json`。

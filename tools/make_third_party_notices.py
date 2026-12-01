@@ -248,6 +248,15 @@ def collect(output):
     authorization = check_authorization()
     run(["go", "mod", "verify"], APP)
     components = collect_rust(output)
+    # The converter is a separate, unmodified CLI. Keep its GPL and dependency
+    # notices in the installer and all corresponding source in the local bundle.
+    from prepare_dictionary_converter import MANIFEST as CONVERTER_MANIFEST, NOTICES as CONVERTER_NOTICES, SOURCES as CONVERTER_SOURCES
+    converter = json.loads(CONVERTER_MANIFEST.read_text(encoding="utf-8"))
+    converter_component = copy_component(output, "tool:dictionary-converter", converter["version"], CONVERTER_NOTICES,
+                                         notice_paths=[p.name for p in sorted(CONVERTER_NOTICES.iterdir()) if p.is_file()],
+                                         source_archive=CONVERTER_SOURCES)
+    converter_component["sourceUrl"] = converter["repository"] + "/tree/" + converter["revision"]
+    components.append(converter_component)
     runtime = json.loads((ROOT / "third_party/manifests/enhancement-runtime.json").read_text(encoding="utf-8"))
     runtime_source = ROOT / runtime["sourceDirectory"]
     runtime_archive = ROOT / ".local/dependencies/ggml-v1.1.1.zip"

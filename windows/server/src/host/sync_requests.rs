@@ -73,6 +73,40 @@ impl Host {
             return Some(Ok(job));
         }
         let job: Result<Job, String> = match request {
+            Request::ExportDictionaryWords {
+                path,
+                dictionaries,
+                learning,
+                main_lexicon,
+            } => {
+                // 仅复制较小的个人学习层；词库读盘、去重、排序与写入均留在后台。
+                let words = if *learning {
+                    match self.engine.as_deref() {
+                        Some(engine) => engine.user_words(),
+                        None => return Some(Err(Response::error("词库还在载入，请稍后再试"))),
+                    }
+                } else {
+                    Vec::new()
+                };
+                let store = Store::new(self.store.dir().to_path_buf());
+                let (path, names) = (PathBuf::from(path), dictionaries.clone());
+                let main = if *main_lexicon {
+                    Some(self.config.lexicon.clone())
+                } else {
+                    None
+                };
+                let learning = *learning;
+                Ok(Box::new(move || {
+                    Step::Reply(Self::report(crate::dictionary_export::export(
+                        &store,
+                        &path,
+                        &names,
+                        learning,
+                        words,
+                        main.as_deref(),
+                    )))
+                }) as Job)
+            }
             Request::ExportSyncSettings { path } => {
                 self.sync_snapshot().map(|(text, report, stamp, store)| {
                     let path = PathBuf::from(path);

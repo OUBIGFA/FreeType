@@ -163,6 +163,7 @@ foreach ($name in 'lexicon.tsv', 'words.lm', 'english.txt', 'LICENSE', 'SOURCE.t
 Invoke-Native python @('-X', 'utf8', 'tools/make_default_data.py', '--check')
 Invoke-Native python @('-X', 'utf8', 'tools/prepare_neural_model.py')
 Invoke-Native python @('-X', 'utf8', 'tools/make_input_tools.py', '--check')
+Invoke-Native python @('-X', 'utf8', 'tools/prepare_dictionary_converter.py')
 $GoVersion = (& go version)
 if ($GoVersion -notmatch '^go version go1\.27\.4 windows/amd64$') { throw "Go 1.27.4 windows/amd64 is required, found: $GoVersion" }
 $GoMod = Get-Content -Raw (Join-Path $AppDir 'go.mod')
@@ -173,6 +174,10 @@ New-Item -ItemType Directory -Force -Path $Scratch | Out-Null
 $env:TEMP = $Scratch
 $env:TMP = $Scratch
 $env:FREETYPE_TEST_TEMP = $Scratch
+$ConverterResources = Join-Path $Scratch 'converter-resources'
+New-Item -ItemType Directory -Force -Path (Join-Path $ConverterResources 'bin') | Out-Null
+Copy-Item -LiteralPath (Join-Path $Root '.local/build/dictionary-converter') -Destination (Join-Path $ConverterResources 'bin') -Recurse
+$env:FREETYPE_TEST_CONVERTER_RESOURCES = $ConverterResources
 $Source = Invoke-Native python @('-X', 'utf8', 'tools/capture_build_source.py', '--index', (Join-Path $Scratch 'source-before.index')) | ConvertFrom-Json
 $SourceTree = $Source.tree
 $Head = $Source.baseCommit
@@ -241,6 +246,7 @@ Copy-Item -LiteralPath $WhiteIcons -Destination (Join-Path $Resources 'icons') -
 Copy-Item 'target\release\FreeTypeServer.exe', 'target\release\freetype_tsf.dll' $Bin
 Copy-Item '.local\build\enhancement\FreeTypeEnhancement.dll' $Bin
 Copy-Item 'target\i686-pc-windows-msvc\release\freetype_tsf.dll' (Join-Path $Bin 'x86')
+Copy-Item -LiteralPath (Join-Path $Root '.local/build/dictionary-converter') -Destination $Bin -Recurse
 foreach ($name in 'words.lm', 'english.txt', 'LICENSE', 'SOURCE.txt', 'VERSION', 'MANIFEST.json', 'WANXIANG-LICENSE-SCOPE.md', 'WANXIANG-NOTICE.md') {
     Copy-Item (Join-Path $Data $name) (Join-Path $Resources 'data')
 }
@@ -397,6 +403,7 @@ $Info = [ordered]@{
         cargoLockSha256 = Sha256 (Join-Path $Root 'Cargo.lock')
         goModSha256 = Sha256 (Join-Path $AppDir 'go.mod')
         goSumSha256 = Sha256 (Join-Path $AppDir 'go.sum')
+        dictionaryConverterManifestSha256 = Sha256 (Join-Path $Root 'third_party/manifests/dictionary-converter.json')
     }
     versionResources = $VersionResources
     thirdParty     = [ordered]@{
@@ -413,6 +420,8 @@ $Info = [ordered]@{
         'bin/FreeTypeEnhancement.dll'   = Sha256 (Join-Path $Bin 'FreeTypeEnhancement.dll')
         'bin/x86/freetype_tsf.dll'     = Sha256 (Join-Path $Bin 'x86\freetype_tsf.dll')
         'bin/freetype.ico'             = Sha256 (Join-Path $Bin 'freetype.ico')
+        'bin/dictionary-converter/ImeWlConverterCmd.exe' = Sha256 (Join-Path $Bin 'dictionary-converter/ImeWlConverterCmd.exe')
+        'bin/dictionary-converter/manifest.json' = Sha256 (Join-Path $Bin 'dictionary-converter/manifest.json')
     }
     brandIcons     = $BrandIconHashes
     data           = [ordered]@{

@@ -95,10 +95,17 @@ type settings struct {
 	dictionarySequence                                                       uint64
 	dictionaryBusy, confirmDictionaryDelete                                  bool
 	dictionarySelected                                                       map[string]bool
-	phrases                                                                  []QuickPhrase
-	selectedPhrases, selectedWords                                           map[string]bool
-	confirmPhraseBatch, confirmWordBatch                                     bool
-	common                                                                   []string
+	// 格式转换在设置进程后台运行；输入服务只准备词条快照。
+	conversionOpen, conversionBusy, conversionLearning, conversionMain  bool
+	conversionSource, conversionInput, conversionOutput, conversionPath string
+	conversionNames                                                     map[string]bool
+	conversionMessage                                                   string
+	conversionFailed                                                    bool
+	conversionCancel                                                    func()
+	phrases                                                             []QuickPhrase
+	selectedPhrases, selectedWords                                      map[string]bool
+	confirmPhraseBatch, confirmWordBatch                                bool
+	common                                                              []string
 	// 全列表保存完成并刷新前不接受下一次修改，避免用旧列表覆盖刚写入的条目。
 	phrasesBusy, commonBusy                                      bool
 	words                                                        []UserWord

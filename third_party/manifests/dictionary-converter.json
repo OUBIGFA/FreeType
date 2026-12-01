@@ -1,0 +1,113 @@
+{
+  "version": "3.7.0",
+  "revision": "7ffec25f56a0a57ed9a9d180c116703daba8efba",
+  "repository": "https://github.com/studyzy/imewlconverter",
+  "license": "GPL-3.0",
+  "release": {
+    "url": "https://github.com/studyzy/imewlconverter/releases/download/v3.7.0/imewlconverter_win-x64.zip",
+    "sha256": "b0837a5a21405ca726b90406054c212437854fe2d4c556ab7fc53d32d91c9820",
+    "file": "release.zip"
+  },
+  "source": {
+    "url": "https://github.com/studyzy/imewlconverter/archive/7ffec25f56a0a57ed9a9d180c116703daba8efba.zip",
+    "sha256": "6cc3dad7fed00ecd192fd249e24905c3c95a9c4f3f098bc4c0f9390c55a25551",
+    "file": "source.zip"
+  },
+  "executableSha256": "a1bc8e8cba5955352e8f0a8b0e27ec6c46a168c8eb86556ae8b2d8e458c4774b",
+  "runtime": {
+    "version": "10.0.7",
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.7/dotnet-runtime-10.0.7-win-x64.zip",
+    "sha512": "5595e4a6a87aee15d3b12444f7f1b80f5a4eef219cc66a620b8c1466b3fa210f1b67dbdf88d51f63a2163e882d3d24c4aba91a5f9d652c0402c6d23a18e821fa",
+    "file": "dotnet-runtime-10.0.7-win-x64.zip",
+    "license": "MIT",
+    "source": "https://github.com/dotnet/runtime/tree/v10.0.7"
+  },
+  "dependencySources": [
+    {
+      "name": "command-line-api",
+      "repository": "https://github.com/dotnet/command-line-api",
+      "revision": "209b724a3c843253d3071e8348c353b297b0b8b5",
+      "url": "https://github.com/dotnet/command-line-api/archive/209b724a3c843253d3071e8348c353b297b0b8b5.zip",
+      "sha256": "3ecd9504355fa326475acf5cf0118e849491df9dd425c460dc597e78e2dd5128",
+      "licenses": [
+        "command-line-api-209b724a3c843253d3071e8348c353b297b0b8b5/LICENSE.md"
+      ]
+    },
+    {
+      "name": "SharpZipLib",
+      "repository": "https://github.com/icsharpcode/SharpZipLib",
+      "revision": "33f64eb0f28cdd2b084cb822fcc224c7c5aba553",
+      "url": "https://github.com/icsharpcode/SharpZipLib/archive/33f64eb0f28cdd2b084cb822fcc224c7c5aba553.zip",
+      "sha256": "dee76dcef0dc43c1f63661f2df3e79ee4d2b9f0005158d3997bb3b6eb3e40e2f",
+      "licenses": [
+        "SharpZipLib-33f64eb0f28cdd2b084cb822fcc224c7c5aba553/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "UTF-unknown",
+      "repository": "https://github.com/CharsetDetector/UTF-unknown",
+      "revision": "0c87445567d750f685c739f92360ab43c129fe50",
+      "url": "https://github.com/CharsetDetector/UTF-unknown/archive/0c87445567d750f685c739f92360ab43c129fe50.zip",
+      "sha256": "7bc9e2e6c215c582910cdf0b5832f6bf5798ce526d19dea360f4ff3f6849541f",
+      "licenses": [
+        "UTF-unknown-0c87445567d750f685c739f92360ab43c129fe50/license/MPL-1.1.txt",
+        "UTF-unknown-0c87445567d750f685c739f92360ab43c129fe50/license/gpl-2.0.txt",
+        "UTF-unknown-0c87445567d750f685c739f92360ab43c129fe50/license/lgpl-2.1.txt"
+      ]
+    },
+    {
+      "name": "ZstdSharp",
+      "repository": "https://github.com/oleg-st/ZstdSharp",
+      "revision": "2cd0c019693bc786a5fe5c3be94e107b24e7267e",
+      "url": "https://github.com/oleg-st/ZstdSharp/archive/2cd0c019693bc786a5fe5c3be94e107b24e7267e.zip",
+      "sha256": "7c2f6dc348f9ba4017e858f40b2c32f570148a8a4d98e96a74896c9723d41916",
+      "licenses": [
+        "ZstdSharp-2cd0c019693bc786a5fe5c3be94e107b24e7267e/LICENSE"
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "file": "nuget/microsoft.extensions.dependencyinjection.10.0.7.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection/10.0.7/microsoft.extensions.dependencyinjection.10.0.7.nupkg",
+      "sha256": "7480a881d6aa6b9987ab2bc5034953a2615adfd0ea9b89e7ecf8adeaa8ba7906",
+      "name": "microsoft.extensions.dependencyinjection",
+      "version": "10.0.7"
+    },
+    {
+      "file": "nuget/microsoft.extensions.dependencyinjection.abstractions.10.0.7.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection.abstractions/10.0.7/microsoft.extensions.dependencyinjection.abstractions.10.0.7.nupkg",
+      "sha256": "b9099341aacc9f47ee655d3733209befc131fbde9cbaa14734ee52c8538f9099",
+      "name": "microsoft.extensions.dependencyinjection.abstractions",
+      "version": "10.0.7"
+    },
+    {
+      "file": "nuget/sharpziplib.1.4.2.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/sharpziplib/1.4.2/sharpziplib.1.4.2.nupkg",
+      "sha256": "fe0895aa2930a2b1b65caa9f37db8bca35125ebdf9cc1b99d855f6afc5ff5946",
+      "name": "sharpziplib",
+      "version": "1.4.2"
+    },
+    {
+      "file": "nuget/system.commandline.2.0.0-beta4.22272.1.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/system.commandline/2.0.0-beta4.22272.1/system.commandline.2.0.0-beta4.22272.1.nupkg",
+      "sha256": "cd23be0989cc1fc75e0470c8f431e108f8fbf427b718ecc70b21f5fd3887c5c7",
+      "name": "system.commandline",
+      "version": "2.0.0-beta4.22272.1"
+    },
+    {
+      "file": "nuget/utf.unknown.2.5.1.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/utf.unknown/2.5.1/utf.unknown.2.5.1.nupkg",
+      "sha256": "f43e93a8a48fb23cd2972d26b5419925bacd009edfb73f4b26358dc279d0333e",
+      "name": "utf.unknown",
+      "version": "2.5.1"
+    },
+    {
+      "file": "nuget/zstdsharp.port.0.8.8.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/zstdsharp.port/0.8.8/zstdsharp.port.0.8.8.nupkg",
+      "sha256": "f6797192deebf4535f0601c2273e750da0c02062e30a3e4a3c4011b9ac22403a",
+      "name": "zstdsharp.port",
+      "version": "0.8.8"
+    }
+  ]
+}

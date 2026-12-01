@@ -1,0 +1,626 @@
+{
+  "schema": 1,
+  "ok": true,
+  "importFormats": [
+    {
+      "id": "sgpy",
+      "name": "搜狗拼音txt",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdpybin",
+      "name": "百度拼音备份词库bin",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "scel",
+      "name": "搜狗细胞词库scel",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "sgpybin",
+      "name": "搜狗拼音备份词库bin",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "qqpy",
+      "name": "QQ拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "qcel",
+      "name": "QQ分类词库qcel",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "qpyd",
+      "name": "QQ分类词库qpyd",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "qqwb",
+      "name": "QQ五笔",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "qqpye",
+      "name": "QQ拼音英文",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdpy",
+      "name": "百度拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdict",
+      "name": "百度分类词库bdict",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "xiaoxiao",
+      "name": "小小输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "ggpy",
+      "name": "谷歌拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "gboard",
+      "name": "Gboard",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "gboardbin",
+      "name": "Gboard user_dict_3_3",
+      "isBinary": true,
+      "extension": ".dict"
+    },
+    {
+      "id": "pyjj",
+      "name": "拼音加加",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "win10mspyss",
+      "name": "Win10微软拼音（自学习词汇）",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "win10mspy",
+      "name": "Win10微软拼音（用户自定义短语）",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "win10mswb",
+      "name": "Win10微软五笔（用户自定义短语）",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "bing",
+      "name": "必应输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "mspy",
+      "name": "微软拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "fit",
+      "name": "FIT输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "plist",
+      "name": "Mac简体拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "rimedb",
+      "name": "Rime UserDb 用户词典",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "rime",
+      "name": "Rime中州韵",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "qingjiantsv",
+      "name": "青简 TSV",
+      "isBinary": false,
+      "extension": ".tsv"
+    },
+    {
+      "id": "qj",
+      "name": "青简词库（.qj）",
+      "isBinary": true,
+      "extension": ".qj"
+    },
+    {
+      "id": "zgpy",
+      "name": "华宇紫光拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "uwl",
+      "name": "紫光拼音词库uwl",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "libpy",
+      "name": "libpinyin",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "pyim",
+      "name": "Chinese-pyim",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "sxpy",
+      "name": "手心输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "xlpy",
+      "name": "新浪拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "cysl",
+      "name": "超音速录",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "jdmb",
+      "name": "极点五笔.mb文件",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "jd",
+      "name": "极点五笔",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "jdzm",
+      "name": "极点郑码",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "xywb",
+      "name": "小鸭五笔",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "ld2",
+      "name": "灵格斯ld2",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "yahoo",
+      "name": "雅虎奇摩",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "wb86",
+      "name": "五笔86版",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "wb98",
+      "name": "五笔98版",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "wbnewage",
+      "name": "五笔新世纪版",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "cjpt",
+      "name": "仓颉平台",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "libimetxt",
+      "name": "LibIME 拼音词库（文本格式）",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "libimebin",
+      "name": "LibIME 拼音词库（二进制）",
+      "isBinary": true,
+      "extension": ".dict"
+    },
+    {
+      "id": "sspy",
+      "name": "水杉输入法（全拼）",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "emoji",
+      "name": "Emoji",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdsj",
+      "name": "百度手机或Mac版百度拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdsje",
+      "name": "百度手机英文",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bcd",
+      "name": "百度手机bcd",
+      "isBinary": true,
+      "extension": ".txt"
+    },
+    {
+      "id": "qqsj",
+      "name": "QQ手机",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "ifly",
+      "name": "讯飞输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "self",
+      "name": "通用词表（词语、编码、词频）",
+      "isBinary": true,
+      "extension": ".tsv"
+    },
+    {
+      "id": "word",
+      "name": "无拼音纯汉字",
+      "isBinary": false,
+      "extension": ".txt"
+    }
+  ],
+  "exportFormats": [
+    {
+      "id": "sgpy",
+      "name": "搜狗拼音txt",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "scel",
+      "name": "搜狗细胞词库scel",
+      "isBinary": true,
+      "extension": ".scel"
+    },
+    {
+      "id": "sgpybin",
+      "name": "搜狗拼音备份词库bin",
+      "isBinary": true,
+      "extension": ".bin"
+    },
+    {
+      "id": "qqpy",
+      "name": "QQ拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "qqwb",
+      "name": "QQ五笔",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "qqpye",
+      "name": "QQ拼音英文",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdpy",
+      "name": "百度拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "erbi",
+      "name": "二笔输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "xiaoxiao",
+      "name": "小小输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "ggpy",
+      "name": "谷歌拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "dy",
+      "name": "用户自定义短语",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "gboard",
+      "name": "Gboard",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "gboardbin",
+      "name": "Gboard user_dict_3_3",
+      "isBinary": true,
+      "extension": ".dict"
+    },
+    {
+      "id": "pyjj",
+      "name": "拼音加加",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "win10mspyss",
+      "name": "Win10微软拼音（自学习词汇）",
+      "isBinary": true,
+      "extension": ".dat"
+    },
+    {
+      "id": "win10mspy",
+      "name": "Win10微软拼音（用户自定义短语）",
+      "isBinary": true,
+      "extension": ".dat"
+    },
+    {
+      "id": "win10mswb",
+      "name": "Win10微软五笔（用户自定义短语）",
+      "isBinary": true,
+      "extension": ".dat"
+    },
+    {
+      "id": "bing",
+      "name": "必应输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "mspy",
+      "name": "微软拼音",
+      "isBinary": false,
+      "extension": ".dctx"
+    },
+    {
+      "id": "fit",
+      "name": "FIT输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "plist",
+      "name": "Mac简体拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "rime",
+      "name": "Rime 词库（小狼毫／鼠须管）",
+      "isBinary": false,
+      "extension": ".dict.yaml"
+    },
+    {
+      "id": "qingjiantsv",
+      "name": "青简 TSV",
+      "isBinary": false,
+      "extension": ".tsv"
+    },
+    {
+      "id": "qj",
+      "name": "青简词库（.qj）",
+      "isBinary": true,
+      "extension": ".qj"
+    },
+    {
+      "id": "zgpy",
+      "name": "华宇紫光拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "libpy",
+      "name": "libpinyin",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "pyim",
+      "name": "Chinese-pyim",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "sxpy",
+      "name": "手心输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "xlpy",
+      "name": "新浪拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "cysl",
+      "name": "超音速录",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "jd",
+      "name": "极点五笔",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "jdzm",
+      "name": "极点郑码",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "xywb",
+      "name": "小鸭五笔",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "yahoo",
+      "name": "雅虎奇摩",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "wb86",
+      "name": "五笔86版",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "wb98",
+      "name": "五笔98版",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "wbnewage",
+      "name": "五笔新世纪版",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "cjpt",
+      "name": "仓颉平台",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "libimetxt",
+      "name": "LibIME 拼音词库（文本格式）",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "libimebin",
+      "name": "LibIME 拼音词库（二进制）",
+      "isBinary": true,
+      "extension": ".dict"
+    },
+    {
+      "id": "sspy",
+      "name": "水杉输入法（全拼）",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdsj",
+      "name": "百度手机或Mac版百度拼音",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bdsje",
+      "name": "百度手机英文",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "bcd",
+      "name": "百度手机bcd",
+      "isBinary": true,
+      "extension": ".bcd"
+    },
+    {
+      "id": "qqsj",
+      "name": "QQ手机",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "ifly",
+      "name": "讯飞输入法",
+      "isBinary": false,
+      "extension": ".txt"
+    },
+    {
+      "id": "self",
+      "name": "通用词表（词语、编码、词频）",
+      "isBinary": false,
+      "extension": ".tsv"
+    },
+    {
+      "id": "word",
+      "name": "无拼音纯汉字",
+      "isBinary": false,
+      "extension": ".txt"
+    }
+  ]
+}
