@@ -131,6 +131,14 @@ func (s *settings) transferDictionary(name string, replace bool) {
 
 func (s *settings) dictionaryBrowser(c *ui.Context) {
 	p := colors(c)
+	selectedCount := 0
+	if page := s.dictionaryPage; page != nil {
+		for _, entry := range page.Entries {
+			if s.dictionarySelected[dictionaryEntryKey(entry)] {
+				selectedCount++
+			}
+		}
+	}
 	section(c, "浏览导入词库", func() {
 		s.settingBlock(c, "dicts/词库词条", func() {
 			if s.dictionaryName == "" {
@@ -187,28 +195,27 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 						}
 					})
 					if page != nil && len(page.Entries) > 0 {
-						all, count := true, 0
-						for _, entry := range page.Entries {
-							checked := s.dictionarySelected[dictionaryEntryKey(entry)]
-							all = all && checked
-							if checked {
-								count++
-							}
-						}
-						ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-								if checkbox(c, &all, "本页全选").Disabled(s.dictionaryBusy).Changed() {
-									for _, entry := range page.Entries {
-										s.dictionarySelected[dictionaryEntryKey(entry)] = all
+						listBatchBar(c, false, listBatchBarOptions{
+							shownCount:     len(page.Entries),
+							shownSelected:  selectedCount,
+							totalSelected:  selectedCount,
+							selectAllText:  "本页全选",
+							selectAllLabel: "本页全选",
+							clearLabel:     "取消选择词库词条",
+							deleteLabel:    "删除选中词库词条",
+							disabled:       s.dictionaryBusy,
+							onToggleAll: func(selectAll bool) {
+								for _, entry := range page.Entries {
+									key := dictionaryEntryKey(entry)
+									if selectAll {
+										s.dictionarySelected[key] = true
+									} else {
+										delete(s.dictionarySelected, key)
 									}
 								}
-								if count > 0 {
-									ui.Text(c, fmt.Sprintf("已选 %d 条", count)).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
-								}
-							})
-							if ui.Button(c, "删除选中").Label("删除选中词库词条").Disabled(s.dictionaryBusy || count == 0).Clicked() {
-								s.confirmDictionaryDelete = true
-							}
+							},
+							onClear:  func() { s.dictionarySelected = map[string]bool{} },
+							onDelete: func() { s.confirmDictionaryDelete = true },
 						})
 					}
 				})
@@ -238,23 +245,37 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 					key := dictionaryEntryKey(entry)
 					checked := s.dictionarySelected[key]
 					item := ui.Row(c).Padding(space2, scrollGutter, space2, 0).MinHeight(48).Gap(space3).AlignItems(ui.Center)
+					if i > 0 {
+						item.BorderWidth(1, 0, 0, 0).BorderColor(p.border)
+					}
+					if checked || item.Hovered() {
+						item.Background(p.cardHover)
+					}
 					item.Children(func() {
 						if checkbox(c, &checked, "").Label("选择 " + entry.Word + " " + entry.Pinyin).Disabled(s.dictionaryBusy).Changed() {
 							s.dictionarySelected[key] = checked
 						}
-						ui.Text(c, entry.Word).FontWeight(500).Width(132).SingleLine().Tooltip(entry.Word)
-						ui.Text(c, entry.Pinyin).Grow(1).Basis(0).MinWidth(0).SingleLine().TextColor(p.muted).Tooltip(entry.Pinyin)
-						ui.Textf(c, "权重 %d", entry.Weight).FontSize(textSize(c, fontCaption)).TextColor(p.muted).MinWidth(textSize(c, 84)).SingleLine().Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
+						content := ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(space3).AlignItems(ui.Center)
+						if !s.dictionaryBusy {
+							content.Cursor(ui.CursorPointer)
+						}
+						content.Children(func() {
+							ui.Text(c, entry.Word).FontWeight(500).Width(132).SingleLine().Tooltip(entry.Word)
+							ui.Text(c, entry.Pinyin).Grow(1).Basis(0).MinWidth(0).SingleLine().TextColor(p.muted).Tooltip(entry.Pinyin)
+							ui.Textf(c, "权重 %d", entry.Weight).FontSize(textSize(c, fontCaption)).TextColor(p.muted).MinWidth(textSize(c, 84)).SingleLine().Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
+						})
+						if !s.dictionaryBusy && content.Clicked() {
+							s.dictionarySelected[key] = !checked
+						}
 					})
 				}).MaxHeight(380)
 			})
 		})
 	})
-	if ui.AlertDialog(c, &s.confirmDictionaryReplace, "替换「"+s.dictionaryName+"」的词条", "选择编辑后的文本词表；原库中未列出的词条将被移除", "取消", "选择文件并替换") == 1 {
+	if confirmDialog(c, &s.confirmDictionaryReplace, "替换「"+s.dictionaryName+"」的词条", "选择编辑后的文本词表；原库中未列出的词条将被移除", "取消", "选择文件并替换") == 1 {
 		s.transferDictionary(s.dictionaryName, true)
 	}
-	switch ui.AlertDialog(c, &s.confirmDictionaryDelete, "删除选中词条", "只从当前导入词库删除；其他来源和个人词不变；可用备份恢复", "取消", "删除") {
-	case 1:
+	if confirmDialog(c, &s.confirmDictionaryDelete, "删除选中词条", fmt.Sprintf("从当前导入词库删除选中的 %d 条词条；其他来源和个人词不变；可用备份恢复", selectedCount), "取消", "删除") == 1 {
 		s.deleteSelectedDictionaryEntries()
 	}
 }

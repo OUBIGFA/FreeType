@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -259,13 +260,13 @@ func TestCandidatePreviewTracksEditorPositionAndVisibleOptions(test *testing.T) 
 	state.config.InlinePreedit = "raw"
 	state.config.CandidatePreedit = false
 	view.Frame()
-	if !view.HasText("📌") || !view.HasText("nihao│") || view.HasText("ni hao") {
+	if _, ok := view.Find("固定排位图钉"); !ok || !view.HasText("nihao│") || view.HasText("ni hao") {
 		test.Fatalf("角标或预编辑未同步：%q", view.Texts())
 	}
 	state.config.PinBadge = "off"
 	state.config.InlinePreedit = "off"
 	view.Frame()
-	if view.HasText("📌") || view.HasText("nihao│") {
+	if _, ok := view.Find("固定排位图钉"); ok || view.HasText("nihao│") {
 		test.Fatal("关闭后仍显示预览")
 	}
 	state.config.CandidateFollow = false
@@ -568,5 +569,275 @@ func TestSyncPlanSettingsAlignAndIndentScheduleOption(test *testing.T) {
 				test.Fatalf("二级设置项 %s 与「同步方式」左边缘未对齐：got=%.1f want=%.1f", sibling, rowBounds.X, modeRow.X)
 			}
 		}
+	}
+}
+
+func TestRestoreDialogLayoutAndCancel(test *testing.T) {
+	cases := []struct {
+		name      string
+		width     int
+		height    int
+		dark      bool
+		textScale float32
+	}{
+		{"restore-dialog-light", 1000, 760, false, 1},
+		{"restore-dialog-dark", 1000, 760, true, 1},
+		{"restore-dialog-small-large-text", 780, 540, false, 1.5},
+	}
+	for _, tc := range cases {
+		test.Run(tc.name, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.page = "sync"
+			state.confirmRestore = true
+			state.restorePath = `C:\Backups\FreeType 全部设置.ftbackup`
+			state.restoreNote = "全部设置、4 份词库（248 条）、18 条快捷短语、12 条常用语、120 条学习记录；含同步账号和计划"
+			state.restoreHasSync = true
+			state.restoreSummary = "文件：FreeType 全部设置.ftbackup"
+			view := ui.NewTester(state.view, tc.width, tc.height)
+			view.SetDark(tc.dark)
+			if tc.textScale != 1 {
+				view.SetPreferences(ui.Preferences{TextScale: tc.textScale})
+			}
+			view.Frame()
+			for _, label := range []string{"导入全部设置", "备份文件", "备份内容", "同步账号和计划", "取消", "导入并替换"} {
+				box, found := view.Find(label)
+				if !found {
+					t.Fatalf("弹窗缺少元素 %q；可见文本=%q", label, view.Texts())
+				}
+				if box.X < 0 || box.Y < 0 || box.X+box.W > float32(tc.width) || box.Y+box.H > float32(tc.height) {
+					t.Fatalf("元素 %q 超出窗口范围：%+v (window %dx%d)", label, box, tc.width, tc.height)
+				}
+			}
+			saveUIFrame(t, tc.name, view)
+			if err := view.Click("取消"); err != nil {
+				t.Fatal(err)
+			}
+			if state.confirmRestore || state.restorePath != "" || state.restoreNote != "" || state.restoreSummary != "" || state.restoreHasSync {
+				t.Fatalf("点击取消后未清空恢复状态：confirm=%v path=%q note=%q summary=%q hasSync=%v",
+					state.confirmRestore, state.restorePath, state.restoreNote, state.restoreSummary, state.restoreHasSync)
+			}
+		})
+	}
+
+	// Escape 关闭弹窗时也必须清空待恢复状态。
+	state, _ := newTestSettings()
+	state.page = "sync"
+	state.confirmRestore = true
+	state.restorePath = `C:\Backups\FreeType 全部设置.zip`
+	state.restoreNote = "全部设置"
+	state.restoreHasSync = true
+	view := ui.NewTester(state.view, 1000, 760)
+	view.Frame()
+	view.Key(0, ui.KeyEscape)
+	view.Frame()
+	if state.confirmRestore || state.restorePath != "" || state.restoreNote != "" || state.restoreHasSync {
+		test.Fatalf("按 Esc 关闭后未清空恢复状态：confirm=%v path=%q note=%q hasSync=%v",
+			state.confirmRestore, state.restorePath, state.restoreNote, state.restoreHasSync)
+	}
+}
+
+func TestConfirmDialogLayout(test *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{
+		{"confirm-dialog-light", false},
+		{"confirm-dialog-dark", true},
+	} {
+		test.Run(tc.name, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.page = "general"
+			state.confirmRestart = true
+			view := ui.NewTester(state.view, 1000, 760)
+			view.SetDark(tc.dark)
+			view.Frame()
+			title, okTitle := view.Find("重启输入法服务")
+			cancelBtn, okCancel := view.Find("取消")
+			confirmBtn, okConfirm := view.Find("确认重启")
+			if !okTitle || !okCancel || !okConfirm {
+				t.Fatalf("确认弹窗缺少元素：title=%v cancel=%v confirm=%v", okTitle, okCancel, okConfirm)
+			}
+			if title.W < 360 {
+				t.Fatalf("确认弹窗宽度不应退化为过窄样式：title.W=%.1f", title.W)
+			}
+			for name, box := range map[string]ui.Rect{"取消": cancelBtn, "确认重启": confirmBtn} {
+				if box.X < 0 || box.Y < 0 || box.X+box.W > 1000 || box.Y+box.H > 760 {
+					t.Fatalf("按钮 %s 超出窗口：%+v", name, box)
+				}
+			}
+			var confirmButton ui.Rect
+			for _, control := range view.AccessAll() {
+				if control.Name == "确认重启" && control.Focusable {
+					confirmButton = control.Bounds
+					break
+				}
+			}
+			if confirmButton.W == 0 {
+				t.Fatal("未找到可聚焦的确认重启按钮")
+			}
+			if diff := math.Abs(float64((confirmButton.X + confirmButton.W) - (title.X + title.W))); diff > 2 {
+				t.Fatalf("确认按钮未与弹窗右边缘对齐：confirmRight=%.1f titleRight=%.1f", confirmButton.X+confirmButton.W, title.X+title.W)
+			}
+			saveUIFrame(t, tc.name, view)
+		})
+	}
+}
+
+func TestPinBadgeDefaultsToPushpinAndSupportsPaperclip(test *testing.T) {
+	if got := defaultConfig().PinBadge; got != "pushpin" {
+		test.Fatalf("默认固定排位角标应为 pushpin，实际为 %q", got)
+	}
+	state, _ := newTestSettings()
+	state.page = "candidates"
+	view := ui.NewTester(state.view, 1100, 1000)
+	view.Frame()
+	if _, ok := view.Find("固定排位图钉"); !ok || view.HasText("📌") || view.HasText("📎") {
+		test.Fatalf("候选预览默认应显示 Solar 图钉而非 emoji：%q", view.Texts())
+	}
+	opened := false
+	for _, control := range view.AccessAll() {
+		if control.Name == "固定排位角标" && control.Focusable {
+			r := control.Bounds
+			view.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			opened = true
+			break
+		}
+	}
+	if !opened {
+		test.Fatal("找不到可聚焦的固定排位角标下拉框")
+	}
+	view.Frame()
+	for _, option := range []string{"图钉", "回形针", "圆点", "不显示"} {
+		if !view.HasText(option) {
+			test.Fatalf("固定排位角标缺少选项 %q：%q", option, view.Texts())
+		}
+	}
+	if err := view.Click("回形针"); err != nil {
+		test.Fatal(err)
+	}
+	view.Frame()
+	if state.config.PinBadge != "paperclip" {
+		test.Fatalf("选择回形针后配置未更新：%q", state.config.PinBadge)
+	}
+	if _, ok := view.Find("固定排位回形针"); !ok || view.HasText("📎") {
+		test.Fatalf("候选预览应显示 Solar 回形针图标而非 emoji：%q", view.Texts())
+	}
+}
+
+func TestPinBadgeMatchesCandidateTextColorInPreview(test *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		badge string
+		style string
+		dark  bool
+		label string
+	}{
+		{"candidate-pin-green", "pushpin", "green", false, "固定排位图钉"},
+		{"candidate-paperclip-green", "paperclip", "green", false, "固定排位回形针"},
+		{"candidate-pin-blue", "pushpin", "blue", false, "固定排位图钉"},
+		{"candidate-pin-dark", "pushpin", "pink", true, "固定排位图钉"},
+	} {
+		state, _ := newTestSettings()
+		state.page = "candidates"
+		state.config.PinBadge = tc.badge
+		state.config.CandidateStyle = tc.style
+		view := ui.NewTester(state.view, 1100, 1000)
+		view.SetDark(tc.dark)
+		view.Frame()
+		if _, ok := view.Find(tc.label); !ok || view.HasText("📌") || view.HasText("📎") {
+			test.Fatalf("%s 预览应显示矢量角标 %q：%q", tc.name, tc.label, view.Texts())
+		}
+		saveUIFrame(test, tc.name, view)
+	}
+}
+
+func TestSyncQuotaExhaustedSummaryAndRestorePreview(test *testing.T) {
+	now := time.Now()
+	today := now.Format("2006-01-02")
+	for _, tc := range []struct {
+		name  string
+		width int
+		dark  bool
+	}{
+		{"sync-quota-light", 1000, false},
+		{"sync-quota-dark", 1000, true},
+		{"sync-quota-narrow", 780, false},
+	} {
+		test.Run(tc.name, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.syncDir = t.TempDir()
+			state.loadSync()
+			state.sync.Enabled, state.sync.Automatic, state.sync.DailyLimit = true, true, 5
+			state.autoSyncStatus = autoSyncState{
+				Message: "今日自动同步次数已用完",
+				Last:    now.Add(-15 * time.Minute),
+				Next:    time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()),
+				Day:     today,
+				Count:   5,
+			}
+			state.locateSetting(setting("sync/同步计划"))
+			view := ui.NewTester(state.view, tc.width, 1400)
+			view.SetDark(tc.dark)
+			view.Frame()
+
+			for _, want := range []string{"今日自动同步次数已用完", "5 / 5 次", "已达今日上限", "次日恢复"} {
+				if !view.HasText(want) {
+					t.Fatalf("同步配额提示缺少 %q：%q", want, view.Texts())
+				}
+			}
+			col1, ok1 := view.Find("最近同步")
+			col2, ok2 := view.Find("下次同步")
+			col3, ok3 := view.Find("今日自动尝试")
+			if !ok1 || !ok2 || !ok3 {
+				t.Fatalf("状态摘要三列缺失：%v %v %v", ok1, ok2, ok3)
+			}
+			if math.Abs(float64(col1.Y-col2.Y)) > 1 || math.Abs(float64(col2.Y-col3.Y)) > 1 {
+				t.Fatalf("窄屏 1x 下三列状态应同一行排布：col1=%+v col2=%+v col3=%+v", col1, col2, col3)
+			}
+			if col3.X+col3.W > float32(tc.width)-24 {
+				t.Fatalf("状态摘要越界：%d %+v", tc.width, col3)
+			}
+			saveUIFrame(t, tc.name, view)
+		})
+	}
+
+	// 提高每日上限后，configure 应立即清理陈旧的「今日自动同步次数已用完」状态消息。
+	dir := test.TempDir()
+	c, _ := loadSyncSettings(dir)
+	c.Enabled, c.Automatic, c.DailyLimit = true, true, 5
+	a, err := newAutoSync(dir, &fakeBackend{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	a.state.Count = 5
+	a.state.Day = today
+	a.state.Message = "今日自动同步次数已用完"
+	c.DailyLimit = 10
+	a.configure(c)
+	if a.snapshot().Message != "" {
+		test.Fatalf("调高每日最多次数后应清理已用完提示，实际=%q", a.snapshot().Message)
+	}
+}
+
+func TestDependentSettingsIndentUnderParents(test *testing.T) {
+	state, _ := newTestSettings()
+	state.config.SentenceEditor = true
+	state.page = "candidates"
+	view := ui.NewTester(state.view, 1000, 1400)
+	view.Frame()
+	parent, ok1 := view.Find("整句编辑区")
+	child, ok2 := view.Find("整句编辑区位置")
+	if !ok1 || !ok2 || child.X <= parent.X+10 {
+		test.Fatalf("整句编辑区位置应缩进在整句编辑区下：parent=%+v(%v) child=%+v(%v)", parent, ok1, child, ok2)
+	}
+
+	state.page = "general"
+	state.config.UpdateProxy = "custom"
+	state.proxySelection = "custom"
+	view.Frame()
+	proxyParent, ok3 := view.Find("更新与下载代理")
+	proxyChild, ok4 := view.Find("自定义代理前缀")
+	if !ok3 || !ok4 || proxyChild.X <= proxyParent.X+10 {
+		test.Fatalf("自定义代理前缀应缩进在更新与下载代理下：parent=%+v(%v) child=%+v(%v)", proxyParent, ok3, proxyChild, ok4)
 	}
 }

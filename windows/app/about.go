@@ -51,7 +51,7 @@ func (s *settings) aboutPage(c *ui.Context) {
 	section(c, "软件更新", func() {
 		message := s.updateStatus.Message
 		if message == "" {
-			message = "点击“检查更新”查看可用版本"
+			message = "点击「检查更新」查看可用版本"
 		}
 		s.settingRowValue(c, "about/检查更新", message, func() {
 			if ui.Button(c, "检查更新").Label("检查软件更新").Disabled(s.updateStatus.Busy || s.onCheckUpdates == nil).Clicked() {

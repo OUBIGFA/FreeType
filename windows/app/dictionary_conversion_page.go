@@ -45,11 +45,13 @@ func dictionaryFormatChoices(formats []dictionaryFormat) []choice {
 
 func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 	ui.Modal(c, &s.conversionOpen, func() {
-		ui.Column(c).Width(dictionaryConversionWidth).MaxWidthPercent(100).Gap(space3).Children(func() {
-			ui.Text(c, "词库导出与转换").FontSize(textSize(c, fontHeading)).FontWeight(600)
+		ui.Column(c).Width(dictionaryConversionWidth).MaxWidthPercent(100).Gap(space4).Children(func() {
+			ui.Text(c, "词库导出与转换").FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
 			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().Height(dictionaryConversionBodyHeight).Children(func() {
 				ui.Column(c).FillWidth().Gap(space3).Disabled(s.conversionBusy).Children(func() {
-					choose(c, "词库来源", []choice{{"personal", "FreeType 个人词库"}, {"file", "外部词库文件"}}, &s.conversionSource, 320)
+					ui.Field(c, "词库来源", func() {
+						choose(c, "词库来源", []choice{{"personal", "FreeType 个人词库"}, {"file", "外部词库文件"}}, &s.conversionSource, 0)
+					}).FillWidth()
 					if s.conversionSource == "personal" {
 						checkbox(c, &s.conversionLearning, "学到的词").Label("导出学到的词")
 						if s.config.Lexicon != "" {
@@ -67,25 +69,31 @@ func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 						}
 						caption(c, "相同词语和完整读音合并；保留不同读音；重复词频取较大值")
 					} else {
-						choose(c, "来源格式", dictionaryFormatChoices(dictionaryFormats.Import), &s.conversionInput, 360)
-						if ui.Button(c, "选择词库文件").Disabled(s.openFile == nil).Clicked() {
-							s.background(func() func() {
-								path := s.openFile("选择要转换的词库")
-								return func() {
-									if path != "" {
-										s.conversionPath = path
+						ui.Field(c, "来源格式", func() {
+							choose(c, "来源格式", dictionaryFormatChoices(dictionaryFormats.Import), &s.conversionInput, 0)
+						}).FillWidth()
+						ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
+							if ui.Button(c, "选择词库文件").Disabled(s.openFile == nil).Clicked() {
+								s.background(func() func() {
+									path := s.openFile("选择要转换的词库")
+									return func() {
+										if path != "" {
+											s.conversionPath = path
+										}
 									}
-								}
-							})
-						}
-						if s.conversionPath != "" {
-							caption(c, filepath.Base(s.conversionPath))
-						}
+								})
+							}
+							if s.conversionPath != "" {
+								caption(c, filepath.Base(s.conversionPath)).Grow(1).MinWidth(0)
+							}
+						})
 						if s.conversionInput == "self" {
 							caption(c, "通用词表：UTF-8 文本，每行词语、编码、整数词频三列，用制表符分隔")
 						}
 					}
-					choose(c, "目标格式", dictionaryFormatChoices(dictionaryFormats.Export), &s.conversionOutput, 360)
+					ui.Field(c, "目标格式", func() {
+						choose(c, "目标格式", dictionaryFormatChoices(dictionaryFormats.Export), &s.conversionOutput, 0)
+					}).FillWidth()
 					caption(c, "目标输入法须支持所选格式；候选排序、词频和编码可能不同；完整学习记录请用一键备份")
 					caption(c, "英文和混输编码可能不被目标格式接受；可另选通用词表保留原编码")
 					if s.conversionOutput == "rime" {
@@ -103,7 +111,7 @@ func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 					ui.Text(c, s.conversionMessage).Wrap().FontSize(textSize(c, fontCaption)).TextColor(statusColor)
 				})
 			}
-			ui.Row(c).Gap(space2).Justify(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
 				if s.conversionBusy {
 					ui.Text(c, "正在转换").FontSize(textSize(c, fontCaption))
 					if ui.Button(c, "取消转换").Clicked() && s.conversionCancel != nil {

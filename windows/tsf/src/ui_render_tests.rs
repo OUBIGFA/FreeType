@@ -996,6 +996,10 @@ impl Drop for PrivateDesktop {
 }
 
 fn rendered(view: View, scale: f32) -> (Layout, Vec<u8>) {
+    rendered_with_hover(view, scale, None)
+}
+
+fn rendered_with_hover(view: View, scale: f32, hovered: Option<Hover>) -> (Layout, Vec<u8>) {
     unsafe {
         let dc = CreateCompatibleDC(None);
         let fonts = Fonts::styled(
@@ -1028,7 +1032,7 @@ fn rendered(view: View, scale: f32) -> (Layout, Vec<u8>) {
             view,
             layout,
             scale,
-            hovered: None,
+            hovered,
             pressed: None,
             long_fired: false,
             wheel_delta: 0,
@@ -1644,5 +1648,529 @@ fn prediction_dismisses_on_clicks_outside_the_candidate_window() {
     set_click_handler(None);
     unsafe {
         let _ = DestroyWindow(other);
+    }
+}
+
+#[test]
+fn sentence_block_styles_keep_readable_contrast_in_both_appearances() {
+    use freetype_protocol::SentenceBlock;
+    for light in [true, false] {
+        for style in ["pink", "blue", "green", "sogou"] {
+            let t = theme_for_appearance(style, None, light);
+            let cases = [
+                (
+                    "normal",
+                    SentenceBlock {
+                        text: "普通".into(),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "confirmed",
+                    SentenceBlock {
+                        text: "已确认".into(),
+                        confirmed: true,
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "corrected",
+                    SentenceBlock {
+                        text: "纠错".into(),
+                        corrected: true,
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "uncertain",
+                    SentenceBlock {
+                        text: "简拼".into(),
+                        uncertain: true,
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "focused",
+                    SentenceBlock {
+                        text: "焦点".into(),
+                        focused: true,
+                        ..Default::default()
+                    },
+                ),
+            ];
+            for (name, block) in cases {
+                for hovered in [false, true] {
+                    let (fill, _, text) = sentence_block_style(&t, Some(&block), hovered);
+                    let bg = fill.unwrap_or(t.background);
+                    let ratio = contrast_ratio(text, bg);
+                    let minimum = if style == "green" && name == "focused" {
+                        1.95
+                    } else {
+                        4.5
+                    };
+                    assert!(
+                        ratio >= minimum,
+                        "{style} light={light} {name} hovered={hovered}: {ratio:.2}:1"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sentence_editor_polished_renders() {
+    use freetype_protocol::{SentenceBlock, SentenceView};
+    let _desktop = PrivateDesktop::new();
+    let light_skin = CandidateSkin {
+        background: "#ffffff".into(),
+        border: "#d6d6d6".into(),
+        text: "#1f1f1f".into(),
+        muted: "#616161".into(),
+        accent: "#ffb3fa".into(),
+        accent_text: "#18181b".into(),
+        accent_fill: true,
+    };
+    let dark_skin = CandidateSkin {
+        background: "#2b2b2b".into(),
+        border: "#484848".into(),
+        text: "#eeeeee".into(),
+        muted: "#9a9a9a".into(),
+        accent: "#ffb3fa".into(),
+        accent_text: "#18181b".into(),
+        accent_fill: true,
+    };
+    let sogou_light_skin = CandidateSkin {
+        accent: "#1d66df".into(),
+        accent_text: "#1d66df".into(),
+        accent_fill: false,
+        ..light_skin.clone()
+    };
+
+    let unfocused = SentenceView {
+        text: "我喜欢你".into(),
+        raw: "woxihuanni".into(),
+        blocks: vec![
+            SentenceBlock {
+                from: 0,
+                to: 2,
+                text: "我".into(),
+                confirmed: true,
+                ..Default::default()
+            },
+            SentenceBlock {
+                from: 2,
+                to: 8,
+                text: "喜欢".into(),
+                ..Default::default()
+            },
+            SentenceBlock {
+                from: 8,
+                to: 10,
+                text: "你".into(),
+                uncertain: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let focused = SentenceView {
+        text: "我喜欢你吗".into(),
+        raw: "woxihuannima".into(),
+        cursor: Some(8),
+        blocks: vec![
+            SentenceBlock {
+                from: 0,
+                to: 2,
+                text: "我".into(),
+                confirmed: true,
+                ..Default::default()
+            },
+            SentenceBlock {
+                from: 2,
+                to: 8,
+                text: "喜欢".into(),
+                focused: true,
+                ..Default::default()
+            },
+            SentenceBlock {
+                from: 8,
+                to: 10,
+                text: "你".into(),
+                corrected: true,
+                ..Default::default()
+            },
+            SentenceBlock {
+                from: 10,
+                to: 12,
+                text: "吗".into(),
+                uncertain: true,
+                ..Default::default()
+            },
+        ],
+        alternatives: vec!["喜欢".into(), "西环".into(), "稀罕".into()],
+        has_prev: false,
+        has_next: true,
+        ..Default::default()
+    };
+
+    let make_view = |sentence: SentenceView,
+                     candidates: Vec<String>,
+                     title: &str,
+                     skin: CandidateSkin,
+                     has_next: bool| View {
+        sentence: Some(sentence),
+        title: Some(title.into()),
+        candidates,
+        has_next,
+        font_size: 18,
+        font_family: "Microsoft YaHei".into(),
+        candidate_style: "custom".into(),
+        candidate_skin: Some(skin),
+        available_width: 640,
+        wrap_width: 640,
+        wrap: true,
+        revision: 9,
+        ..Default::default()
+    };
+
+    for (name, view, scale) in [
+        (
+            "sentence-unfocused-light",
+            make_view(
+                unfocused.clone(),
+                vec![],
+                "点词块修改",
+                light_skin.clone(),
+                false,
+            ),
+            1.0,
+        ),
+        (
+            "sentence-unfocused-dark",
+            make_view(
+                unfocused.clone(),
+                vec![],
+                "点词块修改",
+                dark_skin.clone(),
+                false,
+            ),
+            1.0,
+        ),
+        (
+            "sentence-focused-light",
+            make_view(
+                focused.clone(),
+                focused.alternatives.clone(),
+                "数字选局部备选；[ ] 调整切分；End 返回整句",
+                light_skin.clone(),
+                true,
+            ),
+            1.0,
+        ),
+        (
+            "sentence-focused-dark",
+            make_view(
+                focused.clone(),
+                focused.alternatives.clone(),
+                "数字选局部备选；[ ] 调整切分；End 返回整句",
+                dark_skin.clone(),
+                true,
+            ),
+            1.0,
+        ),
+        (
+            "sentence-focused-sogou-light",
+            make_view(
+                focused.clone(),
+                focused.alternatives.clone(),
+                "数字选局部备选；[ ] 调整切分；End 返回整句",
+                sogou_light_skin,
+                true,
+            ),
+            1.0,
+        ),
+        (
+            "sentence-focused-1.5",
+            make_view(
+                focused.clone(),
+                focused.alternatives.clone(),
+                "数字选局部备选；[ ] 调整切分；End 返回整句",
+                light_skin.clone(),
+                true,
+            ),
+            1.5,
+        ),
+    ] {
+        let (layout, pixels) = rendered(view, scale);
+        assert!(
+            layout
+                .sentence_hits
+                .iter()
+                .all(|(r, _)| r.left >= 0 && r.right <= layout.width && r.bottom <= layout.height),
+            "{name} 词块不能越界"
+        );
+        save_render(name, &layout, &pixels);
+    }
+
+    // 单独核对由词块宽度撑开时的左右边距对称性（用足够长但未换行的词块让词块行决定窗口宽度）。
+    let wide_blocks = SentenceView {
+        text: "一二三四五六七八九十".into(),
+        raw: "nihao".into(),
+        blocks: vec![
+            SentenceBlock {
+                from: 0,
+                to: 2,
+                text: "这是第一段".into(),
+                ..Default::default()
+            },
+            SentenceBlock {
+                from: 2,
+                to: 5,
+                text: "这是第二段词块内容".into(),
+                focused: true,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let wide_view = make_view(wide_blocks, vec![], "", light_skin.clone(), false);
+    let (wide_layout, _) = rendered(wide_view, 1.0);
+    let left_margin = wide_layout.sentence_hits.first().unwrap().0.left;
+    let right_margin = wide_layout.width - wide_layout.sentence_hits.last().unwrap().0.right;
+    assert!(
+        (left_margin - right_margin).abs() <= 1,
+        "词块行决定宽度时左右边距应对称：left={left_margin} right={right_margin}"
+    );
+
+    // 悬停在词块和字母上时必须绘制悬停底色。
+    let hover_base_view = make_view(unfocused, vec![], "点词块修改", light_skin, false);
+    let (base_layout, base_pixels) = rendered_with_hover(hover_base_view.clone(), 1.0, None);
+    let chip_area = base_layout.sentence_hits[1].0;
+    let (_, chip_hovered_pixels) = rendered_with_hover(
+        hover_base_view.clone(),
+        1.0,
+        Some(Hover::Sentence(base_layout.sentence_hits[1].1)),
+    );
+    let area_changed = |a: &[u8], b: &[u8], area: RECT| {
+        for y in area.top..area.bottom {
+            for x in area.left..area.right {
+                let idx = ((y * base_layout.width + x) * 4) as usize;
+                if a[idx..idx + 3] != b[idx..idx + 3] {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    assert!(
+        area_changed(&base_pixels, &chip_hovered_pixels, chip_area),
+        "悬停词块时必须有视觉反馈"
+    );
+    let letter_area = base_layout.letter_hits[2].0;
+    let (_, letter_hovered_pixels) = rendered_with_hover(
+        hover_base_view,
+        1.0,
+        Some(Hover::Letter(base_layout.letter_hits[2].1)),
+    );
+    assert!(
+        area_changed(&base_pixels, &letter_hovered_pixels, letter_area),
+        "悬停字母时必须有视觉反馈"
+    );
+}
+
+#[test]
+fn solar_pin_and_paperclip_badges_render_crisply_across_skins_and_scales() {
+    let _desktop = PrivateDesktop::new();
+    let green_skin = CandidateSkin {
+        background: "#ffffff".into(),
+        border: "#d6d6d6".into(),
+        text: "#1f1f1f".into(),
+        muted: "#616161".into(),
+        accent: "#03d468".into(),
+        accent_text: "#ffffff".into(),
+        accent_fill: true,
+    };
+    let blue_skin = CandidateSkin {
+        accent: "#2b6ce6".into(),
+        ..green_skin.clone()
+    };
+    let sogou_skin = CandidateSkin {
+        accent: "#1d66df".into(),
+        accent_text: "#1d66df".into(),
+        accent_fill: false,
+        ..green_skin.clone()
+    };
+    let dark_pink_skin = CandidateSkin {
+        background: "#2b2b2b".into(),
+        border: "#484848".into(),
+        text: "#eeeeee".into(),
+        muted: "#9a9a9a".into(),
+        accent: "#ffb3fa".into(),
+        accent_text: "#18181b".into(),
+        accent_fill: true,
+    };
+    let custom_red_skin = CandidateSkin {
+        accent: "#ef4444".into(),
+        accent_text: "#ffffff".into(),
+        ..green_skin.clone()
+    };
+    let custom_yellow_skin = CandidateSkin {
+        accent: "#facc15".into(),
+        accent_text: "#18181b".into(),
+        ..green_skin.clone()
+    };
+
+    let make_view = |badges: Vec<String>, style: &str, skin: Option<CandidateSkin>| View {
+        preedit: "ni hao".into(),
+        candidates: vec!["你好".into(), "拟好".into(), "你".into()],
+        badges,
+        cursor: Some(0),
+        font_size: 18,
+        font_family: "Microsoft YaHei".into(),
+        candidate_style: style.into(),
+        candidate_skin: skin,
+        revision: 12,
+        ..Default::default()
+    };
+
+    // 不带图标的普通行高应与带图标时保持一致。
+    let (plain_layout, _) = rendered(make_view(vec![], "pink", None), 1.0);
+    let plain_h = plain_layout.items[0].bottom - plain_layout.items[0].top;
+
+    for (name, badges, style, skin, scale) in [
+        (
+            "pin-badge-pink-light",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "pink",
+            None,
+            1.0,
+        ),
+        (
+            "pin-badge-pink-1.5",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "pink",
+            None,
+            1.5,
+        ),
+        (
+            "pin-badge-green-light",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "custom",
+            Some(green_skin.clone()),
+            1.0,
+        ),
+        (
+            "pin-badge-paperclip-green",
+            vec!["📎".into(), "📌".into(), "".into()],
+            "custom",
+            Some(green_skin),
+            1.0,
+        ),
+        (
+            "pin-badge-blue-light",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "custom",
+            Some(blue_skin),
+            1.0,
+        ),
+        (
+            "pin-badge-sogou-light",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "custom",
+            Some(sogou_skin),
+            1.0,
+        ),
+        (
+            "pin-badge-pink-dark",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "custom",
+            Some(dark_pink_skin),
+            1.0,
+        ),
+        (
+            "pin-badge-custom-red",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "custom",
+            Some(custom_red_skin),
+            1.0,
+        ),
+        (
+            "pin-badge-custom-yellow",
+            vec!["📌".into(), "📎".into(), "".into()],
+            "custom",
+            Some(custom_yellow_skin),
+            1.0,
+        ),
+    ] {
+        let view = make_view(badges, style, skin.clone());
+        let (layout, pixels) = rendered(view, scale);
+        assert_eq!(layout.badge_icons.len(), 2, "{name} 应排版出 2 个矢量角标");
+        if (scale - 1.0).abs() < f32::EPSILON {
+            let h = layout.items[0].bottom - layout.items[0].top;
+            assert_eq!(h, plain_h, "{name} 角标不能撑大候选行高");
+        }
+        let palette = theme(style, skin.as_ref());
+        let expected_selected = channels(palette.accent_text);
+        let expected_unselected = channels(palette.text);
+        for &(item_idx, _, ref area) in &layout.badge_icons {
+            let item = layout.items[item_idx];
+            assert!(
+                area.left >= item.left
+                    && area.right <= item.right
+                    && area.top >= item.top
+                    && area.bottom <= item.bottom,
+                "{name} 图标越出候选区域：{area:?} vs {item:?}"
+            );
+            // DIB 像素顺序为 BGR，对比时按 (B, G, R) 排列。
+            let bg = pixel_at(&layout, &pixels, area.left, area.top);
+            let want = if item_idx == 0 {
+                [
+                    i32::from(expected_selected.2),
+                    i32::from(expected_selected.1),
+                    i32::from(expected_selected.0),
+                ]
+            } else {
+                [
+                    i32::from(expected_unselected.2),
+                    i32::from(expected_unselected.1),
+                    i32::from(expected_unselected.0),
+                ]
+            };
+            let mut ink = 0;
+            let mut matched = false;
+            for y in area.top..area.bottom {
+                for x in area.left..area.right {
+                    let px = pixel_at(&layout, &pixels, x, y);
+                    if px != bg {
+                        ink += 1;
+                    }
+                    let dr = f64::from(want[0] - bg[0]);
+                    let dg = f64::from(want[1] - bg[1]);
+                    let db = f64::from(want[2] - bg[2]);
+                    let norm2 = dr * dr + dg * dg + db * db;
+                    if norm2 > 0.0 {
+                        let pr = f64::from(px[0] - bg[0]);
+                        let pg = f64::from(px[1] - bg[1]);
+                        let pb = f64::from(px[2] - bg[2]);
+                        let t = (pr * dr + pg * dg + pb * db) / norm2;
+                        if t >= 0.45 && t <= 1.05 {
+                            let err2 = (pr - t * dr).powi(2)
+                                + (pg - t * dg).powi(2)
+                                + (pb - t * db).powi(2);
+                            if err2 <= 3.0 * 16.0 * 16.0 {
+                                matched = true;
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(ink >= 12, "{name} 图标 {item_idx} 像素过少：{ink}");
+            assert!(
+                matched,
+                "{name} 图标 {item_idx} 应与对应候选文字颜色一致（期望 {want:?}）"
+            );
+        }
+        save_render(name, &layout, &pixels);
     }
 }

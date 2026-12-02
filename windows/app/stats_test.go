@@ -206,3 +206,20 @@ func TestPhysicalKeyboardEmptyAndLargeTextRemainReadable(t *testing.T) {
 		saveUIFrame(t, fmt.Sprintf("physical-keyboard-empty-%d", width), view)
 	}
 }
+
+func TestStatsTrendBarsRenderVisiblePixels(t *testing.T) {
+	view := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(colors(c).card).Children(func() {
+			statsTrend(c, []string{"12月1日", "12月2日"}, []uint64{60, 167}, "字符")
+		})
+	}, 1000, 400)
+	view.Frame()
+	plot, ok := view.Find("输入趋势图")
+	if !ok {
+		t.Fatal("缺少输入趋势图")
+	}
+	barArea := ui.Rect{X: plot.X, Y: plot.Y, W: plot.W, H: max(1, plot.H-4)}
+	if pixels := visiblePixels(view, barArea, ui.Hex("#ffffff")); pixels < 100 {
+		t.Fatalf("趋势柱状图必须渲染出可见柱子，实际非背景像素=%d plot=%+v", pixels, plot)
+	}
+}

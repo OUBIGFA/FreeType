@@ -28,21 +28,104 @@ pub(super) fn blend_rgb(a: COLORREF, b: COLORREF, t: f32) -> COLORREF {
     rgb(mix(ar, br), mix(ag, bg), mix(ab, bb))
 }
 
+fn luminance(color: COLORREF) -> f64 {
+    let linear = |value: u8| {
+        let value = f64::from(value) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = channels(color);
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+pub(super) fn is_light_color(color: COLORREF) -> bool {
+    luminance(color) > 0.25
+}
+
 pub(super) fn contrast_ratio(a: COLORREF, b: COLORREF) -> f64 {
-    fn luminance(color: COLORREF) -> f64 {
-        let linear = |value: u8| {
-            let value = f64::from(value) / 255.0;
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let (r, g, b) = channels(color);
-        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-    }
     let (first, second) = (luminance(a), luminance(b));
     (first.max(second) + 0.05) / (first.min(second) + 0.05)
+}
+
+/// 整句编辑区词块样式：(底色, 边框, 字色)。
+pub(super) fn sentence_block_style(
+    t: &Theme,
+    block: Option<&freetype_protocol::SentenceBlock>,
+    hovered: bool,
+) -> (Option<COLORREF>, Option<COLORREF>, COLORREF) {
+    let light = is_light_color(t.background);
+    if block.is_some_and(|b| b.focused) {
+        return match t.accent {
+            Some(accent) => (Some(accent), None, t.accent_text),
+            None => {
+                let fill = blend_rgb(t.background, t.emphasis, if hovered { 0.12 } else { 0.06 });
+                let text = if contrast_ratio(t.emphasis, fill) >= 4.5 {
+                    t.emphasis
+                } else {
+                    t.text
+                };
+                (Some(fill), Some(t.emphasis), text)
+            }
+        };
+    }
+    let semantic_tint = block.and_then(|b| {
+        if b.confirmed {
+            Some(if light {
+                rgb(0x19, 0x6e, 0x4c)
+            } else {
+                rgb(0x52, 0xc9, 0x97)
+            })
+        } else if b.corrected {
+            Some(if light {
+                rgb(0x63, 0x3f, 0x8f)
+            } else {
+                rgb(0xc3, 0xa2, 0xf2)
+            })
+        } else if b.uncertain {
+            Some(if light {
+                rgb(0x8c, 0x50, 0x0d)
+            } else {
+                rgb(0xf0, 0xb4, 0x5a)
+            })
+        } else {
+            None
+        }
+    });
+    if let Some(tint) = semantic_tint {
+        let fill_alpha = if hovered {
+            0.18
+        } else if light {
+            0.09
+        } else {
+            0.15
+        };
+        let border_alpha = if hovered {
+            0.55
+        } else if light {
+            0.28
+        } else {
+            0.36
+        };
+        return (
+            Some(blend_rgb(t.background, tint, fill_alpha)),
+            Some(blend_rgb(t.background, tint, border_alpha)),
+            tint,
+        );
+    }
+    let fill = if hovered {
+        t.hover
+    } else {
+        blend_rgb(t.background, t.text, if light { 0.045 } else { 0.065 })
+    };
+    let border = if hovered {
+        blend_rgb(t.border, t.emphasis, 0.55)
+    } else {
+        blend_rgb(t.background, t.border, 0.72)
+    };
+    (Some(fill), Some(border), t.text)
 }
 
 pub(super) fn light_mode() -> bool {

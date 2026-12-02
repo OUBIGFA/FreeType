@@ -226,6 +226,9 @@ func (a *autoSync) configure(c syncSettings) {
 		if !c.Enabled || !c.Automatic {
 			a.state.Next = time.Time{}
 		}
+		if a.state.Message == "今日自动同步次数已用完" && (!c.Automatic || c.DailyLimit == 0 || a.state.Count < c.DailyLimit) {
+			a.state.Message = ""
+		}
 		if err := a.saveLocked(); err != nil {
 			a.state.Message = "保存同步计划状态失败：" + err.Error()
 			a.state.Failed = true

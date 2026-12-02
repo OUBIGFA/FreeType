@@ -1030,6 +1030,8 @@ func (s *settings) applyRestored(response Response) {
 	}
 	s.dicts, s.phrases, s.common = response.Dictionaries, response.QuickPhrases, response.CommonPhrases
 	s.words, s.wordsLoaded = response.UserWords, true
+	s.pruneSelectedPhrases()
+	s.pruneSelectedWords()
 	s.dictionaryReport, s.phraseReport, s.commonReport = importFeedback{}, importFeedback{}, importFeedback{}
 	s.updateBrandIcon()
 	if s.onTray != nil {

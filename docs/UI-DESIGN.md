@@ -119,13 +119,13 @@
 - **设置行** `row` / `switchLine` / `choose`：左边名称与说明，右边控件；放不下时控件整组换到下一行，不缩小文字。开关旁不写「开 / 关」。点名称也能切换开关。
 - **子项** `settingGroup` + `subGroup` / `nestedSubGroup`：父项展开的从属设置每级缩进 24；子项之间和子项区顶部各一条细线，细线从缩进处开始。不画底色框或侧边条。
 - **表单区** `subContent`：子项里的输入框、勾选网格，上下各 12。
-- **列表**：多条同类记录（学到的词、快捷短语、常用语、词库词条、软件规则）放进一块面板。批量操作（全选当前结果、删除选中）放在面板顶部一行。单条删除等次要操作用 `onIntent` 平时隐藏，指针悬停或键盘焦点进入该行时淡入；隐藏时仍可用 Tab 聚焦。
+- **列表**：多条同类记录（学到的词、快捷短语、常用语、词库词条、软件规则）放进一块面板（`listPanel` 或 `section`）。可多选的列表在顶部放统一的 `listBatchBar`（三态全选复选框、已选数量、「取消选择」和右对齐「删除选中」）。列表行支持点击行内非控件区域切换勾选，选中或悬停行使用 `cardHover` 铺满面板宽度，相邻行使用左右留 20 像素的细线分隔（`insetDivider`）。单条删除等次要操作用 `onIntent` 平时隐藏，指针悬停或键盘焦点进入该行时淡入；隐藏时仍可用 Tab 聚焦。
 - **列表标题** `listHeader(title, controls)`：在面板上方，左边标题加条数，右边搜索框或刷新按钮。
 - **说明** `hint`（面板下）和 `caption`（面板内）：13 号次要文字，与面板内文字左对齐。
 - **状态与故障提示**：用文字或图标表示状态；需要醒目时用一块 `subtle` 浅底色（圆角 8），其中的确认步骤用细线隔开，不再套框。
 - **键帽** `keyCap`：13 / 500，`subtle` 底加 `border` 边，圆角 8。
 - **搜索结果**：全部结果放一块面板，用细线分隔；每条是可聚焦的按钮行，标题后跟「页面 · 分组」。
-- **弹窗**：使用 mygo 的 `Modal` / `AlertDialog`；标题 17 / 600，正文次要文字，按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。
+- **弹窗**：使用 mygo 的 `Modal` 与统一的 `confirmDialog` / `confirmDialogBody`（不再使用 `ui.AlertDialog`）；`confirmDialogWidth` 440、`confirmDialogBodyMaxHeight` 280；标题 17 / 600（行高 1.4），正文次要文字（行高 1.5），按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。
 - **快捷键录入弹窗**：`shortcutDialogWidth` 480、`shortcutRecorderHeight` 最小高 64；非文字录入区接收组合键，确认后保存；预设选项和关闭继续保留
 - **日期格式弹窗**：`dateFormatDialogWidth` 500、`dateFormatEditorHeight` 160、`dateFormatPreviewHeight` 80；输入区与预览区各自滚动，最小窗口和 150% 文字下保留操作按钮。
 - **词库转换弹窗**：`dictionaryConversionWidth` 560、`dictionaryConversionBodyHeight` 260；来源和格式放入可滚动正文，结果区限高 64 并滚动，操作按钮留在正文外；转换期间保留取消按钮

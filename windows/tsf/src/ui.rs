@@ -42,7 +42,7 @@ mod candidate_window;
 mod editor;
 use editor::*;
 
-use text::{Fonts, Painter, Text};
+use text::{BadgeIcon, Fonts, Painter, Text};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
@@ -216,7 +216,7 @@ impl View {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
     Sentence(usize),
-    Letter,
+    Letter(usize),
     Title,
     Preedit,
     Label(usize),
@@ -259,6 +259,10 @@ impl Piece {
 struct Layout {
     sentence_hits: Vec<(RECT, usize)>,
     letter_hits: Vec<(RECT, usize)>,
+    sentence_divider: Option<RECT>,
+    sentence_caret: Option<RECT>,
+    sentence_focus_raw: Vec<RECT>,
+    badge_icons: Vec<(usize, BadgeIcon, RECT)>,
     width: i32,
     height: i32,
     parts: Vec<Piece>,

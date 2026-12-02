@@ -509,9 +509,10 @@ impl ClientState {
                 .map(|c| c.pin_key.as_ref().map(|_| c.pin_position))
                 .collect();
             out.frame.pin_limit = env.config.page_size as u8;
+            // TSF 渲染端将 "📌" / "📎" 识别为 Solar Icons 矢量图标（pin / paperclip）。
             let pin_badge = match env.config.pin_badge.as_str() {
-                "paperclip" => "📎",
                 "pushpin" => "📌",
+                "paperclip" => "📎",
                 "dot" => "•",
                 _ => "",
             };

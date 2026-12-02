@@ -5,12 +5,14 @@ use unicode_segmentation::UnicodeSegmentation;
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
+    D2D1_ALPHA_MODE_IGNORE, D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW,
+    D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_PIXEL_FORMAT, D2D_RECT_F,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush,
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
+    D2D1_CAP_STYLE_ROUND, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_LINE_JOIN_ROUND, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFactory3, IDWriteFontCollection,
@@ -354,7 +356,14 @@ fn bounds(r: &RECT) -> D2D_RECT_F {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadgeIcon {
+    Pin,
+    Paperclip,
+}
+
 pub struct Painter {
+    factory: ID2D1Factory,
     target: ID2D1DCRenderTarget,
     brush: ID2D1SolidColorBrush,
 }
@@ -378,7 +387,11 @@ impl Painter {
             let brush = target.CreateSolidColorBrush(&color(background), None)?;
             target.BeginDraw();
             target.Clear(Some(&color(background)));
-            Ok(Self { target, brush })
+            Ok(Self {
+                factory,
+                target,
+                brush,
+            })
         }
     }
 
@@ -405,6 +418,119 @@ impl Painter {
                 },
                 &self.brush,
             );
+        }
+    }
+
+    pub fn stroke_round(&self, area: &RECT, c: COLORREF, radius: f32, width: f32) {
+        unsafe {
+            self.brush.SetColor(&color(c));
+            let inset = width * 0.5;
+            let mut r = bounds(area);
+            r.left += inset;
+            r.top += inset;
+            r.right -= inset;
+            r.bottom -= inset;
+            let inner_radius = (radius - inset).max(0.0);
+            self.target.DrawRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: r,
+                    radiusX: inner_radius,
+                    radiusY: inner_radius,
+                },
+                &self.brush,
+                width,
+                None,
+            );
+        }
+    }
+
+    pub fn fill_rect(&self, area: &RECT, c: COLORREF) {
+        unsafe {
+            self.brush.SetColor(&color(c));
+            self.target.FillRectangle(&bounds(area), &self.brush);
+        }
+    }
+
+    /// 原样绘制 Solar Icons Linear（24×24）的 pin 或 paperclip 矢量路径，保持细线在任意字号下清晰。
+    pub fn solar_badge(&self, icon: BadgeIcon, area: &RECT, c: COLORREF, scale: f32) -> Result<()> {
+        let size = (area.right - area.left).min(area.bottom - area.top) as f32;
+        if size <= 0.0 {
+            return Ok(());
+        }
+        let left = area.left as f32;
+        let top = area.top as f32;
+        let unit = size / 24.0;
+        let pt = |x: f32, y: f32| Vector2 {
+            X: left + x * unit,
+            Y: top + y * unit,
+        };
+        let bz = |x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32| D2D1_BEZIER_SEGMENT {
+            point1: pt(x1, y1),
+            point2: pt(x2, y2),
+            point3: pt(x3, y3),
+        };
+        unsafe {
+            let geometry = self.factory.CreatePathGeometry()?;
+            let sink = geometry.Open()?;
+            match icon {
+                BadgeIcon::Pin => {
+                    sink.BeginFigure(pt(2.0, 22.0), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddLine(pt(6.65323, 17.342));
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+
+                    sink.BeginFigure(pt(19.0716, 8.03562), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddLine(pt(15.9894, 4.9502));
+                    sink.AddBezier(&bz(13.8823, 2.84101, 12.8288, 1.78641, 11.6973, 2.03606));
+                    sink.AddBezier(&bz(10.5657, 2.28571, 10.0527, 3.68593, 9.02665, 6.48636));
+                    sink.AddLine(pt(8.3322, 8.38177));
+                    sink.AddBezier(&bz(8.05866, 9.12835, 7.92189, 9.50164, 7.67582, 9.79038));
+                    sink.AddBezier(&bz(7.56541, 9.91994, 7.43978, 10.0357, 7.30167, 10.1351));
+                    sink.AddBezier(&bz(6.99386, 10.3567, 6.61092, 10.4623, 5.84504, 10.6735));
+                    sink.AddBezier(&bz(4.11881, 11.1494, 3.2557, 11.3873, 2.93045, 11.9521));
+                    sink.AddBezier(&bz(2.78985, 12.1962, 2.71668, 12.4734, 2.71846, 12.7552));
+                    sink.AddBezier(&bz(2.72258, 13.4071, 3.35561, 14.0408, 4.62169, 15.3081));
+                    sink.AddLine(pt(8.73837, 19.429));
+                    sink.AddBezier(&bz(10.0125, 20.7044, 10.6496, 21.3421, 11.3052, 21.3431));
+                    sink.AddBezier(&bz(11.5816, 21.3435, 11.8532, 21.2717, 12.0933, 21.1347));
+                    sink.AddBezier(&bz(12.6629, 20.8096, 12.9021, 19.9401, 13.3806, 18.2012));
+                    sink.AddBezier(&bz(13.5909, 17.4366, 13.6961, 17.0543, 13.9169, 16.7466));
+                    sink.AddBezier(&bz(14.0136, 16.6119, 14.1257, 16.489, 14.251, 16.3805));
+                    sink.AddBezier(&bz(14.5372, 16.1326, 14.9081, 15.9933, 15.6498, 15.7146));
+                    sink.AddLine(pt(17.5669, 14.9943));
+                    sink.AddBezier(&bz(20.3364, 13.9537, 21.7211, 13.4335, 21.9652, 12.3049));
+                    sink.AddBezier(&bz(22.2092, 11.1764, 21.1633, 10.1295, 19.0716, 8.03562));
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                }
+                BadgeIcon::Paperclip => {
+                    sink.BeginFigure(pt(7.9175, 17.8068), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddLine(pt(15.8084, 10.2535));
+                    sink.AddBezier(&bz(16.7558, 9.34668, 16.7558, 7.87637, 15.8084, 6.96951));
+                    sink.AddBezier(&bz(14.861, 6.06265, 13.325, 6.06265, 12.3776, 6.96951));
+                    sink.AddLine(pt(4.54387, 14.4681));
+                    sink.AddBezier(&bz(2.74382, 16.1911, 2.74382, 18.9847, 4.54387, 20.7077));
+                    sink.AddBezier(&bz(6.34391, 22.4308, 9.26237, 22.4308, 11.0624, 20.7077));
+                    sink.AddLine(pt(19.0105, 13.0997));
+                    sink.AddBezier(&bz(21.6632, 10.5605, 21.6632, 6.44362, 19.0105, 3.90441));
+                    sink.AddBezier(&bz(16.3578, 1.3652, 12.0569, 1.3652, 9.40419, 3.90441));
+                    sink.AddLine(pt(3.0, 10.0346));
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                }
+            }
+            sink.Close()?;
+            let stroke_style = self.factory.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    ..Default::default()
+                },
+                None,
+            )?;
+            let stroke_width = (1.5 * unit).max(1.4 * scale);
+            self.brush.SetColor(&color(c));
+            self.target
+                .DrawGeometry(&geometry, &self.brush, stroke_width, Some(&stroke_style));
+            Ok(())
         }
     }
 

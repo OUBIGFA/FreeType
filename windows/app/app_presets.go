@@ -124,7 +124,7 @@ func (s *settings) appPresetSection(c *ui.Context) {
 		}, showSub, func() {
 			s.settingBlock(c, "features/指定软件规则", func() {
 				subContent(c, func() {
-					caption(c, "进入指定程序时应用一次预设；可手动切换；离开后恢复原状态；其他程序和全局状态不受影响；重启后保留规则")
+					caption(c, "其他程序和全局状态不受影响；重启后保留规则")
 					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
 						if len(s.apps) > 0 {
 							options := []string{"手动输入"}
@@ -166,7 +166,7 @@ func (s *settings) appPresetSection(c *ui.Context) {
 						}
 					})
 					if s.presetError != "" {
-						ui.Text(c, s.presetError).FontSize(textSize(c, fontCaption)).TextColor(c.Theme().Danger).Wrap()
+						errorText(c, s.presetError)
 					}
 				})
 			})
@@ -178,10 +178,17 @@ func (s *settings) appPresetSection(c *ui.Context) {
 					caption(c, "还没有指定软件规则").Padding(space3, 0)
 					return
 				}
+				p := colors(c)
 				ui.List(c, nil, len(s.config.AppPresetRules), func(i int) {
 					rule := s.config.AppPresetRules[i]
 					mode := rule.Mode
 					item := ui.Row(c).Padding(space2, scrollGutter, space2, 0).MinHeight(subRowMin).Gap(space3).AlignItems(ui.Center)
+					if i > 0 {
+						item.BorderWidth(1, 0, 0, 0).BorderColor(p.border)
+					}
+					if item.Hovered() {
+						item.Background(p.cardHover)
+					}
 					item.Children(func() {
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
 							ui.Text(c, rule.App).SingleLine()

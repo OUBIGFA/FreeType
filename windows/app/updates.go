@@ -67,7 +67,7 @@ func newUpdates(dataDir, current string, client *http.Client, apiBase string) (*
 	}
 	manager := &updates{
 		directory: filepath.Join(dataDir, "updates"), current: current, source: source, updater: updater,
-		state: updateState{Message: "点击“检查更新”查看可用版本"}, launch: launchUpdateInstaller,
+		state: updateState{Message: "点击「检查更新」查看可用版本"}, launch: launchUpdateInstaller,
 	}
 	return manager, nil
 }

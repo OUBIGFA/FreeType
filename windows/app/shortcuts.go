@@ -88,9 +88,11 @@ func (s *settings) shortcutDialog(c *ui.Context) {
 				break
 			}
 		}
-		ui.Column(c).Width(shortcutDialogWidth).MaxWidthPercent(100).Gap(space3).Children(func() {
-			ui.Text(c, "录入快捷键").FontSize(textSize(c, fontHeading)).FontWeight(600)
-			caption(c, target.name)
+		ui.Column(c).Width(shortcutDialogWidth).MaxWidthPercent(100).Gap(space4).Children(func() {
+			ui.Column(c).Gap(space1).Children(func() {
+				ui.Text(c, "录入快捷键").FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
+				caption(c, target.name)
+			})
 			text := "按下要使用的组合键"
 			if s.shortcutDraft != "" {
 				text = shortcutLabel(s.shortcutDraft)
@@ -99,7 +101,7 @@ func (s *settings) shortcutDialog(c *ui.Context) {
 			// A focusable non-text widget keeps the IME disabled while recording:
 			// the chord reaches HandleInput instead of composing text or firing itself.
 			pad := ui.Box(c).Label("快捷键录入区").Focusable().AutoFocus().FillWidth().MinHeight(shortcutRecorderHeight).
-				Padding(space3).Radius(controlRadius).Background(p.subtle).Border(1, p.border).Disabled(s.shortcutBusy)
+				Padding(space3).Radius(controlRadius).Background(p.subtle).Border(1, p.border).Center().Disabled(s.shortcutBusy)
 			pad.HandleInput(func(event ui.InputEvent) bool {
 				if event.Kind != ui.InputKeyDown || event.Repeat || s.shortcutBusy {
 					return false
@@ -122,15 +124,22 @@ func (s *settings) shortcutDialog(c *ui.Context) {
 					s.shortcutError = s.shortcutConflict(s.shortcutTarget, value)
 				}
 				return true
-			}).Children(func() { ui.Text(c, text).FontSize(textSize(c, fontHeading)).Wrap() })
+			}).Children(func() {
+				label := ui.Text(c, text).FontSize(textSize(c, fontHeading)).TextAlign(ui.Center).Wrap()
+				if s.shortcutDraft == "" {
+					label.TextColor(p.muted)
+				} else {
+					label.FontWeight(600)
+				}
+			})
 			if pad.Clicked() {
 				pad.Focus()
 			}
 			caption(c, "使用 Ctrl 或 Alt 加其他按键，可加 Shift；F1–F12 可单独使用；Esc 取消录入；若按键未显示，快捷键可能已被其他程序占用")
 			if s.shortcutError != "" {
-				ui.Text(c, s.shortcutError).TextColor(c.Theme().Danger).Wrap()
+				errorText(c, s.shortcutError)
 			}
-			ui.Row(c).Gap(space2).Justify(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
 				if ui.Button(c, "取消").Label("取消录入").Disabled(s.shortcutBusy).Clicked() {
 					s.shortcutOpen = false
 				}

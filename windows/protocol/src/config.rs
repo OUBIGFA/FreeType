@@ -172,7 +172,7 @@ pub struct Config {
     /// 乱序、邻键、漏字、多字。旧设置缺字段时保持全部开启。
     pub typo_kinds: u8,
     pub typo_mark: bool,
-    /// 固定排位的显示角标：off、paperclip、pushpin、dot。
+    /// 固定排位的显示角标：off、pushpin、paperclip、dot。
     pub pin_badge: String,
     /// 也出 CJK 扩展 B 区以后的生僻单字（常见字体显示不了，默认不出）。
     pub rare_chars: bool,
@@ -347,7 +347,7 @@ impl Default for Config {
             typo_correction: true,
             typo_kinds: 0xf,
             typo_mark: false,
-            pin_badge: "paperclip".into(),
+            pin_badge: "pushpin".into(),
             rare_chars: false,
             lexicon: String::new(),
             shift_toggle: "both".into(),
@@ -580,7 +580,7 @@ impl Config {
         self.typo_kinds &= 0xf;
         pick(
             &mut self.pin_badge,
-            &["off", "paperclip", "pushpin", "dot"],
+            &["off", "pushpin", "paperclip", "dot"],
             &d.pin_badge,
         );
         if ![0, 30, 90, 180, 365].contains(&self.stats_retention) {
@@ -671,5 +671,25 @@ impl Config {
         }
         let bit = digit_punct::bit_of(ascii);
         bit != 0 && (self.digit_punct_fullwidth & bit) != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn pin_badge_defaults_to_pushpin_and_accepts_paperclip() {
+        assert_eq!(Config::default().pin_badge, "pushpin");
+        let paperclip = Config {
+            pin_badge: "paperclip".into(),
+            ..Config::default()
+        };
+        assert_eq!(paperclip.sanitized().pin_badge, "paperclip");
+        let unknown = Config {
+            pin_badge: "unknown".into(),
+            ..Config::default()
+        };
+        assert_eq!(unknown.sanitized().pin_badge, "pushpin");
     }
 }

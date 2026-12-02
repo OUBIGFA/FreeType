@@ -35,12 +35,12 @@ func (s *settings) syncPage(c *ui.Context) {
 					if ui.Segmented(c, &provider, "WebDAV", "S3 兼容").AlignSelf(ui.Start).Label("同步服务").Changed() {
 						s.sync.Provider = []string{"webdav", "s3"}[provider]
 					}
-					ui.Column(c).FillWidth().Gap(16).Children(func() {
+					ui.Column(c).FillWidth().Gap(space4).Children(func() {
 						if s.sync.Provider == "s3" {
 							ui.Field(c, "服务地址", func() {
 								ui.TextInput(c, &s.sync.S3Endpoint).Placeholder("https://s3.amazonaws.com").FillWidth()
 							}).Description("填写 S3 兼容服务地址，如 AWS S3、MinIO、R2 或 OSS")
-							ui.Row(c).Gap(12).Wrap().AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
 								ui.Field(c, "区域", func() { ui.TextInput(c, &s.sync.S3Region).Placeholder("us-east-1").FillWidth() }).
 									Grow(1).Basis(200).MinWidth(160)
 								ui.Field(c, "存储桶", func() { ui.TextInput(c, &s.sync.S3Bucket).FillWidth() }).
@@ -48,7 +48,7 @@ func (s *settings) syncPage(c *ui.Context) {
 							})
 							ui.Field(c, "目录", func() { ui.TextInput(c, &s.sync.S3Prefix).Placeholder("FreeType").FillWidth() }).
 								Description("统一保存在此目录下的 FreeType 文件夹中；留空则使用 FreeType")
-							ui.Row(c).Gap(12).Wrap().AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
 								ui.Field(c, "Access Key", func() { ui.TextInput(c, &s.sync.S3AccessKey).FillWidth() }).
 									Grow(1).Basis(220).MinWidth(180)
 								ui.Field(c, "Secret Key", func() { ui.TextInput(c, &s.sync.S3SecretKey).Password().FillWidth() }).
@@ -58,7 +58,7 @@ func (s *settings) syncPage(c *ui.Context) {
 							ui.Field(c, "地址", func() {
 								ui.TextInput(c, &s.sync.WebDAVURL).Placeholder("https://dav.jianguoyun.com/dav/FreeType").FillWidth()
 							}).Description("数据保存在地址下的 FreeType 文件夹；地址已以 FreeType 结尾时直接使用；坚果云使用应用密码")
-							ui.Row(c).Gap(12).Wrap().AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
 								ui.Field(c, "账号", func() { ui.TextInput(c, &s.sync.WebDAVUser).FillWidth() }).
 									Grow(1).Basis(220).MinWidth(180)
 								ui.Field(c, "密码", func() { ui.TextInput(c, &s.sync.WebDAVPassword).Password().FillWidth() }).
@@ -69,7 +69,7 @@ func (s *settings) syncPage(c *ui.Context) {
 					if s.sync.Provider == "s3" {
 						checkbox(c, &s.sync.S3PathStyle, "路径风格地址；MinIO 等自建服务需勾选，AWS 和 R2 可不勾选")
 					}
-					ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
 						if ui.PrimaryButton(c, "保存并测试连接").Disabled(busy).Clicked() {
 							s.testSync()
 						}
@@ -95,7 +95,7 @@ func (s *settings) syncPage(c *ui.Context) {
 		}, true, func() {
 			s.settingBlock(c, "sync/同步计划", func() {
 				showPlan := s.sync.Automatic || s.showSetting("sync/同步计划")
-				ui.Column(c).FillWidth().Gap(4).Dividers(1, colors(c).border).Children(func() {
+				ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
 					s.syncStatusSummary(c)
 					if showPlan {
 						ui.Column(c).FillWidth().Children(func() {
@@ -143,8 +143,8 @@ func (s *settings) syncPage(c *ui.Context) {
 							}
 						})
 					}
-					ui.Column(c).FillWidth().Padding(12, 0, 8, 0).Gap(8).Children(func() {
-						ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+					ui.Column(c).FillWidth().Padding(space3, 0, space2, 0).Gap(space2).Children(func() {
+						ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 							if showPlan && ui.Button(c, "保存同步计划").Disabled(busy).Clicked() {
 								s.syncMessageArea = "plan"
 								if s.saveSync() {
@@ -180,15 +180,17 @@ func (s *settings) syncPage(c *ui.Context) {
 						s.uploadSync()
 					}
 				})
-				ui.Column(c).FillWidth().Padding(0, 0).Gap(8).Children(func() {
-					s.syncFeedback(c, "transfer")
-					if (s.syncMessageArea == "transfer" || s.syncMessageArea == "") && s.syncFailed && s.syncMessage != "" {
-						s.syncRecoveryActions(c, "transfer", s.syncMessage, busy)
-					}
-				})
+				if (s.syncMessageArea == "transfer" || s.syncMessageArea == "") && (s.syncBusy != "" || s.syncMessage != "") {
+					ui.Column(c).FillWidth().Padding(0, 0, space3, 0).Gap(space2).Children(func() {
+						s.syncFeedback(c, "transfer")
+						if s.syncFailed && s.syncMessage != "" {
+							s.syncRecoveryActions(c, "transfer", s.syncMessage, busy)
+						}
+					})
+				}
 			}, hasDevices, func() {
 				if s.syncListed && len(s.syncDevices) == 0 {
-					ui.Text(c, "云端还没有备份").FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).Wrap().Padding(8, 0)
+					ui.Text(c, "云端还没有备份").FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).Wrap().Padding(space2, 0)
 					return
 				}
 				for _, device := range s.syncDevices {
@@ -209,7 +211,7 @@ func (s *settings) syncPage(c *ui.Context) {
 			})
 		})
 	})
-	ui.Row(c).Margin(8, 0, 0, 0).Children(func() {
+	ui.Row(c).Margin(space2, rowInset, 0, rowInset).Children(func() {
 		if ui.Button(c, "同步说明").Clicked() {
 			s.showSyncHelp = !s.showSyncHelp
 		}
@@ -226,26 +228,34 @@ func (s *settings) syncPage(c *ui.Context) {
 	}
 	if preview := s.syncPreview; preview != nil {
 		section(c, "恢复预览", func() {
-			hint(c, fmt.Sprintf("新增 %d 项；更新 %d 项；删除 %d 项；冲突 %d 项", preview.Added, preview.Updated, preview.Deleted, preview.Conflicts))
-			hint(c, "冲突按较新的记录处理；同一时间删除优先；下方最多显示 100 条影响项")
-			for _, detail := range preview.Details {
-				ui.Text(c, detail).Wrap().FontSize(textSize(c, fontCaption))
-			}
-			checkbox(c, &s.syncReplace, "整份替换本机数据").Disabled(busy)
-			if s.syncReplace {
-				hint(c, "将恢复备份中的全部内容，包括旧词条和设置；本机之后新增的内容会被替换；恢复前留存备份")
-			}
-			ui.Row(c).Gap(12).Children(func() {
-				if ui.Button(c, "取消预览").Disabled(busy).Clicked() {
-					s.cancelSyncPreview()
+			ui.Column(c).FillWidth().Padding(space4, 0).Gap(space3).Children(func() {
+				ui.Text(c, fmt.Sprintf("新增 %d 项；更新 %d 项；删除 %d 项；冲突 %d 项", preview.Added, preview.Updated, preview.Deleted, preview.Conflicts)).FontWeight(500).Wrap()
+				caption(c, "冲突按较新的记录处理；同一时间删除优先；下方最多显示 100 条影响项")
+				if len(preview.Details) > 0 {
+					ui.Scroll(c).FillWidth().MaxHeight(220).Padding(space2, scrollGutter, space2, 0).BorderWidth(1, 0, 1, 0).BorderColor(colors(c).border).Children(func() {
+						ui.Column(c).FillWidth().Gap(space1).Children(func() {
+							for _, detail := range preview.Details {
+								ui.Text(c, detail).Wrap().FontSize(textSize(c, fontCaption))
+							}
+						})
+					})
 				}
-				label := "确认合并"
+				checkbox(c, &s.syncReplace, "整份替换本机数据").Disabled(busy)
 				if s.syncReplace {
-					label = "确认整份替换"
+					caption(c, "将恢复备份中的全部内容，包括旧词条和设置；本机之后新增的内容会被替换；恢复前留存备份")
 				}
-				if ui.PrimaryButton(c, label).Disabled(busy).Clicked() {
-					s.restoreSync(s.syncRestore)
-				}
+				ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Children(func() {
+					if ui.Button(c, "取消预览").Disabled(busy).Clicked() {
+						s.cancelSyncPreview()
+					}
+					label := "确认合并"
+					if s.syncReplace {
+						label = "确认整份替换"
+					}
+					if ui.PrimaryButton(c, label).Disabled(busy).Clicked() {
+						s.restoreSync(s.syncRestore)
+					}
+				})
 			})
 		})
 	}
@@ -275,7 +285,7 @@ func (s *settings) encryptionRows(c *ui.Context, busy bool) {
 				}
 			})
 			if s.syncMessageArea == "encrypt" && (s.syncBusy != "" || s.syncMessage != "") {
-				ui.Column(c).FillWidth().Padding(0, 0, 8, 0).Children(func() {
+				ui.Column(c).FillWidth().Padding(0, 0, space2, 0).Children(func() {
 					s.syncFeedback(c, "encrypt")
 				})
 			}
@@ -306,43 +316,74 @@ func (s *settings) syncFeedback(c *ui.Context, area string) {
 // 在次级容器内用底部分隔线区隔同步状态摘要与下方表单，不嵌套第二层卡片。
 func (s *settings) syncStatusSummary(c *ui.Context) {
 	status := s.autoSyncStatus
+	today := time.Now().Format("2006-01-02")
+	todayCount := status.Count
 	message := status.Message
-	if message == "" {
-		message = "尚未同步"
-	}
-	color := c.Theme().Text
-	if status.Failed {
-		color = c.Theme().Danger
-	}
-	p := colors(c)
-	ui.Column(c).FillWidth().Gap(12).Padding(12, 0, 12, 0).Children(func() {
-		ui.Text(c, message).FontSize(textSize(c, fontBody)).FontWeight(600).TextColor(color).LineHeight(1.4).Wrap()
-		if status.Failed {
-			s.syncRecoveryActions(c, "plan", message, s.syncBusy != "" || status.Busy)
+	if status.Day != "" && status.Day != today {
+		todayCount = 0
+		if message == "今日自动同步次数已用完" {
+			message = ""
 		}
-		ui.Row(c).Gap(16).Wrap().AlignItems(ui.Start).Children(func() {
-			for _, item := range []struct {
-				label string
-				at    time.Time
-				empty string
-			}{
-				{"最近同步", status.Last, "尚未同步"}, {"下次同步", status.Next, "等待安排"},
-			} {
-				ui.Column(c).Grow(1).Basis(textSize(c, 132)).MinWidth(textSize(c, 118)).Gap(4).Children(func() {
-					ui.Text(c, item.label).FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
-					if item.label == "下次同步" && !s.sync.Automatic {
-						ui.Text(c, "未启用").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
-					} else if item.at.IsZero() {
-						ui.Text(c, item.empty).FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
-					} else {
-						ui.Text(c, item.at.Local().Format("15:04:05")).FontSize(textSize(c, fontHeading)).FontWeight(600).FontFeatures("tnum")
-						ui.Text(c, item.at.Local().Format("2006-01-02")).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
-					}
-				})
+	}
+	quotaReached := s.sync.Automatic && s.sync.DailyLimit > 0 && (todayCount >= s.sync.DailyLimit || message == "今日自动同步次数已用完")
+	p := colors(c)
+	ui.Column(c).FillWidth().Gap(space3).Padding(space4, 0).Children(func() {
+		if status.Failed {
+			if message == "" {
+				message = "同步未能完成"
 			}
-			ui.Column(c).Grow(1).Basis(textSize(c, 132)).MinWidth(textSize(c, 118)).Gap(4).Children(func() {
+			ui.Text(c, message).FontSize(textSize(c, fontBody)).FontWeight(600).TextColor(c.Theme().Danger).LineHeight(1.4).Wrap()
+			s.syncRecoveryActions(c, "plan", message, s.syncBusy != "" || status.Busy)
+		} else if quotaReached {
+			ui.Column(c).Key("sync-quota-notice").FillWidth().Padding(space3, space4).Radius(controlRadius).
+				Background(p.subtle).Gap(space1).Children(func() {
+				ui.Text(c, "今日自动同步次数已用完").FontSize(textSize(c, fontBody)).FontWeight(600).LineHeight(1.4).Wrap()
+				caption(c, "达到每日上限后暂停自动同步，次日自动恢复；可点击下方「立即同步」手动同步，或调高每日最多次数")
+			})
+		} else if message != "" {
+			ui.Text(c, message).FontSize(textSize(c, fontBody)).FontWeight(600).LineHeight(1.4).Wrap()
+		}
+		ui.Row(c).FillWidth().Gap(space4).Dividers(1, p.border).Wrap().AlignItems(ui.Stretch).Children(func() {
+			ui.Column(c).Grow(1).Basis(textSize(c, 108)).MinWidth(textSize(c, 100)).Gap(space1).Children(func() {
+				ui.Text(c, "最近同步").FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+				if status.Last.IsZero() {
+					ui.Text(c, "尚未同步").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
+					ui.Text(c, "尚未完成同步").FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+				} else {
+					ui.Text(c, status.Last.Local().Format("15:04:05")).FontSize(textSize(c, fontHeading)).FontWeight(600).FontFeatures("tnum")
+					ui.Text(c, status.Last.Local().Format("2006-01-02")).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
+				}
+			})
+			ui.Column(c).Grow(1).Basis(textSize(c, 108)).MinWidth(textSize(c, 100)).Gap(space1).Children(func() {
+				ui.Text(c, "下次同步").FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+				switch {
+				case !s.sync.Automatic:
+					ui.Text(c, "未启用").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
+					ui.Text(c, "仅手动同步").FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+				case status.Next.IsZero():
+					ui.Text(c, "等待安排").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
+				default:
+					ui.Text(c, status.Next.Local().Format("15:04:05")).FontSize(textSize(c, fontHeading)).FontWeight(600).FontFeatures("tnum")
+					nextNote := status.Next.Local().Format("2006-01-02")
+					if quotaReached {
+						nextNote = "次日恢复 · " + nextNote
+					}
+					ui.Text(c, nextNote).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum").Wrap()
+				}
+			})
+			ui.Column(c).Grow(1).Basis(textSize(c, 108)).MinWidth(textSize(c, 100)).Gap(space1).Children(func() {
 				ui.Text(c, "今日自动尝试").FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
-				ui.Text(c, fmt.Sprintf("%d 次", status.Count)).FontSize(textSize(c, fontHeading)).FontWeight(600).FontFeatures("tnum")
+				if s.sync.DailyLimit > 0 {
+					ui.Text(c, fmt.Sprintf("%d / %d 次", todayCount, s.sync.DailyLimit)).FontSize(textSize(c, fontHeading)).FontWeight(600).FontFeatures("tnum").Wrap()
+					limitNote := fmt.Sprintf("剩余 %d 次", max(0, s.sync.DailyLimit-todayCount))
+					if quotaReached {
+						limitNote = "已达今日上限"
+					}
+					ui.Text(c, limitNote).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum").Wrap()
+				} else {
+					ui.Text(c, fmt.Sprintf("%d 次", todayCount)).FontSize(textSize(c, fontHeading)).FontWeight(600).FontFeatures("tnum").Wrap()
+					ui.Text(c, "不限次数").FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+				}
 			})
 		})
 	})
@@ -370,7 +411,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 	ui.Column(c).Key("sync-recovery-"+area).FillWidth().Padding(space3, space4).Radius(controlRadius).
 		Background(p.subtle).Gap(space3).Children(func() {
 		ui.Text(c, guidance).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.45).Wrap()
-		ui.Row(c).FillWidth().Wrap().GapX(8).GapY(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Wrap().GapX(space2).GapY(space2).AlignItems(ui.Center).Children(func() {
 			switch kind {
 			case syncProblemRecordsMismatch:
 				if ui.Button(c, "重建本机同步记录并重试").Disabled(busy).Clicked() {
@@ -445,7 +486,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 			ui.Column(c).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space2).Children(func() {
 				ui.Text(c, "将先在本机保存恢复前备份，再删除云端旧同步文件并上传当前数据；其他电脑的旧备份将被清理，请确认本机数据完整后再继续").
 					FontSize(textSize(c, fontCaption)).LineHeight(1.45).Wrap()
-				ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				ui.Row(c).FillWidth().Wrap().Gap(space2).Children(func() {
 					if ui.Button(c, "取消").Disabled(busy).Clicked() {
 						s.confirmSyncResetCloud = false
 					}
@@ -459,7 +500,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 			ui.Column(c).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space2).Children(func() {
 				ui.Text(c, "将先保存本机恢复前备份，再忽略该备份的同步记录并按正文整份替换本机数据，同时重建同步记录").
 					FontSize(textSize(c, fontCaption)).LineHeight(1.45).Wrap()
-				ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				ui.Row(c).FillWidth().Wrap().Gap(space2).Children(func() {
 					if ui.Button(c, "取消").Disabled(busy).Clicked() {
 						s.confirmForceRestore = false
 					}

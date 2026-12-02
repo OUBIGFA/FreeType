@@ -95,7 +95,7 @@ func (s *settings) neuralModelRow(c *ui.Context) {
 			s.confirmModelReset = true
 		}
 	})
-	if ui.AlertDialog(c, &s.confirmModelReset, "移除外部模型", "移除 FreeType 保存的副本，原文件不会改变", "取消", "移除") == 1 {
+	if confirmDialog(c, &s.confirmModelReset, "移除外部模型", "移除 FreeType 保存的副本，原文件不会改变", "取消", "移除") == 1 {
 		s.changeNeuralModel(false)
 	}
 }

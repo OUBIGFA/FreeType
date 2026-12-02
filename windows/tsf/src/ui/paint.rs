@@ -36,6 +36,47 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
     let painter = Painter::new(hdc, &rect(0, 0, w, h), t.background)?;
     painter.border(&rect(0, 0, w, h), t.border);
     let radius = 4.0 * data.scale;
+    let is_light = is_light_color(t.background);
+    let focused_span = data
+        .view
+        .sentence
+        .as_ref()
+        .and_then(|s| s.blocks.iter().find(|b| b.focused).map(|b| (b.from, b.to)));
+    if let Some(sentence) = &data.view.sentence {
+        let stroke = (1.0 * data.scale).max(1.0);
+        for (i, (area, to)) in data.layout.sentence_hits.iter().enumerate() {
+            let block = sentence.blocks.get(i);
+            let hovered = data.hovered == Some(Hover::Sentence(*to));
+            let (fill, border, _) = sentence_block_style(&t, block, hovered);
+            if let Some(fill) = fill {
+                painter.fill_round(area, fill, radius);
+            }
+            if let Some(border) = border {
+                painter.stroke_round(area, border, radius, stroke);
+            }
+        }
+        let raw_focus_fill =
+            blend_rgb(t.background, t.emphasis, if is_light { 0.10 } else { 0.16 });
+        for r in &data.layout.sentence_focus_raw {
+            painter.fill_round(r, raw_focus_fill, 2.5 * data.scale);
+        }
+        if let Some(Hover::Letter(at)) = data.hovered {
+            if let Some((r, _)) = data
+                .layout
+                .letter_hits
+                .iter()
+                .find(|(_, hit_at)| *hit_at == at)
+            {
+                painter.fill_round(r, t.hover, 2.0 * data.scale);
+            }
+        }
+        if let Some(caret) = &data.layout.sentence_caret {
+            painter.fill_rect(caret, t.emphasis);
+        }
+        if let Some(div) = &data.layout.sentence_divider {
+            painter.fill_rect(div, blend_rgb(t.background, t.border, 0.7));
+        }
+    }
     match data.hovered {
         Some(Hover::Item(i)) if data.view.cursor != Some(i) => {
             if let Some(r) = data.layout.items.get(i) {
@@ -59,14 +100,18 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
     for piece in &data.layout.parts {
         let color = match piece.part {
             Part::Hint => t.emphasis,
-            Part::Letter => t.muted,
-            Part::Sentence(i) => match data.view.sentence.as_ref().and_then(|v| v.blocks.get(i)) {
-                Some(b) if b.focused => t.emphasis,
-                Some(b) if b.confirmed => rgb(0x27, 0x87, 0x64),
-                Some(b) if b.corrected => rgb(0x80, 0x5b, 0xa8),
-                Some(b) if b.uncertain => rgb(0xa4, 0x69, 0x28),
-                _ => t.text,
-            },
+            Part::Letter(at) => {
+                if focused_span.is_some_and(|(from, to)| at >= from && at < to) {
+                    t.text
+                } else {
+                    t.muted
+                }
+            }
+            Part::Sentence(i) => {
+                let block = data.view.sentence.as_ref().and_then(|v| v.blocks.get(i));
+                let hovered = block.is_some_and(|b| data.hovered == Some(Hover::Sentence(b.to)));
+                sentence_block_style(&t, block, hovered).2
+            }
             Part::Title | Part::Preedit => t.muted,
             Part::Label(i) => {
                 if selected(i) {
@@ -84,6 +129,10 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
             }
         };
         painter.text(piece.at.0, piece.at.1, &piece.text, color);
+    }
+    for &(i, icon, ref area) in &data.layout.badge_icons {
+        let icon_color = if selected(i) { t.accent_text } else { t.text };
+        painter.solar_badge(icon, area, icon_color, data.scale)?;
     }
     for (r, next, text) in &data.layout.arrows {
         let enabled = if *next {

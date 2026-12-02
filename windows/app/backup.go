@@ -87,44 +87,67 @@ func (s *settings) backupSection(c *ui.Context) {
 	s.factoryResetDialog(c)
 	s.exportDialog(c)
 	s.unlockDialog(c)
-	switch ui.AlertDialog(c, &s.confirmRestore, "导入全部设置", s.restoreSummary+"\n用备份替换对应数据；未备份的数据保持不变；请先导出当前数据", "取消", "导入并替换") {
+	s.restoreDialog(c)
+}
+
+// restoreDialog 展示即将导入的备份文件与类别摘要，由用户确认后才替换本机数据。
+func (s *settings) restoreDialog(c *ui.Context) {
+	switch confirmDialogBody(c, &s.confirmRestore, "导入全部设置", "取消", "导入并替换", func() {
+		p := colors(c)
+		ui.Text(c, "用备份替换对应数据；未备份的数据保持不变；请先导出当前数据").TextColor(p.muted).LineHeight(1.5).Wrap()
+		hasDetails := s.restorePath != "" || s.restoreNote != "" || s.restoreHasSync || s.restoreSummary != ""
+		if !hasDetails {
+			return
+		}
+		ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().MaxHeight(confirmDialogBodyMaxHeight).Children(func() {
+			ui.Column(c).Gap(space3).FillWidth().Children(func() {
+				if s.restorePath != "" || s.restoreNote != "" || s.restoreHasSync {
+					if s.restorePath != "" {
+						dialogInfoItem(c, "备份文件", filepath.Base(s.restorePath))
+					}
+					if s.restoreNote != "" {
+						dialogInfoItem(c, "备份内容", s.restoreNote)
+					}
+					if s.restoreHasSync {
+						dialogInfoItem(c, "同步账号和计划", "导入后会清空密码并暂停同步；请重新填写密码")
+					}
+				} else if s.restoreSummary != "" {
+					ui.Text(c, s.restoreSummary).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.5).Wrap()
+				}
+			})
+		})
+	}) {
 	case 0:
-		s.restorePath, s.restoreSummary, s.restorePassword = "", "", ""
+		s.restorePath, s.restoreSummary, s.restoreNote, s.restorePassword = "", "", "", ""
+		s.restoreHasSync = false
 	case 1:
 		path := s.restorePath
-		s.restorePath, s.restoreSummary = "", ""
+		s.restorePath, s.restoreSummary, s.restoreNote = "", "", ""
+		s.restoreHasSync = false
 		s.importSettingsBackup(path)
 	}
 }
 
 // factoryResetDialog 分开列出会恢复默认和保持不变的内容，用户确认后才恢复。
 func (s *settings) factoryResetDialog(c *ui.Context) {
-	ui.Modal(c, &s.confirmFactoryReset, func() {
-		ui.Column(c).Gap(16).Width(440).MaxWidthPercent(100).Children(func() {
-			ui.Column(c).Gap(8).Children(func() {
-				ui.Text(c, "恢复出厂设置").FontSize(textSize(c, fontHeading)).FontWeight(600)
-				ui.Text(c, "恢复后无法撤销；如需留存当前设置，请先导出全部设置").Wrap().TextColor(colors(c).muted)
-			})
-			factoryResetScope(c, "恢复为默认", []string{
-				"输入、候选窗、按键和外观等全部选项",
-				"自定义主词库切回内置词库；原文件保留",
-				"同步设置；清除本机保存的同步账号、密码和计划",
-			})
-			factoryResetScope(c, "保持不变", []string{
-				"词库、快捷短语、常用语、学习记录和输入统计",
-				"云端备份",
-			})
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, "取消").Clicked() {
-					s.confirmFactoryReset = false
-				}
-				if ui.PrimaryButton(c, "确认恢复").Clicked() {
-					s.confirmFactoryReset = false
-					s.resetSettings()
-				}
+	if confirmDialogBody(c, &s.confirmFactoryReset, "恢复出厂设置", "取消", "确认恢复", func() {
+		ui.Text(c, "恢复后无法撤销；如需留存当前设置，请先导出全部设置").Wrap().LineHeight(1.5).TextColor(colors(c).muted)
+		ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().MaxHeight(confirmDialogBodyMaxHeight).Children(func() {
+			ui.Column(c).Gap(space4).FillWidth().Children(func() {
+				factoryResetScope(c, "恢复为默认", []string{
+					"输入、候选窗、按键和外观等全部选项",
+					"自定义主词库切回内置词库；原文件保留",
+					"同步设置；清除本机保存的同步账号、密码和计划",
+				})
+				factoryResetScope(c, "保持不变", []string{
+					"词库、快捷短语、常用语、学习记录和输入统计",
+					"云端备份",
+				})
 			})
 		})
-	})
+	}) == 1 {
+		s.resetSettings()
+	}
 }
 
 // factoryResetScope 是确认框里的一组条目：小标题加圆点列表；弹窗里不再套底色框，组间靠留白区分。
@@ -133,9 +156,9 @@ func factoryResetScope(c *ui.Context, title string, items []string) {
 	ui.Column(c).Key("reset-" + title).Gap(space2).Children(func() {
 		ui.Text(c, title).FontSize(textSize(c, fontCaption)).FontWeight(600)
 		for _, item := range items {
-			ui.Row(c).Key(item).Gap(8).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Key(item).Gap(space2).AlignItems(ui.Start).Children(func() {
 				ui.Row(c).Width(4).Height(4).Radius(2).Background(p.muted).Margin(textSize(c, 8), 0, 0, 0)
-				ui.Text(c, item).FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap().Shrink(1)
+				ui.Text(c, item).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.5).Wrap().Shrink(1)
 			})
 		}
 	})
@@ -144,27 +167,31 @@ func factoryResetScope(c *ui.Context, title string, items []string) {
 // exportDialog 让用户勾选要导出的数据（并可选设置加密密码），再选保存位置。
 func (s *settings) exportDialog(c *ui.Context) {
 	ui.Modal(c, &s.exportChoosing, func() {
-		ui.Column(c).Gap(16).Width(420).MaxWidthPercent(100).Children(func() {
-			ui.Text(c, "选择要导出的数据").FontSize(textSize(c, fontHeading)).FontWeight(600)
-			ui.Text(c, "每份词库单独保存为文本；导入时只替换所选类别").Wrap().TextColor(colors(c).muted)
-			ui.Column(c).Gap(12).Children(func() {
-				for i, part := range backupParts {
-					ui.Column(c).Key("export-" + part.ID).Gap(4).Children(func() {
-						checkbox(c, &s.exportParts[i], part.Title).Label("导出" + part.Title)
-						if part.Detail != "" {
-							ui.Text(c, part.Detail).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).Wrap().Padding(0, 0, 0, 28)
-						}
-					})
-				}
+		ui.Column(c).Gap(space4).Width(confirmDialogWidth).MaxWidthPercent(100).Children(func() {
+			ui.Column(c).Gap(space2).Children(func() {
+				ui.Text(c, "选择要导出的数据").FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
+				ui.Text(c, "每份词库单独保存为文本；导入时只替换所选类别").Wrap().LineHeight(1.5).TextColor(colors(c).muted)
 			})
-			ui.Field(c, "备份密码 可选", func() {
+			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().MaxHeight(confirmDialogBodyMaxHeight).Children(func() {
+				ui.Column(c).Gap(space3).FillWidth().Children(func() {
+					for i, part := range backupParts {
+						ui.Column(c).Key("export-" + part.ID).Gap(space1).Children(func() {
+							checkbox(c, &s.exportParts[i], part.Title).Label("导出" + part.Title)
+							if part.Detail != "" {
+								ui.Text(c, part.Detail).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap().Padding(0, 0, 0, 28)
+							}
+						})
+					}
+				})
+			})
+			ui.Field(c, "备份密码（可选）", func() {
 				ui.TextInput(c, &s.exportPassword).Password().Placeholder("留空则不加密").Label("导出备份密码").FillWidth()
 			}).FillWidth()
 			none := len(s.chosenExportParts()) == 0
 			if none {
-				ui.Text(c, "请至少选择一项").TextColor(c.Theme().Danger)
+				errorText(c, "请至少选择一项")
 			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
 				if ui.Button(c, "取消").Label("取消导出").Clicked() {
 					s.exportChoosing, s.exportPassword = false, ""
 				}
@@ -184,16 +211,18 @@ func (s *settings) exportDialog(c *ui.Context) {
 // unlockDialog 在导入已加密的备份文件时提示用户输入密码。
 func (s *settings) unlockDialog(c *ui.Context) {
 	ui.Modal(c, &s.unlockingRestore, func() {
-		ui.Column(c).Gap(16).Width(400).MaxWidthPercent(100).Children(func() {
-			ui.Text(c, "输入备份密码").FontSize(textSize(c, fontHeading)).FontWeight(600)
-			ui.Text(c, "备份文件 "+filepath.Base(s.lockedBackupPath)+" 已加密；请输入导出时设置的备份密码").Wrap().TextColor(colors(c).muted)
+		ui.Column(c).Gap(space4).Width(confirmDialogWidth).MaxWidthPercent(100).Children(func() {
+			ui.Column(c).Gap(space2).Children(func() {
+				ui.Text(c, "输入备份密码").FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
+				ui.Text(c, "备份文件 "+filepath.Base(s.lockedBackupPath)+" 已加密；请输入导出时设置的备份密码").Wrap().LineHeight(1.5).TextColor(colors(c).muted)
+			})
 			ui.Field(c, "备份密码", func() {
 				ui.TextInput(c, &s.restorePassword).Password().Placeholder("备份密码").Label("导入备份密码").FillWidth()
 			}).FillWidth()
 			if s.unlockError != "" {
-				ui.Text(c, s.unlockError).Wrap().TextColor(c.Theme().Danger)
+				errorText(c, s.unlockError)
 			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
 				if ui.Button(c, "取消").Label("取消解锁备份").Clicked() {
 					s.unlockingRestore = false
 					s.lockedBackupPath, s.restorePassword, s.unlockError = "", "", ""
@@ -311,11 +340,14 @@ func (s *settings) inspectSettingsBackupFile(path, password string) func() {
 		s.lockedBackupPath, s.unlockError = "", ""
 		s.restorePath = path
 		s.restorePassword = password
+		s.restoreHasSync = connection != nil
+		s.restoreNote = ""
 		s.restoreSummary = "文件：" + filepath.Base(path)
 		if connection != nil {
 			s.restoreSummary += "\n包含同步账号和计划；导入后会清空密码并暂停同步，请重新填写密码"
 		}
 		if response.Report != nil && response.Report.Note != "" {
+			s.restoreNote = response.Report.Note
 			s.restoreSummary += "\n备份内容：" + response.Report.Note
 		}
 		s.confirmRestore = true
@@ -356,6 +388,7 @@ func (s *settings) importLearningFromFile(path, password string) func() {
 		s.lockedBackupPath, s.restorePassword, s.unlockError = "", "", ""
 		s.words = resp.UserWords
 		s.wordsLoaded = true
+		s.pruneSelectedWords()
 		s.notice, _ = describe(resp.Report, "学习记录已合并")
 	}
 }

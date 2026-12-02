@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -50,6 +51,8 @@ const (
 	dateFormatPreviewHeight        float32 = 80
 	dictionaryConversionWidth      float32 = 560
 	dictionaryConversionBodyHeight float32 = 260
+	confirmDialogWidth             float32 = 440
+	confirmDialogBodyMaxHeight     float32 = 280
 )
 
 // 显式字号也跟随 Windows 的文字大小；Theme.Rem 已包含系统文字缩放。
@@ -99,6 +102,19 @@ func checkbox(c *ui.Context, checked *bool, label string) ui.Element {
 	var control ui.Element
 	ui.Themed(c, &theme).Background(ui.Transparent).Children(func() {
 		control = ui.Checkbox(c, checked, label)
+	})
+	return control
+}
+
+// checkboxState 支持未选、半选和全选三种状态；有选中项时使用品牌粉。
+func checkboxState(c *ui.Context, state *ui.CheckState, label string) ui.Element {
+	theme := *c.Theme()
+	if *state != ui.CheckOff && !c.Preferences().HighContrast {
+		theme.Accent, theme.AccentText = brandPink, inkOnPink
+	}
+	var control ui.Element
+	ui.Themed(c, &theme).Background(ui.Transparent).Children(func() {
+		control = ui.CheckboxState(c, state, label)
 	})
 	return control
 }
@@ -164,7 +180,11 @@ var icons = struct {
 	about:      solar("info-circle"),
 }
 
-var statusCheck = solar("check")
+var (
+	statusCheck        = solar("check")
+	pinBadgeIcon       = solar("pin")
+	paperclipBadgeIcon = solar("paperclip")
+)
 
 // navItem 是左边导航的一项：图标和名字；选中时浅灰底、字加粗。点了返回 true。
 func navItem(c *ui.Context, icon *ui.SVG, name string, chosen bool) bool {
@@ -355,9 +375,16 @@ func switchLine(c *ui.Context, title, desc string, value *bool, sub bool) bool {
 }
 
 // choose 是下拉框：value 存的是 ID，下拉框里显示名字。返回这一帧有没有改。
+// width <= 0 时填满容器宽度。
 func choose(c *ui.Context, label string, list []choice, value *string, width float32) bool {
 	name := nameOf(list, *value)
-	if ui.Select(c, &name, names(list)).Label(label).Width(width).MaxWidthPercent(100).Shrink(1).Changed() {
+	sel := ui.Select(c, &name, names(list)).Label(label).MaxWidthPercent(100).Shrink(1)
+	if width > 0 {
+		sel.Width(width)
+	} else {
+		sel.FillWidth()
+	}
+	if sel.Changed() {
 		*value = idOf(list, name)
 		return true
 	}
@@ -372,6 +399,65 @@ func hint(c *ui.Context, text string) {
 // caption 是面板内的一段说明或空状态文字。
 func caption(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
+}
+
+// errorText 统一错误提示的字号、行高与颜色。
+func errorText(c *ui.Context, text string) ui.Element {
+	return ui.Text(c, text).FontSize(textSize(c, fontCaption)).TextColor(c.Theme().Danger).LineHeight(1.5).Wrap()
+}
+
+// listPanel 用于可悬停、带批量操作和内部滚动的列表面板：行背景铺满面板宽度，文字与细线对齐 rowInset。
+func listPanel(c *ui.Context, fn func()) {
+	panel(c).Margin(space2, 0, 0, 0).Padding(space1, 0).Children(fn)
+}
+
+// insetDivider 画一条左右各留 rowInset 的分隔细线，与面板内文字对齐。
+func insetDivider(c *ui.Context) {
+	ui.Box(c).FillWidth().Height(1).Margin(0, rowInset).Background(colors(c).border)
+}
+
+type listBatchBarOptions struct {
+	shownCount, shownSelected, totalSelected int
+	selectAllText, selectAllLabel            string
+	clearLabel, deleteLabel                  string
+	disabled                                 bool
+	onToggleAll                              func(selectAll bool)
+	onClear                                  func()
+	onDelete                                 func()
+}
+
+// listBatchBar 统一列表顶部的批量操作栏：三态全选、已选数量、取消选择与右对齐删除选中。
+func listBatchBar(c *ui.Context, inset bool, opts listBatchBarOptions) {
+	p := colors(c)
+	hPad := float32(0)
+	if inset {
+		hPad = rowInset
+	}
+	state := ui.CheckOff
+	switch {
+	case opts.shownCount > 0 && opts.shownSelected == opts.shownCount:
+		state = ui.CheckOn
+	case opts.shownSelected > 0:
+		state = ui.CheckMixed
+	}
+	ui.Row(c).FillWidth().Padding(space3, hPad).Gap(space3).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
+			if checkboxState(c, &state, opts.selectAllText).Label(opts.selectAllLabel).Disabled(opts.disabled || opts.shownCount == 0).Changed() {
+				if opts.onToggleAll != nil {
+					opts.onToggleAll(state == ui.CheckOn)
+				}
+			}
+			if opts.totalSelected > 0 {
+				ui.Text(c, fmt.Sprintf("已选 %d 条", opts.totalSelected)).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
+				if ui.Button(c, "取消选择").Label(opts.clearLabel).Disabled(opts.disabled).Clicked() && opts.onClear != nil {
+					opts.onClear()
+				}
+			}
+		})
+		if ui.Button(c, "删除选中").Label(opts.deleteLabel).Disabled(opts.disabled || opts.totalSelected == 0).Clicked() && opts.onDelete != nil {
+			opts.onDelete()
+		}
+	})
 }
 
 // keyCap 画一个按键的样子（快捷键页和短语编码用）。
@@ -389,4 +475,54 @@ func onIntent(c *ui.Context, item ui.Element, fn func()) {
 		target = 1
 	}
 	ui.Row(c).Shrink(0).Opacity(item.Animate("intent", target, revealDuration)).Children(fn)
+}
+
+// confirmDialogBody 是统一的确认弹窗骨架：标题 17/600、正文区与右对齐操作按钮；
+// 返回 0（取消或 Esc/点击遮罩关闭）、1（确认）或 -1（仍打开/未打开）。
+func confirmDialogBody(c *ui.Context, open *bool, title, cancelLabel, confirmLabel string, body func()) int {
+	if !*open {
+		return -1
+	}
+	chosen := -1
+	modal := ui.Modal(c, open, func() {
+		ui.Column(c).Gap(space4).Width(confirmDialogWidth).MaxWidthPercent(100).Children(func() {
+			ui.Text(c, title).FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
+			if body != nil {
+				ui.Column(c).Gap(space3).FillWidth().Children(body)
+			}
+			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
+				if ui.Button(c, cancelLabel).Clicked() {
+					chosen = 0
+				}
+				if ui.PrimaryButton(c, confirmLabel).AutoFocus().Clicked() {
+					chosen = 1
+				}
+			})
+		})
+	})
+	if chosen >= 0 {
+		*open = false
+		return chosen
+	}
+	if modal.Dismissed() {
+		return 0
+	}
+	return -1
+}
+
+// confirmDialog 用于带一段说明文字的二次确认弹窗，避免系统默认 AlertDialog 过窄拥挤。
+func confirmDialog(c *ui.Context, open *bool, title, message, cancelLabel, confirmLabel string) int {
+	return confirmDialogBody(c, open, title, cancelLabel, confirmLabel, func() {
+		if message != "" {
+			ui.Text(c, message).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
+		}
+	})
+}
+
+// dialogInfoItem 在弹窗内按纯排版分组展示一条只读信息（小标题 + 次要文字，不套底色框）。
+func dialogInfoItem(c *ui.Context, label, value string) {
+	ui.Column(c).Key("dialog-info-" + label).Gap(space1).FillWidth().Children(func() {
+		ui.Text(c, label).FontSize(textSize(c, fontCaption)).FontWeight(600)
+		ui.Text(c, value).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
+	})
 }

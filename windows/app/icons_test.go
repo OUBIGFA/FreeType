@@ -15,6 +15,7 @@ func TestSolarIconsRender(t *testing.T) {
 		"features": icons.features, "shortcuts": icons.shortcuts, "dicts": icons.dicts,
 		"phrases": icons.phrases, "common": icons.common, "learned": icons.learned,
 		"stats": icons.stats, "sync": icons.sync, "about": icons.about, "statusCheck": statusCheck,
+		"pinBadge": pinBadgeIcon, "paperclipBadge": paperclipBadgeIcon,
 	}
 	// ui.Icon 只用图形覆盖范围着色，这里用 Image 统计覆盖到的像素即可，颜色不参与判断。
 	textColor := color.NRGBA{R: 0x20, G: 0x80, B: 0xd0, A: 0xff}

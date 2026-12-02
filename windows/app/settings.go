@@ -147,6 +147,8 @@ type settings struct {
 	resetting                   bool
 	confirmRestore              bool
 	restorePath, restoreSummary string
+	restoreNote                 string
+	restoreHasSync              bool
 	// 一键导出：正在选要导出的数据；exportParts 和 backupParts 一一对应（空：全选）。
 	exportChoosing                    bool
 	exportParts                       []bool
@@ -261,6 +263,7 @@ func (s *settings) refresh() {
 			}
 			if phraseErr == nil {
 				s.phrases = phrases.QuickPhrases
+				s.pruneSelectedPhrases()
 			} else {
 				s.notice = "读取快捷短语失败：" + phraseErr.Error()
 			}
@@ -570,6 +573,7 @@ func (s *settings) importPhrases() {
 			}
 			if listErr == nil {
 				s.phrases = list.QuickPhrases
+				s.pruneSelectedPhrases()
 			} else {
 				s.notice = "刷新快捷短语失败：" + listErr.Error()
 			}
@@ -596,6 +600,7 @@ func (s *settings) savePhrases(phrases []QuickPhrase, done func()) {
 			} else {
 				// 保存请求已完整验证；直接接纳这份列表，避免后续刷新失败丢失界面状态。
 				s.phrases = phrases
+				s.pruneSelectedPhrases()
 				done()
 			}
 		}
@@ -669,6 +674,7 @@ func (s *settings) loadWords() {
 				return
 			}
 			s.words = resp.UserWords
+			s.pruneSelectedWords()
 		}
 	})
 }
@@ -683,6 +689,7 @@ func (s *settings) forgetWords(words []string) {
 				return
 			}
 			s.words = resp.UserWords
+			s.pruneSelectedWords()
 			if len(words) == 1 {
 				s.notice = "已删除 " + words[0] + " 的学习记录"
 			} else {
@@ -710,6 +717,7 @@ func (s *settings) addWord() {
 			s.newWord, s.newPinyin = "", ""
 			s.words = resp.UserWords
 			s.wordsLoaded = true
+			s.pruneSelectedWords()
 			added := word
 			if resp.Report != nil && resp.Report.Note != "" {
 				added = resp.Report.Note
@@ -728,9 +736,42 @@ func (s *settings) clearLearned() {
 				return
 			}
 			s.words = nil
+			s.selectedWords = map[string]bool{}
 			s.notice = "已清空学习记录"
 		}
 	})
+}
+
+func phraseSelectionKey(ph QuickPhrase) string { return ph.Code + "\t" + ph.Text }
+
+func (s *settings) pruneSelectedPhrases() {
+	if len(s.selectedPhrases) == 0 {
+		return
+	}
+	valid := make(map[string]bool, len(s.phrases))
+	for _, ph := range s.phrases {
+		valid[phraseSelectionKey(ph)] = true
+	}
+	for key := range s.selectedPhrases {
+		if !valid[key] {
+			delete(s.selectedPhrases, key)
+		}
+	}
+}
+
+func (s *settings) pruneSelectedWords() {
+	if len(s.selectedWords) == 0 {
+		return
+	}
+	valid := make(map[string]bool, len(s.words))
+	for _, w := range s.words {
+		valid[w.Word] = true
+	}
+	for key := range s.selectedWords {
+		if !valid[key] {
+			delete(s.selectedWords, key)
+		}
+	}
 }
 
 func (s *settings) clearClipboard() {

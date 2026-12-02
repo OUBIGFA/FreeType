@@ -17,7 +17,7 @@ func (s *settings) commonPage(c *ui.Context) {
 					ui.TextArea(c, &s.newCommon).Padding(space2, scrollGutter, space2, space3).Label("常用语内容").Placeholder("输入常用语，支持多行").Height(80)
 				})
 				if s.commonError != "" {
-					ui.Text(c, s.commonError).TextColor(c.Theme().Danger).Wrap()
+					errorText(c, s.commonError)
 				}
 				if ui.PrimaryButton(c, "添加常用语").AlignSelf(ui.Start).Disabled(s.commonBusy).Clicked() {
 					s.addCommonPhrase()
@@ -40,7 +40,7 @@ func (s *settings) commonPage(c *ui.Context) {
 	listHeader(c, fmt.Sprintf("常用语 %d 条", len(s.common)), func() {
 		ui.SearchField(c, &s.commonQuery).Label("搜索常用语").Placeholder("搜索常用语").Width(240).MaxWidthPercent(100).Shrink(1)
 	})
-	section(c, "", func() {
+	listPanel(c, func() {
 		s.settingBlock(c, "common/全部常用语", func() {
 			var shown []int
 			query := strings.ToLower(strings.TrimSpace(s.commonQuery))
@@ -54,19 +54,30 @@ func (s *settings) commonPage(c *ui.Context) {
 				if query != "" {
 					title = "没有匹配的常用语"
 				}
-				row(c, title, "在上方添加内容，或导入已有文件", nil)
+				ui.Column(c).FillWidth().Padding(0, rowInset).Children(func() {
+					row(c, title, "在上方添加内容，或导入已有文件", nil)
+				})
 				return
 			}
+			p := colors(c)
 			remove := -1
 			ui.List(c, nil, len(shown), func(k int) {
 				i := shown[k]
-				item := ui.Row(c).Padding(0, scrollGutter, 0, 0).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
-				item.Children(func() {
-					ui.Text(c, preview(s.common[i])).Grow(1).Basis(0).MinWidth(0).Shrink(1).SingleLine().Tooltip(s.common[i])
-					onIntent(c, item, func() {
-						if ui.Button(c, "删除").Label(fmt.Sprintf("删除常用语 %d", i+1)).Disabled(s.commonBusy).Clicked() {
-							remove = i
-						}
+				ui.Column(c).FillWidth().Children(func() {
+					if k > 0 {
+						insetDivider(c)
+					}
+					item := ui.Row(c).FillWidth().Padding(0, rowInset).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
+					if item.Hovered() {
+						item.Background(p.cardHover)
+					}
+					item.Children(func() {
+						ui.Text(c, preview(s.common[i])).Grow(1).Basis(0).MinWidth(0).Shrink(1).SingleLine().Tooltip(s.common[i])
+						onIntent(c, item, func() {
+							if ui.Button(c, "删除").Label(fmt.Sprintf("删除常用语 %d", i+1)).Disabled(s.commonBusy).Clicked() {
+								remove = i
+							}
+						})
 					})
 				})
 			}).MaxHeight(phraseRow * maxPhraseRows)

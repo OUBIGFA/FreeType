@@ -222,8 +222,9 @@ func (s *settings) searchPage(c *ui.Context) {
 	pageHeader(c, "搜索设置", "")
 	found := findSettings(s.settingQuery)
 	if len(found) == 0 {
-		ui.Text(c, "没有找到相关设置").Padding(space4, rowInset, 0, rowInset)
-		hint(c, "试试更短的关键词，或从侧边栏选择设置页面")
+		section(c, "", func() {
+			row(c, "没有找到相关设置", "试试更短的关键词，或从侧边栏选择设置页面", nil)
+		})
 		return
 	}
 	// 全部结果放在一块面板里，用细线分隔，不给每条结果单独画卡片。
@@ -281,9 +282,21 @@ func (s *settings) showSetting(id string) bool { return s.locatedSetting == id }
 // 定位隐藏选项只改变显示，不替用户打开它的前提开关。
 func (s *settings) unavailableReason(id string) string {
 	switch id {
+	case "candidates/整句编辑区位置":
+		if !s.config.SentenceEditor {
+			return "请先开启整句编辑区"
+		}
 	case "candidates/选中底色块", "candidates/自定义配色":
 		if s.config.CandidateStyle != "custom" {
 			return "请先将候选皮肤设为「自定义配色」"
+		}
+	case "general/自定义代理前缀":
+		if s.proxySelection != "custom" {
+			return "请先将更新与下载代理设为「自定义代理」"
+		}
+	case "features/日期格式":
+		if !s.config.DateTime {
+			return "请先开启日期时间"
 		}
 	case "typing/双拼方案":
 		if !s.config.Shuangpin {

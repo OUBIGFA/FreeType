@@ -69,7 +69,7 @@ func (s *settings) enhancementRow(c *ui.Context) {
 				s.openLink("https://github.com/" + m.repo)
 			}
 		})
-		if ui.AlertDialog(c, &v.confirmDelete, "删除 "+m.name+" 模型", "关闭此模型并将下载文件移到回收站", "取消", "删除") == 1 {
+		if confirmDialog(c, &v.confirmDelete, "删除 "+m.name+" 模型", "关闭此模型并将下载文件移到回收站", "取消", "删除") == 1 {
 			s.modelAction(i, "remove")
 		}
 	}

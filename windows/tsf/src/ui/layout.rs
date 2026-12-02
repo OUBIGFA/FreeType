@@ -28,53 +28,144 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
         }
         let mut y = pad;
         let mut width = 0;
+        let mut sentence_footer_title: Option<String> = None;
         if let Some(sentence) = &view.sentence {
             let limit = if view.available_width > 0 {
-                view.available_width - 2 * pad
+                view.available_width - pad
             } else {
                 s(900.0)
             };
+            let chip_px = s(8.0);
+            let chip_gap = s(4.0);
+            let row_gap = s(4.0);
             let mut x = pad;
             let height = fonts.main.text("中")?.size.cy + s(8.0);
             for (i, b) in sentence.blocks.iter().enumerate() {
                 let text = fonts.main.text(&b.text)?;
-                let w = text.size.cx + s(14.0);
+                let w = text.size.cx + 2 * chip_px;
                 if x > pad && x + w > limit {
                     x = pad;
-                    y += height + s(3.0);
+                    y += height + row_gap;
                 }
                 let area = rect(x, y, w, height);
                 out.sentence_hits.push((area, b.to));
-                out.parts.push(Piece::new(
-                    Part::Sentence(i),
-                    text.clone(),
-                    (x + s(7.0)) as f32,
-                    text.centered_y(&area),
-                ));
-                x += w + s(3.0);
-                width = width.max(x);
-            }
-            y += height + s(4.0);
-            // The raw-key row is the pointer equivalent of keyboard caret editing.
-            let mut x = pad;
-            for (at, ch) in sentence.raw.char_indices() {
-                let text = fonts.small.text(&ch.to_string())?;
-                let w = text.size.cx.max(s(7.0));
-                if x > pad && x + w > limit {
-                    x = pad;
-                    y += text.size.cy + s(4.0);
-                }
-                let area = rect(x, y, w, text.size.cy + s(4.0));
-                out.letter_hits.push((area, at + ch.len_utf8()));
+                let (tx, ty) = text.centered_in(&area);
                 out.parts
-                    .push(Piece::new(Part::Letter, text, x as f32, y as f32));
-                x += w;
-                width = width.max(x);
+                    .push(Piece::new(Part::Sentence(i), text.clone(), tx, ty));
+                width = width.max(area.right - pad);
+                x += w + chip_gap;
             }
-            y += fonts.small.text("a")?.size.cy + s(7.0);
+            y += height + s(6.0);
+            // The raw-key row is the pointer equivalent of keyboard caret editing.
+            let focused_span = sentence
+                .blocks
+                .iter()
+                .find(|b| b.focused)
+                .map(|b| (b.from, b.to));
+            let block_starts: Vec<usize> = sentence
+                .blocks
+                .iter()
+                .map(|b| b.from)
+                .filter(|&from| from > 0)
+                .collect();
+            let raw_x = pad + s(2.0);
+            let mut x = raw_x;
+            let letter_h = fonts.small.text("a")?.size.cy;
+            let box_h = letter_h + s(4.0);
+            let caret_w = s(1.5).max(1);
+            let mut focus_run: Option<RECT> = None;
+            if !sentence.raw.is_empty() && sentence.cursor == Some(0) {
+                out.sentence_caret = Some(rect(raw_x - caret_w, y + s(2.0), caret_w, letter_h));
+            }
+            for (at, ch) in sentence.raw.char_indices() {
+                let in_focus = focused_span.is_some_and(|(from, to)| at >= from && at < to);
+                if at > 0 && block_starts.contains(&at) && x > raw_x {
+                    if !in_focus {
+                        if let Some(run) = focus_run.take() {
+                            out.sentence_focus_raw.push(run);
+                        }
+                    }
+                    x += s(4.0);
+                }
+                let text = fonts.small.text(&ch.to_string())?;
+                let w = text.size.cx.max(s(4.0));
+                if x > raw_x && x + w > limit {
+                    if let Some(run) = focus_run.take() {
+                        out.sentence_focus_raw.push(run);
+                    }
+                    x = raw_x;
+                    y += box_h + s(2.0);
+                }
+                let area = rect(x, y, w, box_h);
+                out.letter_hits.push((area, at + ch.len_utf8()));
+                let (lx, ly) = text.centered_in(&area);
+                out.parts.push(Piece::new(Part::Letter(at), text, lx, ly));
+                if in_focus {
+                    let run_right = area.right + s(2.0);
+                    match &mut focus_run {
+                        Some(run) => run.right = run_right,
+                        None => {
+                            focus_run = Some(rect(
+                                (area.left - s(2.0)).max(pad),
+                                area.top,
+                                run_right - (area.left - s(2.0)).max(pad),
+                                box_h,
+                            ));
+                        }
+                    }
+                } else if let Some(run) = focus_run.take() {
+                    out.sentence_focus_raw.push(run);
+                }
+                if sentence.cursor == Some(at + ch.len_utf8()) {
+                    out.sentence_caret =
+                        Some(rect(area.right, area.top + s(2.0), caret_w, letter_h));
+                }
+                width = width.max(area.right - pad);
+                x += w;
+            }
+            if let Some(run) = focus_run.take() {
+                out.sentence_focus_raw.push(run);
+            }
+            if sentence.cursor.is_none() && view.candidates.is_empty() {
+                if let Some(hint_str) = view.title.as_deref().filter(|t| !t.is_empty()) {
+                    let hint = fonts.caption.text(hint_str)?;
+                    let hint_gap = s(12.0);
+                    if x + hint_gap + hint.size.cx <= limit {
+                        let hx = x + hint_gap;
+                        let hy = hint.centered_y(&rect(hx, y, hint.size.cx, box_h));
+                        width = width.max(hx + hint.size.cx - pad);
+                        out.parts.push(Piece::new(Part::Title, hint, hx as f32, hy));
+                        y += box_h;
+                    } else {
+                        y += box_h + s(4.0);
+                        width = width.max(raw_x + hint.size.cx - pad);
+                        let hy = y as f32;
+                        y += hint.size.cy;
+                        out.parts
+                            .push(Piece::new(Part::Title, hint, raw_x as f32, hy));
+                    }
+                } else {
+                    y += box_h;
+                }
+            } else {
+                sentence_footer_title = view.title.clone().filter(|t| !t.is_empty());
+                y += box_h + s(6.0);
+                if !view.candidates.is_empty() {
+                    let div_h = s(1.0).max(1);
+                    out.sentence_divider = Some(rect(pad, y, 0, div_h));
+                    y += div_h + s(6.0);
+                }
+            }
         }
         for (text, part) in [
-            (view.title.clone().unwrap_or_default(), Part::Title),
+            (
+                if view.sentence.is_some() {
+                    String::new()
+                } else {
+                    view.title.clone().unwrap_or_default()
+                },
+                Part::Title,
+            ),
             (view.preedit.clone(), Part::Preedit),
         ] {
             if text.is_empty() {
@@ -96,8 +187,10 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
         }
         let line = fonts.main.text("中")?.size.cy;
         let item_pad = s(6.0);
+        let icon_size = ((view.font_size.max(12) as f32 * 0.72).max(11.0) * scale).round() as i32;
+        let icon_gap = s(4.0);
         // 排版结果保留到绘制时使用；emoji 回退字体可能比中文行高，不能按“中”的高度裁切。
-        let texts: Vec<(Option<Text>, Text)> = view
+        let texts: Vec<(Option<Text>, Text, Option<BadgeIcon>)> = view
             .candidates
             .iter()
             .enumerate()
@@ -108,9 +201,19 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 } else {
                     Some(fonts.small.text(&label)?)
                 };
-                let mut display = match view.badges.get(i).filter(|badge| !badge.is_empty()) {
-                    Some(badge) => format!("{text} {badge}"),
-                    None => text.clone(),
+                let badge = view
+                    .badges
+                    .get(i)
+                    .map(String::as_str)
+                    .filter(|s| !s.is_empty());
+                let badge_icon = match badge {
+                    Some("📌") => Some(BadgeIcon::Pin),
+                    Some("📎") => Some(BadgeIcon::Paperclip),
+                    _ => None,
+                };
+                let mut display = match (badge, badge_icon) {
+                    (Some(badge), None) => format!("{text} {badge}"),
+                    _ => text.clone(),
                 };
                 if let Some(annotation) = view.annotations.get(i).filter(|s| !s.is_empty()) {
                     display.push_str("  ·  ");
@@ -118,7 +221,12 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 }
                 // 长释义不能把窗口撑出屏幕；仅截断显示，不改变服务端的提交文字。
                 if view.available_width > 0 {
-                    let budget = (view.available_width - 4 * pad - s(32.0)).max(s(80.0));
+                    let reserve = if badge_icon.is_some() {
+                        icon_gap + icon_size
+                    } else {
+                        0
+                    };
+                    let budget = (view.available_width - 4 * pad - s(32.0) - reserve).max(s(80.0));
                     if fonts.main.text(&display)?.size.cx > budget {
                         let chars: Vec<_> = display.chars().collect();
                         let (mut low, mut high) = (0, chars.len());
@@ -134,12 +242,12 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                         display = chars[..low].iter().collect::<String>() + "…";
                     }
                 }
-                Ok((label, fonts.main.text(&display)?))
+                Ok((label, fonts.main.text(&display)?, badge_icon))
             })
             .collect::<Result<_>>()?;
         // 序号和正文分别按实际字形居中，只需为最高的墨迹留出空间。
         let ink_height = |text: &Text| text.ink.bottom - text.ink.top;
-        let tallest = texts.iter().fold(0, |height, (label, body)| {
+        let tallest = texts.iter().fold(0, |height, (label, body, _)| {
             height
                 .max(ink_height(body))
                 .max(label.as_ref().map_or(0, ink_height))
@@ -153,17 +261,25 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
         } else {
             (line + s(6.0)).max(tallest + s(2.0))
         };
-        // 一个候选的内容从标号的墨迹左边到正文的墨迹右边，两头留一样的空；
+        // 一个候选的内容从标号的墨迹左边到正文的墨迹右边（含矢量角标），两头留一样的空；
         // 标号和正文之间照字体自己的字距再加一点
-        let content = |(label, body): &(Option<Text>, Text)| match label {
-            Some(label) => label.size.cx - label.ink.left + s(4.0) + body.ink.right,
-            None => body.ink.right - body.ink.left,
+        let content = |(label, body, icon): &(Option<Text>, Text, Option<BadgeIcon>)| {
+            let base = match label {
+                Some(label) => label.size.cx - label.ink.left + s(4.0) + body.ink.right,
+                None => body.ink.right - body.ink.left,
+            };
+            if icon.is_some() {
+                base + icon_gap + icon_size
+            } else {
+                base
+            }
         };
-        let item_width = |item: &(Option<Text>, Text)| item_pad + content(item) + item_pad;
+        let item_width =
+            |item: &(Option<Text>, Text, Option<BadgeIcon>)| item_pad + content(item) + item_pad;
         // 格子里（表情面板）色块比内容宽，内容放中间；横排时色块正好包住内容；竖排靠左
         let centered = view.panel == Panel::Grid;
         let place = |out: &mut Layout, i: usize, x: i32, y: i32, w: i32| {
-            let (label, body) = &texts[i];
+            let (label, body, icon) = &texts[i];
             let item = rect(x, y, w, h);
             out.items.push(item);
             let spare = if centered {
@@ -190,6 +306,12 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 left,
                 body.centered_y(&item),
             ));
+            if let Some(icon) = *icon {
+                let ix = (left + body.ink.right as f32).round() as i32 + icon_gap;
+                let iy = (item.top + item.bottom - icon_size) / 2;
+                out.badge_icons
+                    .push((i, icon, rect(ix, iy, icon_size, icon_size)));
+            }
         };
         let prev = fonts.main.text("‹")?;
         let next = fonts.main.text("›")?;
@@ -277,8 +399,22 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 y += h;
             }
         }
+        if let Some(footer) = sentence_footer_title {
+            if !texts.is_empty() {
+                y += s(4.0);
+            }
+            let cap = fonts.caption.text(&footer)?;
+            let fx = pad + s(2.0);
+            out.parts
+                .push(Piece::new(Part::Title, cap.clone(), fx as f32, y as f32));
+            width = width.max(fx + cap.size.cx - pad);
+            y += cap.size.cy;
+        }
         out.width = width.max(s(40.0)) + 2 * pad;
         out.height = y + pad;
+        if let Some(div) = &mut out.sentence_divider {
+            div.right = out.width - pad;
+        }
     }
     Ok(out)
 }

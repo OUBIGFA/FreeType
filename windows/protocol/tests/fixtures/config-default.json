@@ -81,7 +81,7 @@
   "page_keys": 1,
   "page_size": 7,
   "pick_char": true,
-  "pin_badge": "paperclip",
+  "pin_badge": "pushpin",
   "predict_arrows": true,
   "predict_digits": false,
   "predict_double_space": true,

@@ -104,3 +104,139 @@ func TestDictionaryScrollbarClearsWeights(t *testing.T) {
 		saveUIFrame(t, fmt.Sprintf("dictionary-scroll-%.1f", scale), view)
 	}
 }
+
+func TestBatchSelectionTriStateRowClickAndStaleCleanup(t *testing.T) {
+	// 学到的词：点击行文字勾选、三态全选/反选、单条删除后清理选中集合、确认弹窗显示数量。
+	state, b := newTestSettings()
+	state.page = "learned"
+	state.wordsLoaded = true
+	state.words = []UserWord{
+		{Word: "输入法", Pinyin: "shu ru fa", Freq: 3000},
+		{Word: "霜频阁", Pinyin: "shuang pin ge", Freq: 30000},
+	}
+	b.words = append([]UserWord(nil), state.words...)
+	view := ui.NewTester(state.view, 1000, 1200)
+	view.Frame()
+
+	// 点击行内拼音区域即可切换勾选，不必精确点中 16px 复选框。
+	if err := view.Click("shu ru fa"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !state.selectedWords["输入法"] || len(state.selectedWords) != 1 {
+		t.Fatalf("点击学习词行应切换勾选：%+v", state.selectedWords)
+	}
+	if !view.HasText("已选 1 条") || !view.HasText("取消选择") {
+		t.Fatalf("部分选中时应显示已选数量与取消选择：%q", view.Texts())
+	}
+	saveUIFrame(t, "learned-selected-mixed", view)
+
+	// 确认删除弹窗应包含选中的条数。
+	if err := view.Click("删除选中学习词"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !view.HasText("删除选中的 1 个词的学习记录和搭配；可用学习备份恢复") {
+		t.Fatalf("学习词批量删除弹窗应显示选中数量：%q", view.Texts())
+	}
+	if err := view.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+
+	// 从混选状态点一次「全选当前学习词」应全选全部可见词条；再点一次取消全选。
+	if err := view.Click("全选当前学习词"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.selectedWords) != 2 || !view.HasText("已选 2 条") {
+		t.Fatalf("三态全选应选中全部 2 条：%v %q", state.selectedWords, view.Texts())
+	}
+	if err := view.Click("全选当前学习词"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.selectedWords) != 0 || view.HasText("取消选择") {
+		t.Fatalf("再次点击全选应清空当前结果勾选：%v %q", state.selectedWords, view.Texts())
+	}
+
+	// 单条删除已勾选词条后，selectedWords 不得残留陈旧勾选。
+	if err := view.Click("shu ru fa"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if err := view.Click("删除 输入法"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.selectedWords) != 0 || view.HasText("已选") {
+		t.Fatalf("单条删除后应清理失效选中项：%v %q", state.selectedWords, view.Texts())
+	}
+
+	// 快捷短语：行点击勾选、三态全选、取消选择与陈旧选中清理。
+	state.phrases = []QuickPhrase{
+		{Code: "dz", Text: "北京市", Weight: 10},
+		{Code: "yx", Text: "test@example.com", Weight: 20},
+	}
+	b.phrases = append([]QuickPhrase(nil), state.phrases...)
+	state.page = "phrases"
+	view.Frame()
+	if err := view.Click("北京市"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !state.selectedPhrases[phraseSelectionKey(state.phrases[0])] || !view.HasText("已选 1 条") {
+		t.Fatalf("点击短语行应切换勾选：%v %q", state.selectedPhrases, view.Texts())
+	}
+	saveUIFrame(t, "phrases-selected-mixed", view)
+	if err := view.Click("取消选择短语"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.selectedPhrases) != 0 {
+		t.Fatalf("点击取消选择应清空短语勾选：%v", state.selectedPhrases)
+	}
+	if err := view.Click("全选当前短语"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.selectedPhrases) != 2 {
+		t.Fatalf("全选短语失败：%v", state.selectedPhrases)
+	}
+	if err := view.Click("删除 dz 1"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.selectedPhrases) != 1 || state.selectedPhrases[phraseSelectionKey(state.phrases[0])] == false {
+		t.Fatalf("删除单条短语后应仅保留仍存在的选中项：%v", state.selectedPhrases)
+	}
+
+	// 词库浏览：点击行文字切换勾选与取消选择。
+	state.page = "dicts"
+	state.dictionaryName = "专业词库"
+	state.dictionaryPage = &DictionaryPage{
+		Dictionary: Dictionary{Name: "专业词库", Entries: 2, Enabled: true},
+		Total:      2,
+		Entries: []DictionaryEntry{
+			{Word: "研究", Pinyin: "yan jiu", Weight: 1000},
+			{Word: "临床试验", Pinyin: "lin chuang shi yan", Weight: 800},
+		},
+	}
+	state.dictionarySelected = map[string]bool{}
+	view = ui.NewTester(state.dictionaryBrowser, 1000, 900)
+	view.Frame()
+	if err := view.Click("yan jiu"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !state.dictionarySelected[dictionaryEntryKey(state.dictionaryPage.Entries[0])] || !view.HasText("已选 1 条") {
+		t.Fatalf("点击词库行应切换勾选：%v %q", state.dictionarySelected, view.Texts())
+	}
+	if err := view.Click("取消选择词库词条"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if len(state.dictionarySelected) != 0 {
+		t.Fatalf("取消选择应清空词库勾选：%v", state.dictionarySelected)
+	}
+}

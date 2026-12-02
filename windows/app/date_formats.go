@@ -61,19 +61,21 @@ func (s *settings) submitDateFormats(save bool) {
 func (s *settings) dateFormatsDialog(c *ui.Context) {
 	ui.Modal(c, &s.dateFormatsOpen, func() {
 		ui.Column(c).Gap(space3).Width(dateFormatDialogWidth).MaxWidthPercent(100).Children(func() {
-			ui.Text(c, "日期格式").FontSize(textSize(c, fontHeading)).FontWeight(600)
-			caption(c, "每行一个格式；选用次数相同时按行顺序排列")
+			ui.Column(c).Gap(space1).Children(func() {
+				ui.Text(c, "日期格式").FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
+				caption(c, "每行一个格式；选用次数相同时按行顺序排列")
+			})
 			ui.TextArea(c, &s.dateFormatsText).Padding(space2, scrollGutter, space2, space3).Label("日期格式列表").Height(dateFormatEditorHeight)
 			caption(c, "%Y 年　%m 月　%d 日　%H 时　%M 分　%S 秒；%-m、%-d 不补零；{星期} 显示一至日")
 			if s.dateFormatsError != "" {
-				ui.Text(c, s.dateFormatsError).Wrap().TextColor(c.Theme().Danger)
+				errorText(c, s.dateFormatsError)
 			}
 			if s.dateFormatsPreview != "" {
-				ui.Scroll(c).Padding(0, scrollGutter, 0, 0).Height(dateFormatPreviewHeight).FillWidth().Children(func() {
-					ui.Text(c, s.dateFormatsPreview).Wrap().FontSize(textSize(c, fontCaption))
+				ui.Scroll(c).Padding(space2, scrollGutter, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).border).Height(dateFormatPreviewHeight).FillWidth().Children(func() {
+					ui.Text(c, s.dateFormatsPreview).Wrap().FontSize(textSize(c, fontCaption)).LineHeight(1.5)
 				})
 			}
-			ui.Row(c).Gap(space2).Justify(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Children(func() {
 				if ui.Button(c, "恢复默认格式").Disabled(s.dateFormatsBusy).Clicked() {
 					s.dateFormatsText = strings.Join(defaultConfig().DateFormats, "\n")
 					s.dateFormatsError, s.dateFormatsPreview = "", ""
