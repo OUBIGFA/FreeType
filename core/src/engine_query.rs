@@ -396,19 +396,24 @@ impl Engine {
             return out;
         }
         let context = model.context_tokens(&preceding);
+        // 一个未收录的字只有共享的 <unk> 概率。它不提供这个字的上下文证据。
         let scored: Vec<(usize, f64)> = order
             .iter()
             .take(limit)
+            .filter(|&&i| {
+                let mut chars = paths[i].text.chars();
+                !matches!((chars.next(), chars.next()), (Some(ch), None) if !model.knows(ch))
+            })
             .map(|&i| (i, model.score(&context, &paths[i].text)))
             .collect();
+        if scored.is_empty() {
+            return out;
+        }
         let best = scored.iter().map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
         let worst = scored.iter().map(|s| s.1).fold(f64::INFINITY, f64::min);
-        for &(i, s) in &scored {
-            out[i] = (s - best).max(-NNLM_FLOOR) as f32;
-        }
-        let rest = ((worst - best) - 2.0).max(-NNLM_FLOOR) as f32;
-        for &i in order.iter().skip(limit) {
-            out[i] = rest;
+        out.fill(((worst - best) - 2.0).max(-NNLM_FLOOR) as f32);
+        for (i, score) in scored {
+            out[i] = (score - best).max(-NNLM_FLOOR) as f32;
         }
         out
     }

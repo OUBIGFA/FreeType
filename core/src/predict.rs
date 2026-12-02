@@ -57,7 +57,7 @@ impl Engine {
     /// 词 → ln 词频。静态词库直接使用编译索引；内存词库只在第一次联想时建表。
     ///
     /// 只存词的哈希：存整个词要多占二三十 MB；两个词哈希相同只会让其中一个的词频不准。
-    fn word_prior(&self) -> &dyn crate::lexicon::PredictionIndex {
+    pub(crate) fn word_prior(&self) -> &dyn crate::lexicon::PredictionIndex {
         if let Some(prior) = self.base_lexicon.prediction_index() {
             return prior;
         }

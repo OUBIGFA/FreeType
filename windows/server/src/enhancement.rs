@@ -362,7 +362,14 @@ impl Native {
         let mut beam = vec![(String::new(), prefix.clone(), 0f32)];
         // Candidate generation is constrained by the existing dictionary's real
         // readings; it never emits unrelated free-form language-model text.
+        // 有完整双字词时先在已有候选中消歧，避免仅靠两个单字拼出未经词库支持的首选。
+        let whole_pair =
+            len == 2 && q.blocks.len() == 1 && q.blocks.first() == q.candidates.first();
         for choices in &q.letters {
+            if whole_pair {
+                beam.clear();
+                break;
+            }
             if latest.load(Ordering::Relaxed) != revision {
                 return Ok(None);
             }
@@ -384,7 +391,8 @@ impl Native {
             next.sort_by(|a, b| b.2.total_cmp(&a.2));
             next.truncate(width);
             if next.is_empty() {
-                return Ok(None);
+                beam.clear();
+                break;
             }
             self.ensure(&next.iter().map(|x| x.1.clone()).collect::<Vec<_>>())?;
             beam = next;

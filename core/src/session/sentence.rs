@@ -218,6 +218,37 @@ impl<'e> Session<'e> {
                     .rev()
                     .collect();
                 query.key = format!("{}\u{1d}{}", query.context, query.key);
+                // 同读音的整句只在首词不同、后文相同时比较该首词的选用次数。
+                // 限定模型的这段输入，普通候选和主动编辑的词块仍走原有路径。
+                if !self.sentence.edited {
+                    if let Some(block) = self.sentence.view.blocks.first().filter(|b| {
+                        b.from == 0 && b.to < self.input.len() && b.pinyin.contains(' ')
+                    }) {
+                        if let Some(tail) = top.text.strip_prefix(&block.text) {
+                            let raw = &self.input[..block.to];
+                            let at = crate::now_ms();
+                            let tail = engine.lexicon_form(tail);
+                            let length = block.pinyin.split_whitespace().count();
+                            let preferred = query
+                                .candidates
+                                .iter()
+                                .filter_map(|s| s.strip_suffix(tail.as_str()))
+                                .filter(|s| s.chars().count() == length)
+                                .map(|s| (s, engine.code_choice_heat(raw, s, at)))
+                                .filter(|(_, heat)| *heat >= crate::learn::MIN_PICK_HEAT)
+                                .max_by(|a, b| a.1.total_cmp(&b.1));
+                            if let Some((head, _)) = preferred {
+                                let head = head.to_owned();
+                                for (choices, ch) in query.letters.iter_mut().zip(head.chars()) {
+                                    *choices = vec![ch];
+                                }
+                                query.variants.clear();
+                                query.candidates.retain(|s| s.starts_with(&head));
+                                query.key.push_str(&format!("\u{1c}{head}"));
+                            }
+                        }
+                    }
+                }
                 if self.sentence.edited && !self.sentence.constrain(&mut query, engine) {
                     return;
                 }

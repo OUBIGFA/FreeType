@@ -34,6 +34,34 @@ impl crate::Engine {
     pub fn enhancement_backend(&self) -> Option<Arc<dyn Backend>> {
         self.enhancement.read().unwrap().clone()
     }
+    /// 自由组句只使用相对常见的单字读音。词库已有的整词另行送去评分，
+    /// 因而「南无」这类有词条支持的特殊读音仍可参与排序。
+    fn generation_letters(&self, reading: &str) -> Option<Vec<char>> {
+        let id = crate::syllable::Syllable::from_text(reading)?.id;
+        let found = self
+            .lexicon
+            .lookup_common(&[crate::SyllableQuery::Full { id, erhua: false }]);
+        let prior = self.word_prior();
+        let mut chars = Vec::new();
+        for entry in found {
+            let mut letters = entry.word.chars();
+            let (Some(ch), None) = (letters.next(), letters.next()) else {
+                continue;
+            };
+            // 当前读音不到这个字最常用读音的一成时，需要完整词条支持。
+            if prior
+                .log_frequency(&entry.word)
+                .is_some_and(|best| (entry.freq * 10.0).ln() < f64::from(best))
+            {
+                continue;
+            }
+            if !chars.contains(&ch) {
+                chars.push(ch);
+            }
+        }
+        Some(chars)
+    }
+
     pub fn enhancement_query(
         &self,
         raw: &str,
@@ -45,28 +73,10 @@ impl crate::Engine {
         if syllables.len() < 2 || syllables.len() > 96 || candidates.is_empty() {
             return None;
         }
-        let mut letters = Vec::new();
-        for s in &syllables {
-            let parsed = crate::syllable::Syllable::from_text(s)?;
-            let query = [crate::SyllableQuery::Full {
-                id: parsed.id,
-                erhua: false,
-            }];
-            let found = self.lexicon.lookup_common(&query);
-            let mut chars = Vec::new();
-            for entry in found {
-                let mut it = entry.word.chars();
-                if let (Some(ch), None) = (it.next(), it.next()) {
-                    if !chars.contains(&ch) {
-                        chars.push(ch);
-                    }
-                }
-            }
-            if chars.is_empty() {
-                return None;
-            }
-            letters.push(chars);
-        }
+        let letters = syllables
+            .iter()
+            .map(|s| self.generation_letters(s))
+            .collect::<Option<Vec<_>>>()?;
         let context = self.context();
         let key = format!(
             "{context}\u{1f}{raw}\u{1f}{pinyin}\u{1f}{}",
@@ -132,23 +142,10 @@ impl crate::Engine {
                     &reachable,
                 );
                 for reading in readings.into_iter().filter(|p| p != pinyin) {
-                    let mut options = Vec::new();
-                    for s in reading.split_whitespace() {
-                        let id = crate::syllable::Syllable::from_text(s)?.id;
-                        let mut chars = Vec::new();
-                        for entry in self
-                            .lexicon
-                            .lookup_common(&[crate::SyllableQuery::Full { id, erhua: false }])
-                        {
-                            let mut it = entry.word.chars();
-                            if let (Some(c), None) = (it.next(), it.next()) {
-                                if !chars.contains(&c) {
-                                    chars.push(c);
-                                }
-                            }
-                        }
-                        options.push(chars);
-                    }
+                    let options = reading
+                        .split_whitespace()
+                        .map(|s| self.generation_letters(s))
+                        .collect::<Option<Vec<_>>>()?;
                     if options.iter().all(|c| !c.is_empty()) {
                         variants.push((reading, options));
                     }

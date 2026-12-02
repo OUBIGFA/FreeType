@@ -630,3 +630,19 @@ fn equal_scores_are_ordered_by_text_in_every_engine() {
     sorted.sort();
     assert_eq!(words, sorted, "{first:?}");
 }
+
+#[test]
+fn unknown_single_characters_cannot_share_a_high_neural_score() {
+    let Some(path) = std::env::var_os("FREETYPE_TEST_NNLM") else {
+        return;
+    };
+    let e = engine("lie\t列\t153858\nlie\t劣\t5733\nlie\t颲\t972\nlie\t獵\t807\n");
+    e.load_nnlm(path).unwrap();
+    e.set_context("劣质软件");
+    let candidates = e.input("lie");
+    let at = |word: &str| candidates.iter().position(|c| c.text == word).unwrap();
+    assert!(
+        at("劣") < at("颲"),
+        "不认识的单字不应靠共享的未知字概率压过常用字"
+    );
+}

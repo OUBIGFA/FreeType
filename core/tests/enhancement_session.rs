@@ -327,3 +327,49 @@ fn same_text_with_a_corrected_reading_keeps_the_exact_first_candidate() {
     assert_eq!(after, before);
     assert_eq!(s.candidates()[0].pinyin, "ni hao");
 }
+
+#[test]
+fn free_generation_uses_common_readings_and_keeps_dictionary_phrases() {
+    let lex = MemoryLexicon::from_tsv_str(
+        "na\t那\t50000\nna\t南\t25\nnan\t南\t90000\nyang\t样\t80000\n\
+         yang\t阳\t60000\nna yang\t那样\t100000\nna wu\t南无\t9000\nwu\t无\t60000\n",
+    )
+    .unwrap();
+    let e = Engine::new(Arc::new(lex), Arc::new(BigramLm::default()));
+    e.set_enhancement(Some(Arc::new(Delayed::default())));
+    let q = e
+        .enhancement_query("nayang", "na yang", vec!["那样".into()])
+        .unwrap();
+    assert!(q.letters[0].contains(&'那'));
+    assert!(
+        !q.letters[0].contains(&'南'),
+        "不能用罕见的单字读音拼出新词"
+    );
+    let attested = e
+        .enhancement_query("nawu", "na wu", vec!["南无".into()])
+        .unwrap();
+    assert!(attested.candidates.contains(&"南无".to_string()));
+}
+
+#[test]
+fn model_preserves_the_learned_head_of_competing_compounds() {
+    let dict = "ji qi\t机器\t10000\nji qi\t集气\t4000\nfa\t阀\t1000\nji\t机\t1000\nji\t集\t1000\nqi\t器\t1000\nqi\t气\t1000\n";
+    let e = Engine::new(
+        Arc::new(MemoryLexicon::from_tsv_str(dict).unwrap()),
+        Arc::new(BigramLm::default()),
+    );
+    let d = Arc::new(Delayed::default());
+    e.set_enhancement(Some(d.clone()));
+    for _ in 0..2 {
+        e.record_code_choice("jiqi", "集气");
+    }
+    let mut s = Session::with_engine(&e);
+    for c in "jiqifa".chars() {
+        s.key(&Key::char(c));
+    }
+    let q = d.query.lock().unwrap().clone().unwrap();
+    assert!(q.candidates.iter().any(|s| s == "集气阀"));
+    assert_eq!(q.letters[0], vec!['集']);
+    assert_eq!(q.letters[1], vec!['气']);
+    assert!(s.candidates().iter().any(|c| c.text == "机器阀"));
+}
