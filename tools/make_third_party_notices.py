@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import zipfile
 
+from prepare_mygo import MODULE as MYGO_MODULE, prepare as prepare_mygo
 from make_default_data import TOOL_INPUTS, checked_download, sha256, source_snapshot
 from rime2tsv import parse_header, resolve_import
 
@@ -106,8 +107,9 @@ def collect_go(output):
     modules = {}
     for package in json_stream(run(["go", "list", "-deps", "-json=Module", "."], APP)):
         module = package.get("Module")
-        if module and not module.get("Main"):
-            if module.get("Replace"):
+        if module and not module.get("Main") and module["Path"] not in modules:
+            if module.get("Replace") and not (module["Path"] == MYGO_MODULE
+                    and Path(module["Dir"]).resolve() == prepare_mygo().resolve()):
                 raise ValueError("Review notices before using replaced Go modules")
             modules[module["Path"]] = module
     components = []

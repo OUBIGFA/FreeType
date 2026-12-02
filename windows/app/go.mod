@@ -37,3 +37,5 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
+
+replace github.com/egoist/mygo v0.10.0 => ../../.local/mygo-v0.10.0-tray-fe3ce7b45da8

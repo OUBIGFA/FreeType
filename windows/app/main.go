@@ -240,6 +240,7 @@ func (a *app) makeTray() {
 		ID:      "freetype",
 		Icon:    a.iconTray,
 		ToolTip: "FreeType 输入法",
+		Menu:    a.trayMenu(),
 	})
 	if err != nil {
 		log.Println("tray:", err)
@@ -248,12 +249,6 @@ func (a *app) makeTray() {
 	// 左键单击或双击托盘图标都直接打开设置；窗口已打开时只切到前台，不重复创建。
 	// 右键仍弹出菜单。mygo 在 Windows 上每次左键松开都会回调一次。
 	tray.OnClick(a.openSettings)
-	// mygo 的 Windows 11 菜单会另行放大字号和行距；这里让系统绘制，与语言栏一致。
-	tray.OnRightClick(func() {
-		if err := showTrayMenu(a.trayMenuItems()); err != nil {
-			log.Println("tray menu:", err)
-		}
-	})
 	a.tray = tray
 }
 

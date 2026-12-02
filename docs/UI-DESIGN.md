@@ -9,7 +9,8 @@
 | 设置窗口（含弹窗、搜索、统计） | `windows/app` | 全部按本文执行 |
 | 候选窗、整句编辑区、候选右键菜单 | `windows/tsf/src/ui` | 尺寸与定位锁定，见「锁定界面」；只按本文核对配色可读性 |
 | 悬浮状态栏、状态提示 | `windows/server/src/desktop.rs` | 同上 |
-| 托盘菜单、任务栏「中 / 英」按钮 | 系统原生菜单与图标 | 跟随 Windows，不自绘 |
+| 托盘右键菜单 | `windows/app/tray_menu_windows.go` | 使用 mygo 原生菜单。Windows 11 按弹出屏幕的 DPI 使用系统菜单字号，普通行高 24 DIP，放大文字时按需增高 |
+| 任务栏「中 / 英」按钮 | 系统原生菜单与图标 | 跟随 Windows |
 
 打字时出现的界面（候选窗、编辑区、状态栏、提示）以打字流畅为先：它们的位置、尺寸、排版和交互不因本文的视觉调整而改变，也不得让按键应答变慢、候选窗迟出或闪烁。
 
@@ -158,6 +159,10 @@
    ```powershell
    $env:FREETYPE_SNAPSHOT_DIR = "$PWD\_temp\<任务>\shots"
    $env:FREETYPE_UI_RESOURCES = "$PWD\windows\app\resources"
+   # 首次单独运行设置界面测试时，先用项目 Go 工具链准备 mygo 菜单补丁
+   $env:PATH = "$PWD\.local\toolchains\go1.27.4\bin;$env:PATH"
+   $env:GOPATH = "$PWD\.local\gopath"
+   python -X utf8 tools/prepare_mygo.py
    cd windows\app; ..\..\.local\toolchains\go1.27.4\bin\go.exe test -count=1 .
    ```
 

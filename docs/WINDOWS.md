@@ -466,13 +466,14 @@ powershell -File windows/build.ps1 -Version 0.1.0
 
 ```powershell
 cargo fmt --all --check
-gofmt -l windowspp
+gofmt -l windows/app
 cargo test -p wowtype-core --no-default-features
 cargo test -p freetype-protocol -p freetype-server -p freetype-tsf
 python -X utf8 tools/check_repo.py
 python -X utf8 -m unittest discover -s tests/repository -v
 python -X utf8 -m unittest discover -s tests/data -v
 python -X utf8 -m unittest discover -s tests/windows -v
+python -X utf8 tools/prepare_mygo.py
 cd windows\app; go vet ./...; go test ./...
 ```
 
