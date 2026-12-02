@@ -1101,6 +1101,11 @@ fn tool_frame(tool: &Tool, handled: bool) -> Frame {
         has_next: view.has_next,
         panel: view.panel,
         columns: view.columns,
+        tool_grid_rows: if view.panel == Panel::Grid {
+            tools::GRID_ROWS
+        } else {
+            0
+        },
         ..Frame::default()
     }
 }

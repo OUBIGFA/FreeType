@@ -54,6 +54,7 @@ func (a *app) openSettings() {
 		return
 	}
 	s := newSettings(a.client, mygo.App.Version())
+	s.checkShortcut = checkWindowsShortcut
 	s.resources = a.resources
 	s.onRestartService = func() error { return restartServer(a.client, a.resources, 60*time.Second) }
 	if a.updateNetwork != nil {

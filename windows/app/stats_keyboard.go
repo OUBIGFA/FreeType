@@ -122,7 +122,7 @@ func statsKeyboard(c *ui.Context, keys map[int]uint64) {
 			ui.Text(c, "暂无按键记录").FontSize(textSize(c, fontCaption)).TextColor(p.muted)
 		}
 		drawn := map[int]bool{}
-		viewport := ui.ScrollHorizontal(c).FillWidth()
+		viewport := ui.ScrollHorizontal(c).Padding(0, 0, scrollGutter, 0).FillWidth()
 		available := viewport.Bounds().W
 		// 六行均为 15 个单位；按可用宽度同时放大键帽、字和间隔。
 		// 窄窗口保留原尺寸及横向滚动，不压扁键帽或缩小文字。

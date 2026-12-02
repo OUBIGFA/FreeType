@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -83,8 +88,45 @@ func TestRestartRealServicePreservesDataAndChangesProcess(t *testing.T) {
 	if _, err = client.Call(op("add_user_word", "word", "重启保留词", "pinyin", "chong qi bao liu ci")); err != nil {
 		t.Fatal(err)
 	}
-	if err = restartServer(client, resources, 20*time.Second); err != nil {
+	const version = "2026.11.30.1"
+	source := filepath.Join(resources, "new.tsv")
+	if err := os.WriteFile(source, []byte("xin ci\t更新验证词\t90000\n"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	compiled := filepath.Join(resources, "updated.ftd")
+	command := exec.Command(serverExe(resources), "--compile-lexicon", source, compiled)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", output, err)
+	}
+	index, err := os.ReadFile(compiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := buildPackageFiles(t, version, "FTD2", map[string][]byte{"lexicon.ftd": index, "english.txt": []byte("github\n")}, nil)
+	feed := dataFeed(t, new(atomic.Int32), map[string]builtPackage{version: pkg})
+	manager, err := newDataUpdates(client, feed.Client(), feed.URL+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.downloadAvailable(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if state := manager.snapshot(); state.Status.Pending != version || state.Status.Active == version {
+		t.Fatalf("download: %+v", state)
+	}
+	settings := newSettings(client, "0.0.1")
+	settings.inline = true
+	settings.refresh()
+	settings.dataUpdates = manager
+	settings.onRestartService = func() error { return restartServer(client, resources, 20*time.Second) }
+	settings.restartService()
+	state := settings.dataUpdate
+	if state.Status.Active != version || state.Status.Pending != "" || !strings.Contains(state.Message, version) || strings.Contains(state.Message, "下次") {
+		t.Fatalf("重启后词库状态错误: %+v %s", state, settings.notice)
 	}
 	if err = windows.GetNamedPipeServerProcessId(windows.Handle(client.file.Fd()), &after); err != nil {
 		t.Fatal(err)

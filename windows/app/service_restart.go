@@ -108,8 +108,9 @@ func (s *settings) restartService() {
 		if err == nil {
 			err = restart()
 		}
+		var statusErr error
 		if err == nil && data != nil {
-			err = data.refresh()
+			statusErr = data.refresh()
 		}
 		return func() {
 			s.restarting = false
@@ -120,6 +121,13 @@ func (s *settings) restartService() {
 			}
 			s.statusErr = ""
 			s.notice = "服务已重启"
+			if statusErr != nil {
+				s.notice += "；读取当前词库失败：" + statusErr.Error()
+			} else if data != nil {
+				s.dataUpdate = data.snapshot()
+				status := s.dataUpdate.Status
+				s.notice += "；正在使用词库 " + dataVersionLabel(status.Active, status.Bundled)
+			}
 			s.enhancementChecked = time.Time{}
 			s.refresh()
 		}

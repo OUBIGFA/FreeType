@@ -128,6 +128,8 @@ pub struct Config {
     pub font_size: u32,
     /// 候选窗字体（字体族名）。
     pub font_family: String,
+    /// 上一次替换的自定义字体，只供设置页回退。
+    pub previous_font_family: String,
     /// 选中候选的样式：pink 玫瑰粉、blue 蓝、green 微信绿、sogou 无底色块、custom 自定义配色。
     pub candidate_style: String,
     /// 自定义候选窗皮肤颜色；切换内置样式后仍保留。
@@ -316,6 +318,7 @@ impl Default for Config {
             horizontal: true,
             font_size: 18,
             font_family: DEFAULT_FONT.into(),
+            previous_font_family: String::new(),
             candidate_style: "pink".into(),
             candidate_skin: CandidateSkin::default(),
             brand_icon: "default".into(),
@@ -539,6 +542,13 @@ impl Config {
             .take(6)
             .collect::<Vec<_>>()
             .join(",");
+        let previous = self.previous_font_family.trim();
+        self.previous_font_family =
+            if previous.len() <= 64 && !previous.chars().any(char::is_control) {
+                previous.to_owned()
+            } else {
+                String::new()
+            };
         let family = self.font_family.trim();
         self.font_family = if family.is_empty() || family.len() > 64 {
             d.font_family.clone()

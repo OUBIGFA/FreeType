@@ -181,7 +181,7 @@ func (s *settings) appPresetSection(c *ui.Context) {
 				ui.List(c, nil, len(s.config.AppPresetRules), func(i int) {
 					rule := s.config.AppPresetRules[i]
 					mode := rule.Mode
-					item := ui.Row(c).Padding(space2, 0).MinHeight(subRowMin).Gap(space3).AlignItems(ui.Center)
+					item := ui.Row(c).Padding(space2, scrollGutter, space2, 0).MinHeight(subRowMin).Gap(space3).AlignItems(ui.Center)
 					item.Children(func() {
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
 							ui.Text(c, rule.App).SingleLine()

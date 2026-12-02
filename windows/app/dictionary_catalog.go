@@ -237,7 +237,7 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 					entry := page.Entries[i]
 					key := dictionaryEntryKey(entry)
 					checked := s.dictionarySelected[key]
-					item := ui.Row(c).Padding(space2, 0).MinHeight(48).Gap(space3).AlignItems(ui.Center)
+					item := ui.Row(c).Padding(space2, scrollGutter, space2, 0).MinHeight(48).Gap(space3).AlignItems(ui.Center)
 					item.Children(func() {
 						if checkbox(c, &checked, "").Label("选择 " + entry.Word + " " + entry.Pinyin).Disabled(s.dictionaryBusy).Changed() {
 							s.dictionarySelected[key] = checked

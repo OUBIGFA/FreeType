@@ -630,3 +630,77 @@ func TestMixedInputSwitchesDefaultOffAndSave(t *testing.T) {
 		}
 	}
 }
+
+func TestShuangpinDisablesCorrectionWithoutLosingPreference(t *testing.T) {
+	s, b := newTestSettings()
+	s.config.TypoCorrection = true
+	view := open(t, s, "拼音与按键")
+	if err := view.Click("双拼"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !b.config.Shuangpin {
+		t.Fatal("双拼未开启")
+	}
+	_ = view.Click("按错键纠错")
+	if !s.config.TypoCorrection || s.unavailableReason("typing/纠错标记") == "" {
+		t.Fatal("双拼应禁用纠错并保留全拼设置")
+	}
+	if err := view.Click("双拼"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !b.config.TypoCorrection || !view.HasText("纠错类型") {
+		t.Fatal("切回全拼后偏好丢失")
+	}
+}
+
+func TestFontUndoSurvivesDefaultAndReopening(t *testing.T) {
+	s, b := newTestSettings()
+	s.config.FontFamily = "SimSun"
+	view := open(t, s, "候选窗与外观")
+	if err := view.Click("恢复默认"); err != nil {
+		t.Fatal(err)
+	}
+	s = newSettings(b, "0.0.1")
+	s.inline = true
+	s.refresh()
+	view = open(t, s, "候选窗与外观")
+	if err := view.Click("恢复上次字体"); err != nil {
+		t.Fatal(err)
+	}
+	if b.config.FontFamily != "SimSun" {
+		t.Fatalf("恢复字体 = %q", b.config.FontFamily)
+	}
+	s.config.selectFont("KaiTi")
+	if s.config.PreviousFontFamily != "SimSun" {
+		t.Fatal("试用新的自定义字体时丢失上次选择")
+	}
+}
+
+func TestImportsKeepIndependentPageResults(t *testing.T) {
+	s, _ := newTestSettings()
+	s.openFile = func(string) string { return "game.txt" }
+	s.importDictionary()
+	s.importPhrases()
+	s.importCommonPhrases()
+	for _, tc := range []struct {
+		page   string
+		own    importFeedback
+		others [2]importFeedback
+	}{
+		{"词库", s.dictionaryReport, [2]importFeedback{s.phraseReport, s.commonReport}},
+		{"快捷短语", s.phraseReport, [2]importFeedback{s.dictionaryReport, s.commonReport}},
+		{"常用语", s.commonReport, [2]importFeedback{s.dictionaryReport, s.phraseReport}},
+	} {
+		v := open(t, s, tc.page)
+		if tc.own.message == "" || !v.HasText(tc.own.message) {
+			t.Fatalf("%s 缺少 %q", tc.page, tc.own.message)
+		}
+		for _, other := range tc.others {
+			if v.HasText(other.message) {
+				t.Fatalf("%s 串用了 %q", tc.page, other.message)
+			}
+		}
+	}
+}

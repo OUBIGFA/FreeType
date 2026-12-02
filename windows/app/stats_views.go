@@ -385,7 +385,7 @@ func (s *settings) statsCalendar(c *ui.Context, now time.Time) {
 		peak = max(peak, sumCounters(day.Characters[:]))
 	}
 	ui.Column(c).FillWidth().Padding(16, 0).Gap(12).Children(func() {
-		ui.ScrollHorizontal(c).FillWidth().Children(func() {
+		ui.ScrollHorizontal(c).Padding(0, 0, scrollGutter, 0).FillWidth().Children(func() {
 			chart.Plot(c, chart.Axes{}, func(_ ui.Element) {
 				for week, date := 0, start; !date.After(now); week, date = week+1, date.AddDate(0, 0, 7) {
 					for weekday := 0; weekday < 7; weekday++ {

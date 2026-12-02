@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"testing"
@@ -75,5 +76,31 @@ func TestPanelTextsShareOneLeftEdge(t *testing.T) {
 		if math.Abs(float64(x-row.X)) > 1 {
 			t.Errorf("%s应与面板内文字左对齐：%.1f / %.1f", name, x, row.X)
 		}
+	}
+}
+
+func TestDictionaryScrollbarClearsWeights(t *testing.T) {
+	state, _ := newTestSettings()
+	state.dictionaryName = "测试词库"
+	page := DictionaryPage{Total: 50}
+	for i := range 50 {
+		page.Entries = append(page.Entries, DictionaryEntry{Word: "词语", Pinyin: "ci yu", Weight: uint32(i + 100)})
+	}
+	state.dictionaryPage = &page
+	for _, scale := range []float32{1, 1.5} {
+		view := ui.NewTester(state.dictionaryBrowser, 780, 900)
+		view.SetPreferences(ui.Preferences{TextScale: scale})
+		view.Frame()
+		weight, ok := view.Find("权重 100")
+		if !ok {
+			t.Fatal("缺少权重")
+		}
+		edge, ok := view.Find("删除选中词库词条")
+		if !ok || edge.X+edge.W-weight.X-weight.W < scrollGutter-1 {
+			t.Fatalf("滚动条侵入权重列: %+v %+v", weight, edge)
+		}
+		view.Move(edge.X+edge.W-5, weight.Y+weight.H/2)
+		view.Frame()
+		saveUIFrame(t, fmt.Sprintf("dictionary-scroll-%.1f", scale), view)
 	}
 }

@@ -107,6 +107,9 @@ pub struct Frame {
     /// 展开面板一行几个。
     #[serde(default, skip_serializing_if = "is_zero")]
     pub columns: usize,
+    /// 固定工具网格的行数；零表示按当前内容排版。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tool_grid_rows: usize,
     /// 候选能长按、右键忘掉（引擎的候选；工具栏、邮箱补全这些不能）。
     #[serde(default)]
     pub forgettable: bool,

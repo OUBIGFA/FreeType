@@ -100,7 +100,8 @@ func (b trayTestBackend) Call(r Request) (Response, error) {
 	return Response{}, nil
 }
 
-func TestTrayMenuPopupOnPrivateDesktop(t *testing.T) {
+func onPrivateTestDesktop(t *testing.T, run func()) {
+	t.Helper()
 	// A locked test thread and a private desktop keep every window, focus change
 	// and posted key away from the user's desktop. No installed process is used.
 	runtime.LockOSThread()
@@ -122,96 +123,125 @@ func TestTrayMenuPopupOnPrivateDesktop(t *testing.T) {
 			t.Errorf("restore test desktop: %v", err)
 		}
 	}()
-	setDPI := trayUser32.NewProc("SetThreadDpiAwarenessContext")
-	oldDPI, _, _ := setDPI.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
-	defer setDPI.Call(oldDPI)
-	items := (&app{}).trayMenuItems()
-	var menuWindow uintptr
-	findMenu := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		var class [64]uint16
-		trayUser32.NewProc("GetClassNameW").Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
-		if syscall.UTF16ToString(class[:]) == "#32768" {
-			menuWindow = hwnd
+	run()
+}
+
+func TestWindowsGlobalShortcutProbe(t *testing.T) {
+	onPrivateTestDesktop(t, func() {
+		const id = 3131
+		const chord = "ctrl+alt+e"
+		if ok, _, err := registerShortcut.Call(0, id, 3, 'E'); ok == 0 {
+			t.Fatal(err)
 		}
-		return 1
+		err := checkWindowsShortcut(chord)
+		if ok, _, releaseErr := unregisterShortcut.Call(0, id); ok == 0 {
+			t.Fatal(releaseErr)
+		}
+		if err == nil {
+			t.Fatal("未发现 Windows 已注册的快捷键")
+		}
+		for i := 0; i < 2; i++ {
+			if err := checkWindowsShortcut(chord); err != nil {
+				t.Fatal(err)
+			}
+		}
 	})
-	var seen, selecting bool
-	var inspected error
-	var rowHeights []int32
-	var deadline time.Time
-	var timer uintptr
-	callback := syscall.NewCallback(func(_, _ uintptr, _ uintptr, _ uintptr) uintptr {
-		trayUser32.NewProc("EnumThreadWindows").Call(uintptr(tid), findMenu, 0)
-		if menuWindow == 0 || seen {
-			if time.Now().After(deadline) {
-				inspected = fmt.Errorf("menu loop did not finish")
-				trayUser32.NewProc("EndMenu").Call()
+}
+
+func TestTrayMenuPopupOnPrivateDesktop(t *testing.T) {
+	onPrivateTestDesktop(t, func() {
+		tid := windows.GetCurrentThreadId()
+		setDPI := trayUser32.NewProc("SetThreadDpiAwarenessContext")
+		oldDPI, _, _ := setDPI.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
+		defer setDPI.Call(oldDPI)
+		items := (&app{}).trayMenuItems()
+		var menuWindow uintptr
+		findMenu := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+			var class [64]uint16
+			trayUser32.NewProc("GetClassNameW").Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+			if syscall.UTF16ToString(class[:]) == "#32768" {
+				menuWindow = hwnd
 			}
-			return 0
-		}
-		seen = true
-		menu, _, _ := trayUser32.NewProc("SendMessageW").Call(menuWindow, 0x1e1, 0, 0) // MN_GETHMENU
-		for i, item := range items {
-			var r trayTestRect
-			if ok, _, err := trayUser32.NewProc("GetMenuItemRect").Call(0, menu, uintptr(i), uintptr(unsafe.Pointer(&r))); ok == 0 {
-				inspected = fmt.Errorf("item %d rectangle: %v", i, err)
-				break
+			return 1
+		})
+		var seen, selecting bool
+		var inspected error
+		var rowHeights []int32
+		var deadline time.Time
+		var timer uintptr
+		callback := syscall.NewCallback(func(_, _ uintptr, _ uintptr, _ uintptr) uintptr {
+			trayUser32.NewProc("EnumThreadWindows").Call(uintptr(tid), findMenu, 0)
+			if menuWindow == 0 || seen {
+				if time.Now().After(deadline) {
+					inspected = fmt.Errorf("menu loop did not finish")
+					trayUser32.NewProc("EndMenu").Call()
+				}
+				return 0
 			}
-			if r.right <= r.left || r.bottom <= r.top {
-				inspected = fmt.Errorf("empty item %d rectangle: %+v", i, r)
-				break
-			}
-			if item.label != "" {
-				rowHeights = append(rowHeights, r.bottom-r.top)
-				// MenuItemFromPoint verifies that each visible row's center
-				// selects that row, using Windows' own hit testing.
-				point := uint64(uint32((r.left+r.right)/2)) | uint64(uint32((r.top+r.bottom)/2))<<32
-				hit, _, _ := trayUser32.NewProc("MenuItemFromPoint").Call(0, menu, uintptr(point))
-				if int32(hit) != int32(i) {
-					inspected = fmt.Errorf("item %d hit test returned %d", i, int32(hit))
+			seen = true
+			menu, _, _ := trayUser32.NewProc("SendMessageW").Call(menuWindow, 0x1e1, 0, 0) // MN_GETHMENU
+			for i, item := range items {
+				var r trayTestRect
+				if ok, _, err := trayUser32.NewProc("GetMenuItemRect").Call(0, menu, uintptr(i), uintptr(unsafe.Pointer(&r))); ok == 0 {
+					inspected = fmt.Errorf("item %d rectangle: %v", i, err)
+					break
+				}
+				if r.right <= r.left || r.bottom <= r.top {
+					inspected = fmt.Errorf("empty item %d rectangle: %+v", i, r)
+					break
+				}
+				if item.label != "" {
+					rowHeights = append(rowHeights, r.bottom-r.top)
+					// MenuItemFromPoint verifies that each visible row's center
+					// selects that row, using Windows' own hit testing.
+					point := uint64(uint32((r.left+r.right)/2)) | uint64(uint32((r.top+r.bottom)/2))<<32
+					hit, _, _ := trayUser32.NewProc("MenuItemFromPoint").Call(0, menu, uintptr(point))
+					if int32(hit) != int32(i) {
+						inspected = fmt.Errorf("item %d hit test returned %d", i, int32(hit))
+					}
 				}
 			}
+			if directory := os.Getenv("FREETYPE_SNAPSHOT_DIR"); directory != "" && inspected == nil {
+				inspected = saveTrayTestWindow(menuWindow, filepath.Join(directory, fmt.Sprintf("tray-system-%t.png", selecting)))
+			}
+			if selecting && inspected == nil {
+				// The menu loop consumes ordinary posted keyboard events on this
+				// private thread. Down selects the first item; Return invokes it.
+				trayUser32.NewProc("PostThreadMessageW").Call(uintptr(tid), 0x100, 0x28, 1)
+				trayUser32.NewProc("PostThreadMessageW").Call(uintptr(tid), 0x100, 0x0d, 1)
+			} else if inspected != nil {
+				trayUser32.NewProc("EndMenu").Call()
+			} else {
+				trayUser32.NewProc("PostThreadMessageW").Call(uintptr(tid), 0x100, 0x1b, 1) // Escape
+			}
+			return 0
+		})
+		for _, choose := range []bool{true, false, true} {
+			selecting, seen, menuWindow, inspected = choose, false, 0, nil
+			rowHeights = nil
+			deadline = time.Now().Add(3 * time.Second)
+			timer, _, _ = trayUser32.NewProc("SetTimer").Call(0, 0, 60, callback)
+			if timer == 0 {
+				t.Fatal("cannot schedule private menu inspection")
+			}
+			selected, err := trackTrayMenu(items, trayMenuPoint{120, 120})
+			trayUser32.NewProc("KillTimer").Call(0, timer)
+			if err != nil || inspected != nil || !seen {
+				t.Fatalf("popup: err=%v inspection=%v seen=%v", err, inspected, seen)
+			}
+			want := uintptr(0)
+			if choose {
+				want = 1
+			}
+			if selected != want {
+				t.Fatalf("selection=%d, want %d", selected, want)
+			}
+			if len(rowHeights) != 7 {
+				t.Fatalf("visible command rows = %v", rowHeights)
+			}
+			t.Logf("select=%t, system row heights=%v", choose, rowHeights)
 		}
-		if directory := os.Getenv("FREETYPE_SNAPSHOT_DIR"); directory != "" && inspected == nil {
-			inspected = saveTrayTestWindow(menuWindow, filepath.Join(directory, fmt.Sprintf("tray-system-%t.png", selecting)))
-		}
-		if selecting && inspected == nil {
-			// The menu loop consumes ordinary posted keyboard events on this
-			// private thread. Down selects the first item; Return invokes it.
-			trayUser32.NewProc("PostThreadMessageW").Call(uintptr(tid), 0x100, 0x28, 1)
-			trayUser32.NewProc("PostThreadMessageW").Call(uintptr(tid), 0x100, 0x0d, 1)
-		} else if inspected != nil {
-			trayUser32.NewProc("EndMenu").Call()
-		} else {
-			trayUser32.NewProc("PostThreadMessageW").Call(uintptr(tid), 0x100, 0x1b, 1) // Escape
-		}
-		return 0
 	})
-	for _, choose := range []bool{true, false, true} {
-		selecting, seen, menuWindow, inspected = choose, false, 0, nil
-		rowHeights = nil
-		deadline = time.Now().Add(3 * time.Second)
-		timer, _, _ = trayUser32.NewProc("SetTimer").Call(0, 0, 60, callback)
-		if timer == 0 {
-			t.Fatal("cannot schedule private menu inspection")
-		}
-		selected, err := trackTrayMenu(items, trayMenuPoint{120, 120})
-		trayUser32.NewProc("KillTimer").Call(0, timer)
-		if err != nil || inspected != nil || !seen {
-			t.Fatalf("popup: err=%v inspection=%v seen=%v", err, inspected, seen)
-		}
-		want := uintptr(0)
-		if choose {
-			want = 1
-		}
-		if selected != want {
-			t.Fatalf("selection=%d, want %d", selected, want)
-		}
-		if len(rowHeights) != 7 {
-			t.Fatalf("visible command rows = %v", rowHeights)
-		}
-		t.Logf("select=%t, system row heights=%v", choose, rowHeights)
-	}
 }
 
 type trayTestRect struct{ left, top, right, bottom int32 }

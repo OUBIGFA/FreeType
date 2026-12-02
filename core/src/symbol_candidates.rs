@@ -4,7 +4,7 @@
 // use the existing shuangpin decoder, add dictionary-wide suffix aliases,
 // and place rows into FreeType sessions. The complete upstream data is unchanged.
 //! Exact symbol-name lookup; indices are prepared once outside the key path.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 const TABLE: &str = include_str!("../data/symbol-names.tsv");
 
@@ -71,6 +71,7 @@ impl SymbolEntry {
 
 struct SymbolTable {
     entries: Vec<SymbolEntry>,
+    names: HashSet<&'static str>,
     /// 全拼去掉 `'` → 行号，按表中先后。
     quanpin: HashMap<String, Vec<usize>>,
     /// 两个音节以上中文名称的首字母 → 行号。
@@ -82,6 +83,11 @@ struct SymbolTable {
 fn table() -> &'static SymbolTable {
     static TABLE_CELL: OnceLock<SymbolTable> = OnceLock::new();
     TABLE_CELL.get_or_init(|| SymbolTable::parse(TABLE))
+}
+
+/// Keep a compound symbol name intact when looking for sentence-ending emoji.
+pub(crate) fn is_symbol_name(text: &str) -> bool {
+    table().names.contains(text)
 }
 
 impl SymbolTable {
@@ -113,6 +119,7 @@ impl SymbolTable {
             }
         }
         Self {
+            names: entries.iter().map(|entry| entry.name).collect(),
             entries,
             quanpin,
             initials,
@@ -275,12 +282,6 @@ pub(crate) fn insert(
     let rows = query_mixed_symbols(input, scheme);
     let mut placed = Vec::new();
     for row in rows {
-        if all
-            .iter()
-            .any(|c| c.text == row.text && c.consumed == input.len())
-        {
-            continue;
-        }
         let anchor = all
             .iter()
             .position(|c| c.consumed == input.len() && row.anchors.iter().any(|a| *a == c.text));
@@ -305,6 +306,16 @@ pub(crate) fn insert(
     // Insert from the end so equal-position variants keep their dictionary order.
     placed.sort_by_key(|(at, _)| *at);
     for (at, candidate) in placed.into_iter().rev() {
+        // A dictionary can already contain this symbol farther down. Move that
+        // original candidate up to its name instead of suppressing the suggestion.
+        let candidate = match all
+            .iter()
+            .position(|c| c.text == candidate.text && c.consumed == input.len())
+        {
+            Some(i) if i <= at => continue,
+            Some(i) => all.remove(i),
+            None => candidate,
+        };
         all.insert(at, candidate);
     }
 }
@@ -348,6 +359,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_symbol_from_another_dictionary_keeps_its_metadata_and_named_position() {
+        use crate::session::Candidate;
+        let mut words = ["不等于", "不等于不", "不等", "≠"]
+            .map(|s| Candidate {
+                text: s.into(),
+                commit: s.into(),
+                consumed: "budengyu".len(),
+                pinyin: "bu deng yu".into(),
+                ..Candidate::default()
+            })
+            .to_vec();
+        insert(&mut words, "budengyu", None, 3);
+        assert_eq!(
+            words.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+            ["不等于", "≠", "不等于不", "不等"]
+        );
+        assert_eq!(words[1].pinyin, "bu deng yu");
     }
 
     #[test]

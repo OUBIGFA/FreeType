@@ -46,6 +46,7 @@ impl CandidateWindow {
             vertical: frame.vertical,
             panel: frame.panel,
             columns: frame.columns,
+            tool_grid_rows: frame.tool_grid_rows,
             forgettable: frame.forgettable,
             prediction: frame.predict,
         };

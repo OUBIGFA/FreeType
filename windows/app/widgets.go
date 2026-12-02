@@ -14,15 +14,17 @@ import (
 //  3. 分组面板无阴影；只有弹窗、菜单等浮层使用 mygo 默认的一层淡阴影；
 //  4. 通用控件沿用中性灰强调色，品牌粉 brandPink 用于复选框勾选。
 const (
-	space1  float32 = 4
-	space2  float32 = 8
-	space3  float32 = 12
-	space4  float32 = 16
-	space5  float32 = 20
-	space6  float32 = 24
-	space8  float32 = 32
-	space10 float32 = 40
-	space12 float32 = 48
+	space1 float32 = 4
+	space2 float32 = 8
+	space3 float32 = 12
+	space4 float32 = 16
+	// Keep the full overlay scrollbar hit area clear of text and controls.
+	scrollGutter         = space4
+	space5       float32 = 20
+	space6       float32 = 24
+	space8       float32 = 32
+	space10      float32 = 40
+	space12      float32 = 48
 
 	// 小控件（按钮、输入框、导航项、键帽）与分组面板的圆角。
 	controlRadius float32 = 8

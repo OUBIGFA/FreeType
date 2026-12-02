@@ -52,7 +52,7 @@ func (s *settings) body(c *ui.Context, p palette) {
 				s.logo(c, 32)
 				ui.Text(c, "FreeType").FontSize(textSize(c, 16)).FontWeight(600)
 			})
-			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).Grow(1).FillWidth().Children(func() {
 				ui.Column(c).Gap(space1).Children(func() {
 					for _, pg := range pages {
 						if navItem(c, *pg.Icon, pg.Name, s.page == pg.ID) {
@@ -311,6 +311,14 @@ func (s *settings) statusBarAppearance(c *ui.Context) (changed bool) {
 	return changed
 }
 
+// Remember a custom family even when the user tries the default in between.
+func (cfg *Config) selectFont(family string) {
+	if cfg.FontFamily != "Microsoft YaHei" && cfg.FontFamily != family {
+		cfg.PreviousFontFamily = cfg.FontFamily
+	}
+	cfg.FontFamily = family
+}
+
 func (s *settings) candidatesPage(c *ui.Context) {
 	pageHeader(c, "候选窗与外观", "")
 	if !s.loaded {
@@ -325,12 +333,18 @@ func (s *settings) candidatesPage(c *ui.Context) {
 			family := s.config.FontFamily
 			ui.Column(c).Children(func() {
 				if ui.Combobox(c, &family, s.fontList(fontNames)).Label("字体").Width(240).MaxWidthPercent(100).Shrink(1).Changed() && family != "" {
-					s.config.FontFamily = family
+					s.config.selectFont(family)
 					changed = true
 				}
 			})
+			if previous := s.config.PreviousFontFamily; previous != "" && previous != s.config.FontFamily {
+				if ui.Button(c, "恢复上次字体").Tooltip(previous).Clicked() {
+					s.config.selectFont(previous)
+					changed = true
+				}
+			}
 			if s.config.FontFamily != "Microsoft YaHei" && ui.Button(c, "恢复默认").Clicked() {
-				s.config.FontFamily = "Microsoft YaHei"
+				s.config.selectFont("Microsoft YaHei")
 				changed = true
 			}
 		})
@@ -463,7 +477,7 @@ func (s *settings) candidatesPage(c *ui.Context) {
 		changed = s.settingSwitch(c, "candidates/跟随光标", false, &s.config.CandidateFollow) || changed
 		changed = s.settingSwitch(c, "candidates/横排保持单行", false, &s.config.CandidateSingleLine) || changed
 		s.settingRow(c, "candidates/补充字体", func() {
-			if ui.TextInput(c, &s.config.FontFallbacks).Label("补充字体").Placeholder("Microsoft YaHei, SimSun").Width(220).MaxWidthPercent(100).Changed() {
+			if ui.TextInput(c, &s.config.FontFallbacks).Label("补充字体").Tooltip("主字体缺字时按顺序使用这些字体；多个字体名称用逗号分隔").Placeholder("Microsoft YaHei, SimSun").Width(220).MaxWidthPercent(100).Changed() {
 				changed = true
 			}
 		})
@@ -731,7 +745,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 				if s.config.CandidateFollow && s.previewCaretMoved {
 					ui.Column(c).Width(72).Shrink(0)
 				}
-				ui.ScrollHorizontal(c).MinWidth(0).Shrink(1).Padding(2, 2, 10, 2).Children(func() {
+				ui.ScrollHorizontal(c).MinWidth(0).Shrink(1).Padding(2, 2, scrollGutter, 2).Children(func() {
 					ui.Column(c).Gap(6).MaxWidthPercent(100).Children(func() {
 						if s.config.SentenceEditor && s.config.SentenceEditorPosition == "above" {
 							s.sentencePreview(c, family, size, ct)
@@ -862,8 +876,13 @@ func (s *settings) typingPage(c *ui.Context) {
 			})
 		})
 		settingGroup(c, func() {
-			changed = s.settingSwitch(c, "typing/按错键纠错", false, &s.config.TypoCorrection) || changed
-		}, s.config.TypoCorrection || s.showSetting("typing/纠错类型") || s.showSetting("typing/纠错标记"), func() {
+			if s.config.Shuangpin {
+				off := false
+				s.settingSwitch(c, "typing/按错键纠错", false, &off)
+			} else {
+				changed = s.settingSwitch(c, "typing/按错键纠错", false, &s.config.TypoCorrection) || changed
+			}
+		}, !s.config.Shuangpin && s.config.TypoCorrection || s.showSetting("typing/纠错类型") || s.showSetting("typing/纠错标记"), func() {
 			s.settingSubRow(c, "typing/纠错类型", func() {
 				ui.Row(c).Wrap().GapX(14).GapY(8).Children(func() {
 					for index, label := range []string{"乱序", "邻键", "漏字", "多字"} {
@@ -1070,13 +1089,18 @@ func (s *settings) shortcutsPage(c *ui.Context) {
 	})
 }
 
-func (s *settings) reportView(c *ui.Context) {
-	if s.report == "" {
+type importFeedback struct {
+	message string
+	errors  []string
+}
+
+func (r importFeedback) view(c *ui.Context) {
+	if r.message == "" {
 		return
 	}
 	ui.Column(c).Gap(space1).Padding(0, rowInset).Children(func() {
-		ui.Text(c, s.report).FontWeight(600).Wrap()
-		for _, e := range s.reportErrors {
+		ui.Text(c, r.message).FontWeight(600).Wrap()
+		for _, e := range r.errors {
 			ui.Text(c, e).FontSize(textSize(c, fontCaption)).TextColor(c.Theme().Danger).LineHeight(1.5).Wrap()
 		}
 	})
@@ -1117,7 +1141,7 @@ func (s *settings) dictsPage(c *ui.Context) {
 			}
 		})
 	})
-	s.reportView(c)
+	s.dictionaryReport.view(c)
 	section(c, "已导入", func() {
 		s.settingBlock(c, "dicts/已导入词库", func() {
 			if len(s.dicts) == 0 {
@@ -1173,7 +1197,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 					ui.Field(c, "权重", func() { ui.TextInput(c, &s.newWeight).Placeholder("10").FillWidth() }).
 						Description("同一编码有多条时，权重大的在前").Grow(1).Basis(220).MinWidth(160)
 				})
-				ui.Field(c, "短语", func() { ui.TextArea(c, &s.newText).Height(72) }).Error(s.formError)
+				ui.Field(c, "短语", func() { ui.TextArea(c, &s.newText).Padding(space2, scrollGutter, space2, space3).Height(72) }).Error(s.formError)
 				ui.Row(c).Gap(space3).AlignItems(ui.Center).Children(func() {
 					if ui.PrimaryButton(c, "添加").Disabled(s.phrasesBusy).Clicked() {
 						s.addPhrase()
@@ -1193,7 +1217,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 			}
 		})
 	})
-	s.reportView(c)
+	s.phraseReport.view(c)
 	listHeader(c, fmt.Sprintf("快捷短语 %d 条", len(s.phrases)), func() {
 		ui.SearchField(c, &s.phraseQuery).Label("搜索编码或短语").Placeholder("搜索编码或短语").Width(240).MaxWidthPercent(100).Shrink(1)
 	})
@@ -1223,7 +1247,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 			ui.List(c, nil, len(shown), func(k int) {
 				i := shown[k]
 				ph := s.phrases[i]
-				item := ui.Row(c).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
+				item := ui.Row(c).Padding(0, scrollGutter, 0, 0).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
 				item.Children(func() {
 					selectedKey := ph.Code + "\t" + ph.Text
 					checked := s.selectedPhrases[selectedKey]
@@ -1355,7 +1379,7 @@ func (s *settings) learnedPage(c *ui.Context) {
 			})
 			ui.List(c, nil, len(words), func(i int) {
 				w := words[i]
-				item := ui.Row(c).Padding(space3, 0).MinHeight(56).Gap(space3).AlignItems(ui.Center)
+				item := ui.Row(c).Padding(space3, scrollGutter, space3, 0).MinHeight(56).Gap(space3).AlignItems(ui.Center)
 				item.Children(func() {
 					checked := s.selectedWords[w.Word]
 					if checkbox(c, &checked, "").Label("选择学习词 " + w.text()).Changed() {

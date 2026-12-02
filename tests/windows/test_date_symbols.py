@@ -27,11 +27,11 @@ class DateSymbolTests(ServerFixture, unittest.TestCase):
 
     def test_custom_dates_symbols_and_preference_restart(self):
         with self.lexicon.open('a', encoding='utf-8') as file:
-            file.write('ri qi\t日期\t9000\nda yu\t大于\t9000\n')
+            file.write('ri qi\t日期\t9000\nda yu\t大于\t9000\nbu deng yu\t不等于\t9000\nda yu deng yu\t大于等于\t9000\n')
         process, connection = self.ready()
         config = self.call(connection, 'get_config')['config']
         formats = ['%d/%m/%Y', '%Y-%m-%d']
-        config.update(date_time=True, date_formats=formats, symbol_suggest=True, emoji_suggest=False, page_size=9)
+        config.update(date_time=True, date_formats=formats, symbol_suggest=True, emoji_suggest=True, page_size=9)
         self.call(connection, 'set_config', config=config)
         previews = self.call(connection,'preview_date_formats',formats=formats)['date_format_preview']
         frame = self.type(connection,'rq')
@@ -40,9 +40,10 @@ class DateSymbolTests(ServerFixture, unittest.TestCase):
         self.call(connection,'select',index=chosen)
         frame = self.type(connection,'rq')
         self.assertEqual(frame['candidates'][1],previews[1])
-        for code,expected in [('dayu','>'),('dayufuhao','>'),('dayudengyufuhao','≥'),('pingfangmi','m²'),('jifen','∫'),('alpha','α')]:
+        for code,expected in [("bu'deng'yu",'≠'),('budengyu','≠'),('dayudengyu','≥'),('dayu','>'),('dayufuhao','>'),('dayudengyufuhao','≥'),('pingfangmi','m²'),('jifen','∫'),('alpha','α')]:
             frame = self.type(connection,code)
             self.assertIn(expected,frame['candidates'],code)
+            self.assertNotIn('等于🟰',frame['candidates'],code)
             response = self.call(connection,'select',index=frame['candidates'].index(expected))
             self.assertEqual(response['frame']['commit'],expected)
         self.call(connection,'reset',commit=False)

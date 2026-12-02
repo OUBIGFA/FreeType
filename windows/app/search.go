@@ -56,7 +56,7 @@ var settingsItems = []settingItem{
 	{"typing/双拼方案", "双拼方案", "", "拼音", "小鹤 自然码 微软 搜狗 智能ABC 紫光 拼音加加"},
 	{"typing/双拼展示键位", "双拼展示键位", "编辑区直接显示按下的双拼键位，不展开成全拼", "拼音", "双拼 按键 键位 提示"},
 	{"typing/模糊音", "模糊音", "匹配所选的相近读音；启用 z / zh 后，zi 可匹配知", "拼音", ""},
-	{"typing/按错键纠错", "按错键纠错", "纠正按错、漏字和换序等输入错误；例如 weixni → 微信", "拼音", ""},
+	{"typing/按错键纠错", "按错键纠错", "仅全拼可用；纠正按错、漏字和换序等输入错误；例如 weixni → 微信", "拼音", ""},
 	{"typing/纠错类型", "纠错类型", "全拼下分别选择要纠正的按键错误", "拼音", "乱序 邻键 漏字 多字"},
 	{"typing/纠错标记", "纠错标记", "在纠错得到的候选旁显示 *，不影响上屏文字", "拼音", "星号 *"},
 	{"typing/显示更多生僻字", "显示更多生僻字", "显示 CJK 扩展 B 区及后续区的单字；字体不支持时，这些字可能显示为方块", "拼音", ""},
@@ -290,6 +290,13 @@ func (s *settings) unavailableReason(id string) string {
 	case "typing/双拼展示键位":
 		if !s.config.Shuangpin {
 			return "请先开启双拼"
+		}
+	case "typing/按错键纠错", "typing/纠错类型", "typing/纠错标记":
+		if s.config.Shuangpin {
+			return "按错键纠错仅全拼可用"
+		}
+		if id != "typing/按错键纠错" && !s.config.TypoCorrection {
+			return "请先开启按错键纠错"
 		}
 	case "typing/模糊音分组":
 		if !s.config.Fuzzy {

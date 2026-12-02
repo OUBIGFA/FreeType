@@ -164,8 +164,10 @@ pub fn recommend(text: &str, limit: usize) -> Vec<Suggestion> {
             .collect();
     }
     // 句尾的词，越长越具体：「今天好开心」先试「天好开心」……最后「开心」
-    let starts: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
-    for start in starts {
+    if crate::symbol_candidates::is_symbol_name(text) {
+        return Vec::new();
+    }
+    for (start, _) in text.char_indices().skip(1) {
         let tail = &text[start..];
         let hits = specific(tail);
         if !hits.is_empty() {
@@ -178,6 +180,10 @@ pub fn recommend(text: &str, limit: usize) -> Vec<Suggestion> {
                     commit: format!("{text}{emoji}"),
                 })
                 .collect();
+        }
+        // A full name such as 大于等于 outranks an emoji for its shorter suffix 等于.
+        if crate::symbol_candidates::is_symbol_name(tail) {
+            break;
         }
     }
     Vec::new()
@@ -326,6 +332,17 @@ pub fn panel_search(engine: Option<&crate::Engine>, query: &str, limit: usize) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_symbol_names_never_recommend_a_partial_suffix() {
+        for entry in crate::symbol_candidates::symbol_entries() {
+            for suggestion in recommend(entry.name, 3) {
+                assert_eq!(suggestion.display, suggestion.emoji, "{}", entry.name);
+            }
+        }
+        assert!(recommend("数值大于等于", 1).is_empty());
+        assert!(!recommend("今天好开心", 1).is_empty());
+    }
 
     #[test]
     fn keycaps() {

@@ -184,6 +184,7 @@ struct View {
     vertical: bool,
     panel: Panel,
     columns: usize,
+    tool_grid_rows: usize,
     forgettable: bool,
     prediction: bool,
 }

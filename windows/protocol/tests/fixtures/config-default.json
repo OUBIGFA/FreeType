@@ -86,6 +86,7 @@
   "predict_next": false,
   "predict_space": true,
   "preedit_size": 0,
+  "previous_font_family": "",
   "quick_phrases": true,
   "rare_chars": false,
   "select_keys": "off",

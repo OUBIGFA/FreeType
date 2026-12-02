@@ -70,6 +70,11 @@ func (s *settings) shortcutConflict(id, value string) string {
 			return "该快捷键已用于「" + item.name + "」"
 		}
 	}
+	if s.checkShortcut != nil {
+		if err := s.checkShortcut(value); err != nil {
+			return shortcutLabel(value) + "：" + err.Error()
+		}
+	}
 	return ""
 }
 
@@ -120,7 +125,7 @@ func (s *settings) shortcutDialog(c *ui.Context) {
 			if pad.Clicked() {
 				pad.Focus()
 			}
-			caption(c, "使用 Ctrl 或 Alt 加其他按键，可加 Shift；F1–F12 可单独使用；Esc 取消录入")
+			caption(c, "使用 Ctrl 或 Alt 加其他按键，可加 Shift；F1–F12 可单独使用；Esc 取消录入；若按键未显示，快捷键可能已被其他程序占用")
 			if s.shortcutError != "" {
 				ui.Text(c, s.shortcutError).TextColor(c.Theme().Danger).Wrap()
 			}
@@ -128,7 +133,11 @@ func (s *settings) shortcutDialog(c *ui.Context) {
 				if ui.Button(c, "取消").Label("取消录入").Disabled(s.shortcutBusy).Clicked() {
 					s.shortcutOpen = false
 				}
-				if ui.PrimaryButton(c, "保存").Label("保存快捷键").Disabled(s.shortcutBusy || s.shortcutDraft == "" || s.shortcutConflict(s.shortcutTarget, s.shortcutDraft) != "").Clicked() {
+				if ui.PrimaryButton(c, "保存").Label("保存快捷键").Disabled(s.shortcutBusy || s.shortcutDraft == "").Clicked() {
+					if conflict := s.shortcutConflict(s.shortcutTarget, s.shortcutDraft); conflict != "" {
+						s.shortcutError = conflict
+						return
+					}
 					previous, draft := *target.value, s.shortcutDraft
 					*target.value, s.shortcutBusy = draft, true
 					s.saveConfigResult(func(err error) {

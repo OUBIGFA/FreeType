@@ -28,10 +28,11 @@ func defaultCandidateSkin() CandidateSkin {
 // Config 是用户设置，字段名与服务进程的 config.json 相同。
 // 必须列全：保存时整份发回服务进程，少一个字段那一项就回到默认值。
 type Config struct {
-	PageSize   int    `json:"page_size"`
-	Horizontal bool   `json:"horizontal"`
-	FontSize   int    `json:"font_size"`
-	FontFamily string `json:"font_family"`
+	PageSize           int    `json:"page_size"`
+	Horizontal         bool   `json:"horizontal"`
+	FontSize           int    `json:"font_size"`
+	PreviousFontFamily string `json:"previous_font_family"`
+	FontFamily         string `json:"font_family"`
 	// CandidateStyle 是选中候选的样式：pink blue green sogou custom。
 	CandidateStyle string        `json:"candidate_style"`
 	CandidateSkin  CandidateSkin `json:"candidate_skin"`

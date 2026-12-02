@@ -17,7 +17,7 @@ use wowtype_core::Engine;
 const LIST_PAGE: usize = 9;
 /// 网格一行几个、一屏几行。
 pub const GRID_COLS: usize = 8;
-const GRID_ROWS: usize = 5;
+pub const GRID_ROWS: usize = 5;
 const GRID_SCREEN: usize = GRID_COLS * GRID_ROWS;
 /// 表情搜索最多给多少个。
 const MAX_EMOJI: usize = 400;

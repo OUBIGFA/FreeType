@@ -145,7 +145,14 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 .max(label.as_ref().map_or(0, ink_height))
         });
         // 普通候选保持统一的行高；更高的字形（例如回退的表情）再撑开。
-        let h = (line + s(6.0)).max(tallest + s(2.0));
+        // A tool page always reserves its full grid, even on the last page.
+        // Derive cell metrics from the configured fonts, independently of its glyphs.
+        let fixed_grid = view.tool_grid_rows > 0 && view.panel == Panel::Grid;
+        let h = if fixed_grid {
+            (line + s(6.0)).max(fonts.main.text("😀")?.size.cy + s(4.0))
+        } else {
+            (line + s(6.0)).max(tallest + s(2.0))
+        };
         // 一个候选的内容从标号的墨迹左边到正文的墨迹右边，两头留一样的空；
         // 标号和正文之间照字体自己的字距再加一点
         let content = |(label, body): &(Option<Text>, Text)| match label {
@@ -224,7 +231,17 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 1
             };
             let cell = texts.iter().map(item_width).max().unwrap_or(0);
-            let cell = if view.panel == Panel::Grid {
+            let cell = if fixed_grid {
+                let desired = (s(view.font_size.clamp(12, 36) as f32) * 3) + 2 * item_pad;
+                if view.available_width > 0 {
+                    desired.min(
+                        ((view.available_width - 2 * pad + s(2.0)) / columns as i32 - s(2.0))
+                            .max(1),
+                    )
+                } else {
+                    desired
+                }
+            } else if view.panel == Panel::Grid {
                 cell.max(h)
             } else {
                 cell.max(s(120.0))
@@ -239,11 +256,19 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                     cell,
                 );
             }
-            let rows = texts.len().div_ceil(columns) as i32;
-            let cols = columns.min(texts.len().max(1)) as i32;
+            let rows = if fixed_grid {
+                view.tool_grid_rows
+            } else {
+                texts.len().div_ceil(columns)
+            } as i32;
+            let cols = if fixed_grid {
+                columns
+            } else {
+                columns.min(texts.len().max(1))
+            } as i32;
             width = width.max(cols * (cell + s(2.0)) - s(2.0));
             y += rows * h;
-            if paging {
+            if paging || fixed_grid {
                 let ax = pad + width - 2 * arrow_w;
                 out.arrows.push((rect(ax, y, arrow_w, h), false, prev));
                 out.arrows

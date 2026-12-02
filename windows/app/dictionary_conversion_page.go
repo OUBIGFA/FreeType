@@ -47,7 +47,7 @@ func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 	ui.Modal(c, &s.conversionOpen, func() {
 		ui.Column(c).Width(dictionaryConversionWidth).MaxWidthPercent(100).Gap(space3).Children(func() {
 			ui.Text(c, "词库导出与转换").FontSize(textSize(c, fontHeading)).FontWeight(600)
-			ui.Scroll(c).FillWidth().Height(dictionaryConversionBodyHeight).Children(func() {
+			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().Height(dictionaryConversionBodyHeight).Children(func() {
 				ui.Column(c).FillWidth().Gap(space3).Disabled(s.conversionBusy).Children(func() {
 					choose(c, "词库来源", []choice{{"personal", "FreeType 个人词库"}, {"file", "外部词库文件"}}, &s.conversionSource, 320)
 					if s.conversionSource == "personal" {
@@ -99,7 +99,7 @@ func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 					statusColor = c.Theme().Danger
 				}
 				// 较长的路径或组件报错只滚动结果区域，不把操作按钮推出窗口。
-				ui.Scroll(c).FillWidth().Height(space4 * 4).Children(func() {
+				ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().Height(space4 * 4).Children(func() {
 					ui.Text(c, s.conversionMessage).Wrap().FontSize(textSize(c, fontCaption)).TextColor(statusColor)
 				})
 			}

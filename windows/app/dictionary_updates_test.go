@@ -61,6 +61,11 @@ type builtPackage struct {
 func buildPackage(t *testing.T, version, format string, edit func(files map[string][]byte)) builtPackage {
 	t.Helper()
 	files := map[string][]byte{"lexicon.ftd": []byte("FTD2 compiled lexicon " + version), "english.txt": []byte("github\n"), "LICENSE": []byte("license")}
+	return buildPackageFiles(t, version, format, files, edit)
+}
+
+func buildPackageFiles(t *testing.T, version, format string, files map[string][]byte, edit func(map[string][]byte)) builtPackage {
+	t.Helper()
 	records := map[string]dataFile{}
 	for _, name := range dataFiles {
 		sum := sha256.Sum256(files[name])

@@ -76,6 +76,39 @@ func TestShortcutRecordingSavesCancelsAndRejectsConflicts(t *testing.T) {
 	}
 }
 
+func TestOccupiedShortcutKeepsPreviousSetting(t *testing.T) {
+	s, b := newTestSettings()
+	s.checkShortcut = func(value string) error {
+		if value == "ctrl+alt+e" {
+			return fmt.Errorf("已被其他程序占用")
+		}
+		return nil
+	}
+	view := open(t, s, "快捷键")
+	if err := view.Click("表情面板快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	if err := view.Click("Ctrl + Alt + E"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if b.config.HotkeyEmoji != "off" || s.config.HotkeyEmoji != "off" {
+		t.Fatal("保存了冲突键")
+	}
+	if err := view.Click("录入表情面板快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	view.Key(ui.Ctrl|ui.Alt, ui.KeyE)
+	view.Frame()
+	if err := view.Click("保存快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.shortcutOpen || s.shortcutError == "" || b.config.HotkeyEmoji != "off" {
+		t.Fatal("录入冲突时应保留旧设置并显示原因")
+	}
+}
+
 func TestShortcutRecorderRejectsPlainAndReservedKeys(t *testing.T) {
 	for _, sample := range []struct {
 		mods ui.Modifiers

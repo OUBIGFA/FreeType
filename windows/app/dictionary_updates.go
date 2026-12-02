@@ -142,7 +142,15 @@ func (m *dataUpdates) call(request Request) (DictionaryUpdateStatus, error) {
 	response, err := m.backend.Call(request)
 	if response.DictionaryUpdate != nil {
 		status := *response.DictionaryUpdate
-		m.change(func(s *dataUpdateState) { s.Status, s.Loaded = status, true })
+		m.change(func(s *dataUpdateState) {
+			// A new process reports which package it actually loaded, including
+			// a valid fallback. Retire the old download message on this transition.
+			if request["op"] == "dictionary_update_status" && status.Pending == "" &&
+				(s.Status.Pending != "" || s.Status.Active != status.Active) {
+				s.Message = "正在使用词库 " + dataVersionLabel(status.Active, status.Bundled)
+			}
+			s.Status, s.Loaded = status, true
+		})
 		return status, err
 	}
 	if err == nil {

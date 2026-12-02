@@ -286,6 +286,93 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
 }
 
 #[test]
+fn emoji_paging_keeps_window_and_click_target_on_private_desktop() {
+    use freetype_protocol::{Command, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+    let _desktop = PrivateDesktop::new();
+    let mut host = Host::new(Store::new(
+        std::env::temp_dir().join(format!("freetype-emoji-grid-{}", std::process::id())),
+    ));
+    let lex = wowtype_core::MemoryLexicon::from_tsv_str("ni hao\t你好\t1000\n").unwrap();
+    host.install_engine(Ok(wowtype_core::Engine::new(
+        std::sync::Arc::new(lex),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "grid-test.exe".into(),
+        },
+    );
+    let mut frame = host
+        .handle(
+            1,
+            Request::Command {
+                command: Command::EmojiPanel,
+            },
+        )
+        .frame
+        .unwrap();
+    let window =
+        CandidateWindow::new(HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0)).unwrap();
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    let captured = clicks.clone();
+    set_click_handler(Some(Box::new(move |click| {
+        captured.borrow_mut().push(click)
+    })));
+    let mut first = None;
+    let mut pages = 0;
+    loop {
+        window.update(&frame, Some(rect(200, 200, 2, 20)));
+        let data = data_of(window.hwnd).unwrap();
+        let mut bounds = RECT::default();
+        unsafe { GetWindowRect(window.hwnd, &mut bounds).unwrap() };
+        let next = data
+            .layout
+            .arrows
+            .iter()
+            .find(|(_, next, _)| *next)
+            .unwrap()
+            .0;
+        assert_eq!(*first.get_or_insert((bounds, next)), (bounds, next));
+        pages += 1;
+        if !frame.has_next {
+            break;
+        }
+        let point = LPARAM(
+            (((next.top + next.bottom) / 2) << 16 | ((next.left + next.right) / 2)) as isize,
+        );
+        unsafe {
+            SendMessageW(window.hwnd, WM_LBUTTONDOWN, Some(WPARAM(0)), Some(point));
+            SendMessageW(window.hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(point));
+        }
+        let Some(Click::Candidate {
+            action: CandidateAction::Page { next: true },
+            revision,
+        }) = clicks.borrow_mut().pop()
+        else {
+            panic!("翻页点击未命中");
+        };
+        frame = host
+            .handle(
+                1,
+                Request::CandidateAction {
+                    revision,
+                    action: CandidateAction::Page { next: true },
+                },
+            )
+            .frame
+            .unwrap();
+        assert!(pages < 200);
+    }
+    assert!(pages > 2);
+    set_click_handler(None);
+}
+
+#[test]
 fn sentence_editor_does_not_change_candidate_geometry_or_content() {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     let _desktop = PrivateDesktop::new();

@@ -17,6 +17,7 @@ import (
 // settings 是设置窗口的状态。界面在主线程上画；找服务进程的事放到 goroutine 里做，
 // 做完用 apply 回到主线程改状态。
 type settings struct {
+	checkShortcut                                         func(string) error
 	shortcutOpen, shortcutBusy                            bool
 	shortcutTarget, shortcutDraft, shortcutError          string
 	dateFormatsOpen, dateFormatsBusy                      bool
@@ -175,9 +176,8 @@ type settings struct {
 	syncPreviewFile, syncExpectedFile string
 	syncReplace                       bool
 
-	// 最近一次导入的结果。
-	report       string
-	reportErrors []string
+	// 各页分别保留导入结果，异步完成时也写回发起操作的页面。
+	dictionaryReport, phraseReport, commonReport importFeedback
 	// 下一帧弹出的提示。
 	notice string
 }
@@ -427,9 +427,9 @@ func (s *settings) importDictionary() {
 		list, _ := s.backend.Call(op("list_dictionaries"))
 		return func() {
 			if err != nil {
-				s.report, s.reportErrors = "导入失败："+err.Error(), nil
+				s.dictionaryReport.message, s.dictionaryReport.errors = "导入失败："+err.Error(), nil
 			} else {
-				s.report, s.reportErrors = describe(resp.Report, "「"+name+"」导入")
+				s.dictionaryReport.message, s.dictionaryReport.errors = describe(resp.Report, "「"+name+"」导入")
 			}
 			s.dicts = list.Dictionaries
 		}
@@ -560,9 +560,9 @@ func (s *settings) importPhrases() {
 		return func() {
 			s.phrasesBusy = false
 			if err != nil {
-				s.report, s.reportErrors = "导入失败："+err.Error(), nil
+				s.phraseReport.message, s.phraseReport.errors = "导入失败："+err.Error(), nil
 			} else {
-				s.report, s.reportErrors = describe(resp.Report, "快捷短语新增")
+				s.phraseReport.message, s.phraseReport.errors = describe(resp.Report, "快捷短语新增")
 			}
 			if listErr == nil {
 				s.phrases = list.QuickPhrases

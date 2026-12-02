@@ -14,7 +14,7 @@ func (s *settings) commonPage(c *ui.Context) {
 		s.settingBlock(c, "common/添加常用语", func() {
 			ui.Column(c).Padding(space4, 0).Gap(space4).Children(func() {
 				ui.Column(c).Children(func() {
-					ui.TextArea(c, &s.newCommon).Label("常用语内容").Placeholder("输入常用语，支持多行").Height(80)
+					ui.TextArea(c, &s.newCommon).Padding(space2, scrollGutter, space2, space3).Label("常用语内容").Placeholder("输入常用语，支持多行").Height(80)
 				})
 				if s.commonError != "" {
 					ui.Text(c, s.commonError).TextColor(c.Theme().Danger).Wrap()
@@ -36,7 +36,7 @@ func (s *settings) commonPage(c *ui.Context) {
 			}
 		})
 	})
-	s.reportView(c)
+	s.commonReport.view(c)
 	listHeader(c, fmt.Sprintf("常用语 %d 条", len(s.common)), func() {
 		ui.SearchField(c, &s.commonQuery).Label("搜索常用语").Placeholder("搜索常用语").Width(240).MaxWidthPercent(100).Shrink(1)
 	})
@@ -60,7 +60,7 @@ func (s *settings) commonPage(c *ui.Context) {
 			remove := -1
 			ui.List(c, nil, len(shown), func(k int) {
 				i := shown[k]
-				item := ui.Row(c).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
+				item := ui.Row(c).Padding(0, scrollGutter, 0, 0).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
 				item.Children(func() {
 					ui.Text(c, preview(s.common[i])).Grow(1).Basis(0).MinWidth(0).Shrink(1).SingleLine().Tooltip(s.common[i])
 					onIntent(c, item, func() {
@@ -140,17 +140,20 @@ func (s *settings) importCommonPhrases() {
 		}
 		response, err := s.backend.Call(op("import_common_phrases", "path", path, "replace", replace))
 		if err != nil {
-			return func() { s.commonBusy = false; s.report, s.reportErrors = "导入失败："+err.Error(), nil }
+			return func() {
+				s.commonBusy = false
+				s.commonReport.message, s.commonReport.errors = "导入失败："+err.Error(), nil
+			}
 		}
 		list, err := s.backend.Call(op("list_common_phrases"))
 		return func() {
 			s.commonBusy = false
 			if err != nil {
-				s.report, s.reportErrors = "导入完成，但刷新失败："+err.Error(), nil
+				s.commonReport.message, s.commonReport.errors = "导入完成，但刷新失败："+err.Error(), nil
 				return
 			}
 			s.common = list.CommonPhrases
-			s.report, s.reportErrors = describe(response.Report, "常用语新增")
+			s.commonReport.message, s.commonReport.errors = describe(response.Report, "常用语新增")
 		}
 	})
 }
