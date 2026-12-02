@@ -28,10 +28,18 @@ func (s *settings) enhancementRow(c *ui.Context) {
 		if v.status.Error != "" {
 			label += "；" + v.status.Error
 		}
+		if s.downloadingModel == m.id {
+			label = v.progress.label()
+		}
 		s.settingRowValue(c, "features/"+m.name+" 增强模型", label, func() {
 			if s.downloadingModel == m.id {
-				if ui.Button(c, "取消下载").Clicked() && s.enhancementCancel != nil {
+				if v.progress.total > 0 {
+					ui.Progress(c, float64(v.progress.received)/float64(v.progress.total)).Width(textSize(c, 80)).Label(m.name + " 下载进度")
+				}
+				if s.enhancementCancel != nil && v.progress.stage != "正在应用模型" && ui.Button(c, "取消下载").Clicked() {
 					s.enhancementCancel()
+					s.enhancementCancel = nil
+					v.progress = modelProgress{stage: "正在取消下载"}
 				}
 				return
 			}

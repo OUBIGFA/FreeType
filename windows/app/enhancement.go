@@ -35,6 +35,7 @@ type modelView struct {
 	status            EnhancementStatus
 	installed, latest string
 	confirmDelete     bool
+	progress          modelProgress
 }
 type EnhancementStatus struct {
 	Enabled bool   `json:"enabled"`
@@ -98,15 +99,56 @@ func (m modelSource) latest(ctx context.Context, client *http.Client) (modelRele
 	return selected, nil
 }
 
+type modelProgress struct {
+	stage           string
+	received, total int64
+}
+
+func (p modelProgress) label() string {
+	if p.total == 0 {
+		return p.stage
+	}
+	const mb = 1e6
+	return fmt.Sprintf("正在下载 %d%%（%.1f / %.1f MB）", 100*p.received/p.total, float64(p.received)/mb, float64(p.total)/mb)
+}
+
+type modelReporter func(modelProgress)
+
+func (report modelReporter) stage(text string) {
+	if report != nil {
+		report(modelProgress{stage: text})
+	}
+}
+
+// Report the first chunk immediately, then throttle redraws on fast connections.
+type modelTransfer struct {
+	modelProgress
+	report modelReporter
+	last   time.Time
+}
+
+func (t *modelTransfer) Write(chunk []byte) (int, error) {
+	t.received += int64(len(chunk))
+	if t.received <= t.total && (t.received == t.total || time.Since(t.last) >= 200*time.Millisecond) {
+		t.report(t.modelProgress)
+		t.last = time.Now()
+	}
+	return len(chunk), nil
+}
+
 // Download to an exclusive sibling. A complete length and digest are required
 // before the model becomes visible to the service. Downloading never enables it.
-func downloadEnhancement(ctx context.Context, client *http.Client, url, target, digest string, size int64) error {
+func downloadEnhancement(ctx context.Context, client *http.Client, url, target, digest string, size int64, report modelReporter) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
+	}
+	transfer := modelTransfer{modelProgress: modelProgress{total: size}, report: report}
+	if report != nil {
+		report(transfer.modelProgress)
 	}
 	response, err := client.Do(req)
 	if err != nil {
@@ -123,13 +165,18 @@ func downloadEnhancement(ctx context.Context, client *http.Client, url, target, 
 	temp := file.Name()
 	defer func() { file.Close(); os.Remove(temp) }()
 	sum := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, sum), io.LimitReader(response.Body, size+1))
+	var out io.Writer = io.MultiWriter(file, sum)
+	if report != nil {
+		out = io.MultiWriter(out, &transfer)
+	}
+	n, err := io.Copy(out, io.LimitReader(response.Body, size+1))
 	if err != nil {
 		return err
 	}
 	if n != size {
 		return fmt.Errorf("模型大小不正确：收到 %d 字节", n)
 	}
+	report.stage("正在校验模型")
 	if hex.EncodeToString(sum.Sum(nil)) != digest {
 		return fmt.Errorf("模型校验失败，请重新下载")
 	}
@@ -251,7 +298,7 @@ func verifiedModel(path string, r modelRelease) bool {
 	n, e := io.Copy(h, io.LimitReader(f, r.Bytes+1))
 	return e == nil && n == r.Bytes && hex.EncodeToString(h.Sum(nil)) == r.SHA256
 }
-func (m modelSource) install(ctx context.Context, client *http.Client, root string, r modelRelease, check func(string) error, backend Backend) (string, error) {
+func (m modelSource) install(ctx context.Context, client *http.Client, root string, r modelRelease, check func(string) error, backend Backend, report modelReporter) (string, error) {
 	unlock, err := modelLock(root, m.id)
 	if err != nil {
 		return "", err
@@ -261,6 +308,7 @@ func (m modelSource) install(ctx context.Context, client *http.Client, root stri
 	if err != nil {
 		return "", err
 	}
+	report.stage("正在检查本机模型")
 	if old.SHA256 == r.SHA256 && verifiedModel(m.weights(root, old), r) {
 		if old.Version != r.Version && old.URL != "" {
 			if err = writeModelRecord(m.pointer(root), r); err != nil {
@@ -278,16 +326,18 @@ func (m modelSource) install(ctx context.Context, client *http.Client, root stri
 				return "", err
 			}
 		}
-		if err = downloadEnhancement(ctx, client, r.URL, path, r.SHA256, r.Bytes); err != nil {
+		if err = downloadEnhancement(ctx, client, r.URL, path, r.SHA256, r.Bytes, report); err != nil {
 			return "", err
 		}
 	}
+	report.stage("正在试加载模型")
 	if err = check(path); err != nil {
 		return "", fmt.Errorf("新版模型试加载失败：%w", err)
 	}
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}
+	report.stage("正在应用模型")
 	state, err := modelState(backend, m, nil)
 	if err != nil {
 		return "", err
@@ -381,7 +431,17 @@ func (s *settings) modelAction(i int, action string) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	generation := s.enhancementGeneration
+	var report modelReporter
 	if action == "download" {
+		s.models[i].progress = modelProgress{stage: "正在查询最新版本"}
+		report = func(p modelProgress) {
+			s.apply(func() {
+				if s.enhancementGeneration == generation && s.downloadingModel == m.id && s.enhancementCancel != nil {
+					s.models[i].progress = p
+				}
+			})
+		}
 		s.enhancementCancel = cancel
 		s.downloadingModel = m.id
 	}
@@ -397,7 +457,7 @@ func (s *settings) modelAction(i int, action string) {
 			if err == nil {
 				latest = r.Version
 				if action == "download" {
-					msg, err = m.install(ctx, &httpClient, root, r, func(path string) error { return exec.CommandContext(ctx, exe, "--check-enhancement", m.id, path).Run() }, backend)
+					msg, err = m.install(ctx, &httpClient, root, r, func(path string) error { return exec.CommandContext(ctx, exe, "--check-enhancement", m.id, path).Run() }, backend, report)
 				} else {
 					msg = "上游最新正式版 " + r.Version
 				}
@@ -422,11 +482,14 @@ func (s *settings) modelAction(i int, action string) {
 			s.enhancementBusy = false
 			s.enhancementCancel = nil
 			s.downloadingModel = ""
+			s.models[i].progress = modelProgress{}
 			s.enhancementChecked = time.Time{}
 			if latest != "" {
 				s.models[i].latest = latest
 			}
-			if err != nil {
+			if errors.Is(err, context.Canceled) {
+				s.notice = "已取消下载"
+			} else if err != nil {
 				s.notice = err.Error()
 			} else {
 				s.notice = msg

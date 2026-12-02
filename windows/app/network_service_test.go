@@ -304,7 +304,7 @@ func TestUpdateProxyCoversSoftwareDictionaryAndModelDownloads(t *testing.T) {
 	n := &updateNetwork{base: modelWire}
 	n.setProxy("https://mirror.example/prefix/")
 	path := filepath.Join(t.TempDir(), "model.gguf")
-	if err = downloadEnhancement(context.Background(), &http.Client{Transport: n}, novaModelURL, path, digest, int64(len(payload))); err != nil {
+	if err = downloadEnhancement(context.Background(), &http.Client{Transport: n}, novaModelURL, path, digest, int64(len(payload)), nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(modelWire.seen[0], "https://mirror.example/prefix/"+novaModelURL) {

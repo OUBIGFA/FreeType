@@ -24,13 +24,13 @@ func TestEnhancementDownloadRequiresCompleteVerifiedFile(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(data) }))
 	defer server.Close()
 	path := filepath.Join(t.TempDir(), "nova.gguf")
-	if err := downloadEnhancement(context.Background(), server.Client(), server.URL, path, digest, int64(len(data))); err != nil {
+	if err := downloadEnhancement(context.Background(), server.Client(), server.URL, path, digest, int64(len(data)), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != string(data) {
 		t.Fatal("downloaded bytes differ")
 	}
-	if err := downloadEnhancement(context.Background(), server.Client(), server.URL, path, digest, int64(len(data))); err == nil {
+	if err := downloadEnhancement(context.Background(), server.Client(), server.URL, path, digest, int64(len(data)), nil); err == nil {
 		t.Fatal("must not overwrite an installed model")
 	}
 	if got, _ := os.ReadFile(path); string(got) != string(data) {
@@ -81,7 +81,7 @@ func TestEnhancementRejectsTruncatedCorruptAndCancelledDownloads(t *testing.T) {
 			if tc.cancel {
 				cancel()
 			}
-			if err := downloadEnhancement(ctx, server.Client(), server.URL, path, tc.digest, tc.size); err == nil {
+			if err := downloadEnhancement(ctx, server.Client(), server.URL, path, tc.digest, tc.size, nil); err == nil {
 				t.Fatal("invalid download accepted")
 			}
 			entries, _ := os.ReadDir(dir)
@@ -142,7 +142,7 @@ func TestBothModelsDiscoverReleasesAndRollBackFailedSwitch(t *testing.T) {
 				t.Fatal(err)
 			}
 			good := func(string) error { return nil }
-			if _, err = m.install(ctx, client, root, r, good, b); err != nil || b.enabled {
+			if _, err = m.install(ctx, client, root, r, good, b, nil); err != nil || b.enabled {
 				t.Fatal(err, b.enabled)
 			}
 			old := r
@@ -153,25 +153,85 @@ func TestBothModelsDiscoverReleasesAndRollBackFailedSwitch(t *testing.T) {
 			if err != nil || r.Version != tag {
 				t.Fatal(err, r)
 			}
-			if _, err = m.install(ctx, client, root, r, func(string) error { return errors.New("incompatible") }, b); err == nil {
+			if _, err = m.install(ctx, client, root, r, func(string) error { return errors.New("incompatible") }, b, nil); err == nil {
 				t.Fatal("trial must fail")
 			}
 			b.enabled = true
 			b.failNext = true
-			if _, err = m.install(ctx, client, root, r, good, b); err == nil {
+			if _, err = m.install(ctx, client, root, r, good, b, nil); err == nil {
 				t.Fatal("failed activation accepted")
 			}
 			got, err := m.installed(root)
 			if err != nil || got != old || !b.enabled || !verifiedModel(m.weights(root, got), old) {
 				t.Fatal("rollback", got, err)
 			}
-			if _, err = m.install(ctx, client, root, r, good, b); err != nil {
+			if _, err = m.install(ctx, client, root, r, good, b, nil); err != nil {
 				t.Fatal(err)
 			}
 			got, err = m.installed(root)
 			if err != nil || got != r || !b.enabled {
 				t.Fatal("updated", got, err)
 			}
+		})
+	}
+}
+
+// Make the server wait for the first progress notification before sending the rest.
+// A downloader that only reports after completion cannot pass this test.
+func TestEnhancementReportsProgressDuringTransfer(t *testing.T) {
+	data := []byte("firstsecond")
+	sum := sha256.Sum256(data)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resume := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(data[:5])
+		w.(http.Flusher).Flush()
+		select {
+		case <-resume:
+			w.Write(data[5:])
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	var progress []modelProgress
+	path := filepath.Join(t.TempDir(), "weight.gguf")
+	err := downloadEnhancement(ctx, server.Client(), server.URL, path, hex.EncodeToString(sum[:]), int64(len(data)), func(p modelProgress) {
+		progress = append(progress, p)
+		if p.received == 5 {
+			close(resume)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(progress) != 4 || progress[0].received != 0 || progress[1].received != 5 || progress[2].received != 11 || progress[3].stage != "正在校验模型" {
+		t.Fatal(progress)
+	}
+	for _, p := range progress[:3] {
+		if p.total != 11 {
+			t.Fatal(progress)
+		}
+	}
+}
+
+func TestActiveModelShowsDownloadProgress(t *testing.T) {
+	for i, m := range enhancementSources {
+		t.Run(m.id, func(t *testing.T) {
+			s, _ := newTestSettings()
+			s.enhancementBusy = true
+			s.downloadingModel = m.id
+			s.enhancementCancel = func() {}
+			s.models[i].progress = modelProgress{received: 46_000_000, total: 100_000_000}
+			s.locateSetting(setting("features/" + m.name + " 增强模型"))
+			v := ui.NewTester(s.view, 980, 1300)
+			v.Frame()
+			for _, label := range []string{"正在下载 46%（46.0 / 100.0 MB）", m.name + " 下载进度", "取消下载"} {
+				if _, ok := v.Find(label); !ok {
+					t.Fatal("missing", label)
+				}
+			}
+			saveUIFrame(t, "downloading-"+m.id, v)
 		})
 	}
 }
