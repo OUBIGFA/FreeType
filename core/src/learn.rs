@@ -139,12 +139,12 @@ impl Journal {
 
 /// 可跨线程保存的一份学习快照。序列化、裁剪和写盘都可以移出按键线程。
 pub struct LearningSnapshot {
-    boundaries: crate::sentence::Boundaries,
-    user_words: Vec<(String, String, f64)>,
-    words: HashMap<String, HistoryEntry>,
-    pairs: UserPairs,
-    pending: HashMap<String, NewWord>,
-    codes: UserPairs,
+    pub(crate) boundaries: crate::sentence::Boundaries,
+    pub(crate) user_words: Vec<(String, String, f64)>,
+    pub(crate) words: HashMap<String, HistoryEntry>,
+    pub(crate) pairs: UserPairs,
+    pub(crate) pending: HashMap<String, NewWord>,
+    pub(crate) codes: UserPairs,
 }
 
 impl LearningSnapshot {

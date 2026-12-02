@@ -41,6 +41,8 @@ const (
 	// 次要操作淡入淡出的时长，取 150–250ms 区间。
 	revealDuration = 160 * time.Millisecond
 	// 日期格式弹窗保留可滚动的输入与预览，让最小窗口仍能显示全部操作。
+	shortcutDialogWidth            float32 = 480
+	shortcutRecorderHeight         float32 = 64
 	dateFormatDialogWidth          float32 = 500
 	dateFormatEditorHeight         float32 = 160
 	dateFormatPreviewHeight        float32 = 80

@@ -338,3 +338,68 @@ fn autospace_keeps_committed_text_when_an_imm32_app_has_no_document_feed() {
         );
     });
 }
+#[test]
+fn recorded_custom_hotkeys_translate_shifted_digits_and_punctuation() {
+    in_editor(|_editor, _state, _sink| {
+        let mut pressed = [0; 256];
+        pressed[0x11] = 0x80;
+        pressed[0x10] = 0x80;
+        let _keyboard = TestKeyboard::with_state(pressed);
+        for (vk, expected) in [(0x31, '1'), (0xbe, '.'), (0xbb, '='), (0x41, 'a')] {
+            let key = translate(WPARAM(vk), LPARAM(0), false).unwrap();
+            assert_eq!(key.keysym, expected as u32, "virtual key {vk:#x}");
+            assert_eq!(
+                key.modifiers & (modifier::CTRL | modifier::SHIFT),
+                modifier::CTRL | modifier::SHIFT
+            );
+        }
+    });
+}
+
+#[test]
+fn custom_hotkey_runs_through_real_tsf_key_callbacks_once() {
+    in_editor(|editor, state, sink| unsafe {
+        use_test_host(&state);
+        let mut config = state
+            .borrow_mut()
+            .client
+            .call(&Request::GetConfig)
+            .unwrap()
+            .config
+            .unwrap();
+        config.hotkey_mode = "ctrl+alt+k".into();
+        assert!(
+            state
+                .borrow_mut()
+                .client
+                .call(&Request::SetConfig { config })
+                .unwrap()
+                .ok
+        );
+        let mut pressed = [0; 256];
+        pressed[0x11] = 0x80;
+        pressed[0x12] = 0x80;
+        let _keyboard = TestKeyboard::with_state(pressed);
+        let before = state.borrow().mode;
+        assert!(sink
+            .OnTestKeyDown(&editor.context, WPARAM(0x4b), LPARAM(0))
+            .unwrap()
+            .as_bool());
+        assert_eq!(state.borrow().mode, before, "preview must not switch");
+        assert!(sink
+            .OnKeyDown(&editor.context, WPARAM(0x4b), LPARAM(0))
+            .unwrap()
+            .as_bool());
+        let after = state.borrow().mode;
+        assert_ne!(after, before);
+        assert!(sink
+            .OnTestKeyDown(&editor.context, WPARAM(0x4b), LPARAM(1 << 30))
+            .unwrap()
+            .as_bool());
+        assert!(sink
+            .OnKeyDown(&editor.context, WPARAM(0x4b), LPARAM(1 << 30))
+            .unwrap()
+            .as_bool());
+        assert_eq!(state.borrow().mode, after, "repeat must not switch back");
+    });
+}

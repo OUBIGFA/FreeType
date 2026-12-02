@@ -210,6 +210,9 @@ impl Host {
                             client.revision != revision && (client.state.busy() || revision != 0)
                         })
                     })
+                    // A configured shortcut acts on the input method, independent of
+                    // the displayed candidate. Only check bindings on a stale selection.
+                    && !self.config.hotkeys().iter().any(|(_, name)| super::modes::is_hotkey(&key, name))
                 {
                     return self.with_client(id, |state, env| state.current(true, env));
                 }
@@ -327,28 +330,37 @@ impl Host {
                 );
                 self.dictionary_update_response(result)
             }
-            Request::EnhancementStatus => Response {
-                enhancement: Some(self.enhancement.status()),
-                ..Response::ok()
-            },
-            Request::SetEnhancement { enabled } => {
-                let dir = self.store.dir().join("enhancement");
-                if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| {
-                    crate::store::write_atomic(
-                        &dir.join("enabled.txt"),
-                        if enabled { "1" } else { "0" },
-                    )
-                }) {
-                    return Response::error(e.to_string());
-                }
-                self.enhancement.enable(enabled);
-                if let Some(engine) = self.engine.as_deref() {
-                    engine.set_enhancement(enabled.then(|| {
-                        self.enhancement.clone() as Arc<dyn wowtype_core::enhancement::Backend>
-                    }));
+            Request::EnhancementStatus { ref model }
+            | Request::SetEnhancement { ref model, .. } => {
+                let i = match model.as_deref().unwrap_or("nova") {
+                    "nova" => 0,
+                    "supernova" => 1,
+                    _ => return Response::error("未知增强模型"),
+                };
+                if let Request::SetEnhancement { enabled, .. } = request {
+                    let dir = self.store.dir().join("enhancement");
+                    let marker = if i == 0 {
+                        "enabled.txt"
+                    } else {
+                        "supernova-enabled.txt"
+                    };
+                    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| {
+                        crate::store::write_atomic(
+                            &dir.join(marker),
+                            if enabled { "1" } else { "0" },
+                        )
+                    }) {
+                        return Response::error(e.to_string());
+                    }
+                    self.enhancement.set(i, enabled);
+                    if let Some(engine) = self.engine.as_deref() {
+                        engine.set_enhancement(self.enhancement.enabled().then(|| {
+                            self.enhancement.clone() as Arc<dyn wowtype_core::enhancement::Backend>
+                        }));
+                    }
                 }
                 Response {
-                    enhancement: Some(self.enhancement.status()),
+                    enhancement: Some(self.enhancement.status_for(i)),
                     ..Response::ok()
                 }
             }
@@ -436,6 +448,7 @@ impl Host {
             ),
             // 词库管理在后台读写、建索引并自行登记修改，见 Host::dictionary_job
             request @ (Request::ImportDictionary { .. }
+            | Request::ReplaceDictionary { .. }
             | Request::RemoveDictionary { .. }
             | Request::UpdateDictionary { .. }
             | Request::DeleteDictionaryEntries { .. }) => self.run_inline(&request),
@@ -482,10 +495,9 @@ impl Host {
             request @ Request::ExportDictionaryWords { .. } => self.run_inline(&request),
             Request::ExportLearning { path } => self.export_learning(Path::new(&path)),
             Request::ImportLearning { path } => self.import_learning(Path::new(&path)),
-            Request::ExportSettings { path, parts } => self.export_settings(
-                Path::new(&path),
-                parts.as_deref().unwrap_or(&BackupPart::ALL),
-            ),
+            request @ (Request::ExportSettings { .. }
+            | Request::InspectSettingsBackup { .. }
+            | Request::ExportDictionary { .. }) => self.run_inline(&request),
             request @ Request::ExportSyncSettings { .. } => self.run_inline(&request),
             // 先等后台登记做完，同步记录只在一处读写；经主循环时已排在后台任务之后，这里不再等待。
             Request::ImportSyncSettings {
@@ -503,9 +515,6 @@ impl Host {
             Request::ResetSyncRecords => {
                 self.tasks.wait_idle();
                 self.reset_sync_records()
-            }
-            Request::InspectSettingsBackup { path } => {
-                Self::report(backup::read(Path::new(&path)).map(|data| data.report()))
             }
             Request::ImportSettings { path } => self.import_settings(Path::new(&path)),
             request @ (Request::PreviewSyncMerge { .. } | Request::MergeSyncSettings { .. }) => {

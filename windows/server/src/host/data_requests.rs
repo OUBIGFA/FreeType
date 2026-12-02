@@ -144,22 +144,6 @@ impl Host {
         }
     }
 
-    /// 导出全部设置备份；`parts` 是要导出的类别。
-    pub(super) fn export_settings(&self, path: &Path, parts: &[BackupPart]) -> Response {
-        let Some(engine) = self.engine.as_deref() else {
-            return Response::error("词库还在载入，请稍后再试");
-        };
-        Self::report(backup::export(
-            &self.store,
-            &self.config,
-            self.mode,
-            &self.recent_emoji,
-            engine,
-            path,
-            parts,
-        ))
-    }
-
     pub(super) fn import_settings(&mut self, path: &Path) -> Response {
         let Some(engine) = self.engine.as_deref() else {
             return Response::error("词库还在载入，请稍后再试");

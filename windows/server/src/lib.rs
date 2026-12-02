@@ -8,7 +8,7 @@ mod dictionary_export;
 #[cfg(windows)]
 pub mod dictionary_updates;
 #[cfg(windows)]
-mod enhancement;
+pub mod enhancement;
 pub mod host;
 pub mod input;
 mod lookup_mode;

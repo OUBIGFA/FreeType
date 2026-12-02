@@ -104,6 +104,18 @@ fn inputs(dir: &Path, per_length: usize, shuangpin: bool) -> Vec<String> {
 fn session(engine: &Engine) -> Session<'_> {
     let mut session = Session::with_engine(engine);
     session.configure(Config::default());
+    // The "shijian" candidate includes seconds. Compare both runs at the same instant.
+    session.set_clock(|| {
+        Some(wowtype_core::datetime::LocalTime {
+            year: 2026,
+            month: 12,
+            day: 2,
+            hour: 9,
+            minute: 5,
+            second: 7,
+            weekday: 3,
+        })
+    });
     session
 }
 

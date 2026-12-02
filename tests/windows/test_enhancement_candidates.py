@@ -70,3 +70,61 @@ class EnhancementCandidateTests(ServerFixture, unittest.TestCase):
         selected = self.call(connection, "select", index=frame["candidates"].index("置顶"))["frame"]
         self.assertEqual(selected.get("commit"), "置顶")
         self.assertFalse(selected["preedit"])
+
+    @unittest.skipUnless(os.environ.get("FREETYPE_TEST_SUPERNOVA"), "requires both official weights")
+    def test_two_independent_models_rank_and_keep_typing_responsive(self):
+        import hashlib
+        import statistics
+        self.env["FREETYPE_RESOURCE_DIR"] = str(Path(os.environ.get("FREETYPE_TEST_RESOURCES", ROOT / "windows/app/resources/data")).resolve())
+        dll = Path(os.environ.get("FREETYPE_TEST_ENHANCEMENT_DLL", ROOT / ".local/build/enhancement/FreeTypeEnhancement.dll"))
+        shutil.copyfile(dll, self.server.parent / dll.name)
+        model_dir = self.data / "enhancement"
+        (model_dir / "supernova").mkdir(parents=True)
+        shutil.copyfile(os.environ["FREETYPE_TEST_NOVA"], model_dir / "nova-v1.gguf")
+        supernova = Path(os.environ["FREETYPE_TEST_SUPERNOVA"])
+        with supernova.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        shutil.copyfile(supernova, model_dir / "supernova" / (digest + ".gguf"))
+        (model_dir / "supernova.json").write_text(json.dumps({"version":"test-release", "sha256":digest, "bytes":supernova.stat().st_size}), encoding="utf-8")
+        self.launch(self.server)
+        conn = self.connect()
+        def call(op, **fields):
+            return self.call(conn, op, **fields)
+        self.wait_for(lambda: call("hello",session=True,app="dual-model-test.exe")["status"]["ready"], "engine")
+        samples = [("政府不得滥用","quanli"),("变量名是 fuelTank，这里指","youxiang"),
+                   ("请把公告","zhiding"),("他说过的承诺成了","shiyan"),
+                   ("网站记录了今天的","fangke"),("","zhegejiekoufanhuitaimanle")]
+        results = {}
+        for label, nova, enhanced in [("base",False,False),("nova",True,False),("supernova",False,True),("both",True,True)]:
+            for name,on in [("nova",nova),("supernova",enhanced)]:
+                call("set_enhancement",model=name,enabled=on)
+                self.wait_for(lambda: call("enhancement_status",model=name)["enhancement"]["state"] == ("ready" if on else "off"), name)
+            durations=[]
+            rows=[]
+            for before,raw in samples:
+                call("reset",commit=False)
+                call("focus",active=True,before=before)
+                for char in raw:
+                    start=time.perf_counter()
+                    for testing in [True,False]:
+                        f=call("key",key={"keysym":ord(char),"modifiers":0,"test":testing})["frame"]
+                    durations.append((time.perf_counter()-start)*1000)
+                initial=f["candidates"][:]
+                pending=f["enhancement_pending"]
+                deadline=time.monotonic()+45
+                while f["enhancement_pending"]:
+                    self.assertLess(time.monotonic(),deadline)
+                    time.sleep(.025)
+                    f=call("refresh_enhancement",revision=f["page_revision"])["frame"]
+                self.assertEqual(pending,nova or enhanced)
+                for name,on in [("nova",nova),("supernova",enhanced)]:
+                    state=call("enhancement_status",model=name)["enhancement"]
+                    self.assertEqual(state["state"], "ready" if on else "off",state)
+                rows.append([before,raw,initial[0],f["candidates"][0]])
+            results[label]={"rows":rows,"key_pairs":len(durations),"median_ms":round(statistics.median(durations),3),
+                            "p95_ms":round(sorted(durations)[int(.95*(len(durations)-1))],3),"max_ms":round(max(durations),3)}
+            print(label,results[label],flush=True)
+        self.assertNotEqual(results["both"]["rows"],results["base"]["rows"])
+        self.assertTrue(any(a[-1]!=b[-1] for a,b in zip(results["nova"]["rows"],results["supernova"]["rows"])))
+        if out:=os.getenv("FREETYPE_TEST_MODEL_REPORT"):
+            Path(out).write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding="utf-8")

@@ -73,6 +73,37 @@ impl Host {
             return Some(Ok(job));
         }
         let job: Result<Job, String> = match request {
+            Request::ExportSettings { path, parts } => {
+                let Some(engine) = self.engine.as_deref() else {
+                    return Some(Err(Response::error("词库还在载入，请稍后再试")));
+                };
+                let parts = parts.clone().unwrap_or_else(|| BackupPart::ALL.to_vec());
+                let learning = parts
+                    .contains(&BackupPart::Learning)
+                    .then(|| engine.learning_snapshot());
+                let (config, mode, emoji) =
+                    (self.config.clone(), self.mode, self.recent_emoji.clone());
+                let store = Store::new(self.store.dir().to_owned());
+                let path = PathBuf::from(path);
+                Ok(Box::new(move || {
+                    Step::Reply(Self::report(backup::export(
+                        &store, &config, mode, &emoji, learning, &path, &parts,
+                    )))
+                }) as Job)
+            }
+            Request::InspectSettingsBackup { path } => {
+                let path = PathBuf::from(path);
+                Ok(Box::new(move || {
+                    Step::Reply(Self::report(backup::read(&path).map(|data| data.report())))
+                }) as Job)
+            }
+            Request::ExportDictionary { name, path } => {
+                let store = Store::new(self.store.dir().to_owned());
+                let (name, path) = (name.clone(), PathBuf::from(path));
+                Ok(Box::new(move || {
+                    Step::Reply(Self::report(store.export_dictionary(&name, &path)))
+                }) as Job)
+            }
             Request::ExportDictionaryWords {
                 path,
                 dictionaries,

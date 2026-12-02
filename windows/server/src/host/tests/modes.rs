@@ -1120,3 +1120,89 @@ fn status_bar_follows_focus_and_mode() {
     assert!(!log.borrow().last().unwrap().visible);
     cleanup(&host);
 }
+#[test]
+fn stale_candidate_page_preserves_selection_and_runs_modified_digit_shortcut() {
+    let mut host = host("stale-page-hotkey");
+    configure(&mut host, |c| c.hotkey_punct = "ctrl+shift+1".into());
+    let shown = typing(&mut host, "ni");
+    let current = typing(&mut host, "hao");
+    assert_ne!(shown.page_revision, current.page_revision);
+    let mut physical = |modifiers, test| {
+        host.handle(
+            1,
+            Request::PhysicalKey {
+                key: Key {
+                    keysym: '1' as u32,
+                    modifiers,
+                    test,
+                },
+                before: None,
+                scan: 2,
+                shown_revision: Some(shown.page_revision),
+            },
+        )
+        .frame
+        .unwrap()
+    };
+    let plain = physical(0, false);
+    assert!(plain.handled && plain.commit.is_none());
+    assert_eq!(plain.candidates, current.candidates);
+    let mods = modifier::CTRL | modifier::SHIFT;
+    assert!(physical(mods, true).chinese_punct);
+    let switched = physical(mods, false);
+    assert!(switched.handled && !switched.chinese_punct && switched.commit.is_none());
+    cleanup(&host);
+}
+
+#[test]
+fn custom_hotkeys_save_match_and_ignore_repeat_without_swallowing_other_keys() {
+    let mut host = host("custom-hotkeys");
+    configure(&mut host, |c| {
+        c.hotkey_mode = "Ctrl+Alt+K".into();
+        c.hotkey_punct = "ctrl+shift+period".into();
+        c.hotkey_traditional = "f8".into();
+    });
+    let config = host.handle(1, Request::GetConfig).config.unwrap();
+    assert_eq!(config.hotkey_mode, "ctrl+alt+k");
+    let mods = modifier::CTRL | modifier::ALT;
+    let start = host.handle(1, Request::Status).status.unwrap().mode;
+    let preview = host.handle(
+        1,
+        Request::Key {
+            key: Key {
+                keysym: 'k' as u32,
+                modifiers: mods,
+                test: true,
+            },
+            before: None,
+        },
+    );
+    assert!(preview.frame.unwrap().handled);
+    assert_eq!(host.handle(1, Request::Status).status.unwrap().mode, start);
+    let first = key_with(&mut host, 1, 'K' as u32, mods);
+    assert!(first.handled);
+    assert_ne!(first.mode, start);
+    let repeat = key_with(&mut host, 1, 'k' as u32, mods | modifier::REPEAT);
+    assert!(repeat.handled);
+    assert_eq!(repeat.mode, first.mode);
+    assert!(!key_with(&mut host, 1, 'k' as u32, mods | modifier::SHIFT).handled);
+    assert_eq!(key_with(&mut host, 1, 'k' as u32, mods).mode, start);
+    assert!(key_with(&mut host, 1, '.' as u32, modifier::CTRL | modifier::SHIFT).handled);
+    assert!(key_with(&mut host, 1, keysym::F1 + 7, 0).handled);
+    let mut duplicate = config.clone();
+    duplicate.hotkey_emoji = "alt+ctrl+k".into();
+    assert!(!host.handle(1, Request::SetConfig { config: duplicate }).ok);
+    assert_eq!(
+        host.handle(1, Request::GetConfig)
+            .config
+            .unwrap()
+            .hotkey_emoji,
+        "off"
+    );
+    let saved: Config = serde_json::from_str(
+        &std::fs::read_to_string(host.data_dir().join("config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.hotkey_mode, "ctrl+alt+k");
+    cleanup(&host);
+}

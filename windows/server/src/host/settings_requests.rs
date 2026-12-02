@@ -108,6 +108,9 @@ impl Host {
                     Self::report(store.import_dictionary(Path::new(&path), &name, &reading))
                 })
             }
+            Request::ReplaceDictionary { name, path } => Box::new(move |store| {
+                Self::report(store.replace_dictionary(&name, Path::new(&path)))
+            }),
             Request::RemoveDictionary { name } => {
                 Box::new(move |store| match store.remove_dictionary(&name) {
                     Ok(()) => Response::ok(),
@@ -215,6 +218,7 @@ impl Host {
 
     pub(super) fn save_config(&mut self, config: Config) -> Result<(), String> {
         wowtype_core::datetime::validate_date_formats(&config.date_formats)?;
+        config.validate_hotkeys()?;
         let config = config.sanitized();
         if config.default_mode == DefaultMode::Global
             && self.config.default_mode != DefaultMode::Global

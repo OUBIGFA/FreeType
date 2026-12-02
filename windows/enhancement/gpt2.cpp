@@ -26,11 +26,15 @@ struct gpt2_hparams {
     int32_t n_embd  = 768;
     int32_t n_head  = 12;
     int32_t n_layer = 12;
-    int32_t ftype   = 1;
+    bool llama = false;
+    int kv_heads = 12;
+    int auxiliary_layer = 5;
+    float rope_base = 10000.0f;
     float   eps     = 1e-5f;
 };
 
 struct gpt2_layer {
+    ggml_tensor *q, *k, *v, *gate;
     // normalization
     struct ggml_tensor * ln_1_g;
     struct ggml_tensor * ln_1_b;
@@ -123,10 +127,11 @@ struct ggml_cgraph * gpt2_graph(
     ggml_set_input(position);
 
     // wte + wpe
-    struct ggml_tensor * inpL =
-        ggml_add(ctx,
-                ggml_get_rows(ctx, model.wte, embd),
-                ggml_get_rows(ctx, model.wpe, position));
+    auto *inpL = ggml_get_rows(ctx, model.wte, embd);
+    if (!hparams.llama)
+        inpL = ggml_add(ctx, inpL, ggml_get_rows(ctx, model.wpe, position));
+    int head_dim = n_embd / n_head;
+    int kv_dim = hparams.kv_heads * head_dim;
 
     // KQ_mask = mask_past()
     // [n_past + N, N, 1]
@@ -139,48 +144,31 @@ struct ggml_cgraph * gpt2_graph(
     for (int il = 0; il < n_layer; ++il) {
         struct ggml_tensor * cur;
 
-        // norm
-        {
-            // [ 768, N]
-            cur = ggml_norm(ctx, inpL, hparams.eps);
-
-            // cur = ln_1_g*cur + ln_1_b
-            // [ 768, N]
-            cur = ggml_add(ctx,
-                    ggml_mul(ctx,
-                        cur,
-                        model.layers[il].ln_1_g),
-                    model.layers[il].ln_1_b);
+        const auto &layer = model.layers[il];
+        ggml_tensor *Qcur, *Kcur, *Vcur;
+        if (hparams.llama) {
+            cur = ggml_mul(ctx, ggml_rms_norm(ctx, inpL, hparams.eps), layer.ln_1_g);
+            // NeoX rotates the two halves of each head. GQA stores only the KV heads.
+            auto rotated = [&](ggml_tensor *weights, int heads) {
+                auto *heads3 = ggml_reshape_3d(ctx, ggml_mul_mat(ctx, weights, cur), head_dim, heads, N);
+                return ggml_rope_ext(ctx, heads3, position, nullptr, head_dim, GGML_ROPE_TYPE_NEOX,
+                    0, hparams.rope_base, 1.f, 0.f, 1.f, 0.f, 0.f);
+            };
+            Qcur = rotated(layer.q, n_head);
+            Kcur = rotated(layer.k, hparams.kv_heads);
+            Vcur = ggml_mul_mat(ctx, layer.v, cur);
+        } else {
+            cur = ggml_add(ctx, ggml_mul(ctx, ggml_norm(ctx, inpL, hparams.eps), layer.ln_1_g), layer.ln_1_b);
+            cur = ggml_add(ctx, ggml_mul_mat(ctx, layer.c_attn_attn_w, cur), layer.c_attn_attn_b);
+            Qcur = ggml_view_2d(ctx, cur, n_embd, N, cur->nb[1], 0);
+            Kcur = ggml_view_2d(ctx, cur, n_embd, N, cur->nb[1], sizeof(float)*n_embd);
+            Vcur = ggml_view_2d(ctx, cur, n_embd, N, cur->nb[1], 2*sizeof(float)*n_embd);
         }
-
-        // attn
-        // [2304, 768] - model.layers[il].c_attn_attn_w
-        // [2304,   1] - model.layers[il].c_attn_attn_b
-        // [ 768,   N] - cur (in)
-        // [2304,   N] - cur (out)
-        //
-        // cur = attn_w*cur + attn_b
-        // [2304, N]
         {
-            cur = ggml_mul_mat(ctx,
-                    model.layers[il].c_attn_attn_w,
-                    cur);
-
-            cur = ggml_add(ctx,
-                    cur,
-                    model.layers[il].c_attn_attn_b);
-        }
-
-        // self-attention
-        {
-            struct ggml_tensor * Qcur = ggml_view_2d(ctx, cur, n_embd, N, cur->nb[1], 0*sizeof(float)*n_embd);
-            struct ggml_tensor * Kcur = ggml_view_2d(ctx, cur, n_embd, N, cur->nb[1], 1*sizeof(float)*n_embd);
-            struct ggml_tensor * Vcur = ggml_view_2d(ctx, cur, n_embd, N, cur->nb[1], 2*sizeof(float)*n_embd);
-
             // store key and value to memory
             if (N >= 1) {
-                struct ggml_tensor * k = ggml_view_1d(ctx, model.memory_k, N*n_embd, (ggml_element_size(model.memory_k)*n_embd)*(il*n_ctx + n_past));
-                struct ggml_tensor * v = ggml_view_1d(ctx, model.memory_v, N*n_embd, (ggml_element_size(model.memory_v)*n_embd)*(il*n_ctx + n_past));
+                struct ggml_tensor * k = ggml_view_1d(ctx, model.memory_k, N*kv_dim, (ggml_element_size(model.memory_k)*kv_dim)*(il*n_ctx + n_past));
+                struct ggml_tensor * v = ggml_view_1d(ctx, model.memory_v, N*kv_dim, (ggml_element_size(model.memory_v)*kv_dim)*(il*n_ctx + n_past));
 
                 ggml_build_forward_expand(gf, ggml_cpy(ctx, Kcur, k));
                 ggml_build_forward_expand(gf, ggml_cpy(ctx, Vcur, v));
@@ -193,13 +181,13 @@ struct ggml_cgraph * gpt2_graph(
                         ggml_cont_3d(ctx, Qcur, n_embd/n_head, n_head, N),
                         0, 2, 1, 3);
 
-            // K = Kmem.view(n_embd/n_head, n_head, n_past + N).permute(0, 2, 1, 3)
+            // K = Kmem.view(head_dim, hparams.kv_heads, n_past + N).permute(0, 2, 1, 3)
             // [64, n_past + N, 12]
             struct ggml_tensor * K =
                 ggml_permute(ctx,
                         ggml_reshape_3d(ctx,
-                            ggml_view_1d(ctx, model.memory_k, (n_past + N)*n_embd, il*n_ctx*ggml_element_size(model.memory_k)*n_embd),
-                            n_embd/n_head, n_head, n_past + N),
+                            ggml_view_1d(ctx, model.memory_k, (n_past + N)*kv_dim, il*n_ctx*ggml_element_size(model.memory_k)*kv_dim),
+                            head_dim, hparams.kv_heads, n_past + N),
                         0, 2, 1, 3);
 
             // GG: flash attention
@@ -207,8 +195,8 @@ struct ggml_cgraph * gpt2_graph(
             //    ggml_cpy(ctx0,
             //            ggml_permute(ctx0,
             //                ggml_reshape_3d(ctx0,
-            //                    ggml_view_1d(ctx0, model.memory_v, (n_past + N)*n_embd, il*n_ctx*ggml_element_size(model.memory_v)*n_embd),
-            //                    n_embd/n_head, n_head, n_past + N),
+            //                    ggml_view_1d(ctx0, model.memory_v, (n_past + N)*kv_dim, il*n_ctx*ggml_element_size(model.memory_v)*kv_dim),
+            //                    head_dim, hparams.kv_heads, n_past + N),
             //                1, 2, 0, 3),
             //            ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, n_past + N, n_embd/n_head, n_head));
 
@@ -233,16 +221,16 @@ struct ggml_cgraph * gpt2_graph(
             // [n_past + N, N, 12]
             struct ggml_tensor * KQ_soft_max = ggml_soft_max(ctx, KQ_masked);
 
-            // V_trans = Vmem.view(n_embd/n_head, n_head, n_past + N).permute(1, 2, 0, 3).contiguous()
+            // V_trans = Vmem.view(head_dim, hparams.kv_heads, n_past + N).permute(1, 2, 0, 3).contiguous()
             // [n_past + N, 64, 12]
             struct ggml_tensor * V_trans =
                 ggml_cont_3d(ctx,
                         ggml_permute(ctx,
                             ggml_reshape_3d(ctx,
-                                ggml_view_1d(ctx, model.memory_v, (n_past + N)*n_embd, il*n_ctx*ggml_element_size(model.memory_v)*n_embd),
-                                n_embd/n_head, n_head, n_past + N),
+                                ggml_view_1d(ctx, model.memory_v, (n_past + N)*kv_dim, il*n_ctx*ggml_element_size(model.memory_v)*kv_dim),
+                                head_dim, hparams.kv_heads, n_past + N),
                             1, 2, 0, 3),
-                        n_past + N, n_embd/n_head, n_head);
+                        n_past + N, head_dim, hparams.kv_heads);
 
             // KQV = transpose(V) * KQ_soft_max
             // [64, N, 12]
@@ -257,99 +245,29 @@ struct ggml_cgraph * gpt2_graph(
             cur = ggml_cont_2d(ctx, KQV_merged, n_embd, N);
         }
 
-        // projection
-        // [ 768, 768] - model.layers[il].c_attn_proj_w
-        // [ 768,   1] - model.layers[il].c_attn_proj_b
-        // [ 768,   N] - cur (in)
-        // [ 768,   N] - cur (out)
-        //
-        // cur = proj_w*cur + proj_b
-        // [768, N]
-        {
-            cur = ggml_mul_mat(ctx,
-                    model.layers[il].c_attn_proj_w,
-                    cur);
-
-            cur = ggml_add(ctx,
-                    cur,
-                    model.layers[il].c_attn_proj_b);
+        cur = ggml_mul_mat(ctx, layer.c_attn_proj_w, cur);
+        if (!hparams.llama) cur = ggml_add(ctx, cur, layer.c_attn_proj_b);
+        auto *residual = ggml_add(ctx, cur, inpL);
+        if (hparams.llama) {
+            auto *norm = ggml_mul(ctx, ggml_rms_norm(ctx, residual, hparams.eps), layer.ln_2_g);
+            cur = ggml_swiglu_split(ctx, ggml_mul_mat(ctx, layer.gate, norm), ggml_mul_mat(ctx, layer.c_mlp_fc_w, norm));
+            cur = ggml_mul_mat(ctx, layer.c_mlp_proj_w, cur);
+        } else {
+            cur = ggml_add(ctx, ggml_mul(ctx, ggml_norm(ctx, residual, hparams.eps), layer.ln_2_g), layer.ln_2_b);
+            cur = ggml_gelu(ctx, ggml_add(ctx, ggml_mul_mat(ctx, layer.c_mlp_fc_w, cur), layer.c_mlp_fc_b));
+            cur = ggml_add(ctx, ggml_mul_mat(ctx, layer.c_mlp_proj_w, cur), layer.c_mlp_proj_b);
         }
-
-        // add the input
-        cur = ggml_add(ctx, cur, inpL);
-
-        struct ggml_tensor * inpFF = cur;
-
-        // feed-forward network
-        {
-            // norm
-            {
-                cur = ggml_norm(ctx, inpFF, hparams.eps);
-
-                // cur = ln_2_g*cur + ln_2_b
-                // [ 768, N]
-                cur = ggml_add(ctx,
-                        ggml_mul(ctx,
-                            cur,
-                            model.layers[il].ln_2_g),
-                        model.layers[il].ln_2_b);
-            }
-
-            // fully connected
-            // [3072, 768] - model.layers[il].c_mlp_fc_w
-            // [3072,   1] - model.layers[il].c_mlp_fc_b
-            // [ 768,   N] - cur (in)
-            // [3072,   N] - cur (out)
-            //
-            // cur = fc_w*cur + fc_b
-            // [3072, N]
-            cur = ggml_mul_mat(ctx,
-                    model.layers[il].c_mlp_fc_w,
-                    cur);
-
-            cur = ggml_add(ctx,
-                    cur,
-                    model.layers[il].c_mlp_fc_b);
-
-            // GELU activation
-            // [3072, N]
-            cur = ggml_gelu(ctx, cur);
-
-            // projection
-            // [ 768, 3072] - model.layers[il].c_mlp_proj_w
-            // [ 768,    1] - model.layers[il].c_mlp_proj_b
-            // [3072,    N] - cur (in)
-            // [ 768,    N] - cur (out)
-            //
-            // cur = proj_w*cur + proj_b
-            // [768, N]
-            cur = ggml_mul_mat(ctx,
-                    model.layers[il].c_mlp_proj_w,
-                    cur);
-
-            cur = ggml_add(ctx,
-                    cur,
-                    model.layers[il].c_mlp_proj_b);
+        inpL = ggml_add(ctx, cur, residual);
+        if (il == hparams.auxiliary_layer) {
+            ggml_set_name(inpL, "auxiliary_hidden");
+            ggml_set_output(inpL);
+            ggml_build_forward_expand(gf, inpL);
         }
-
-        // input for next layer
-        inpL = ggml_add(ctx, cur, inpFF);
-        if (il == 5) { ggml_set_name(inpL, "auxiliary_hidden"); ggml_set_output(inpL); ggml_build_forward_expand(gf, inpL); }
     }
-
-    // norm
-    {
-        // [ 768, N]
-        inpL = ggml_norm(ctx, inpL, hparams.eps);
-
-        // inpL = ln_f_g*inpL + ln_f_b
-        // [ 768, N]
-        inpL = ggml_add(ctx,
-                ggml_mul(ctx,
-                    inpL,
-                    model.ln_f_g),
-                model.ln_f_b);
-    }
+    if (hparams.llama)
+        inpL = ggml_mul(ctx, ggml_rms_norm(ctx, inpL, hparams.eps), model.ln_f_g);
+    else
+        inpL = ggml_add(ctx, ggml_mul(ctx, ggml_norm(ctx, inpL, hparams.eps), model.ln_f_g), model.ln_f_b);
 
     // inpL = WTE * inpL
     // [ 768, 50257] - model.lm_head
@@ -376,7 +294,8 @@ struct Runtime {
     gguf_context * file = nullptr;
     ggml_gallocr_t alloc = nullptr;
     ggml_threadpool_t pool = nullptr;
-    std::vector<std::string> tokens;
+    std::vector<std::string> tokens, merges;
+    int bos = -1;
     std::vector<int> parents, positions;
     std::vector<std::vector<float>> logits, hidden;
     std::vector<float> normalizers;
@@ -412,14 +331,47 @@ struct Runtime {
         file = gguf_init_from_file_ptr(input,{true,&m.ctx_w});
         fclose(input);
         if (!file) throw std::runtime_error("Invalid GGUF");
-        if (integer("gpt2.embedding_length")!=768 || integer("gpt2.block_count")!=12 || integer("gpt2.attention.head_count")!=12)
-            throw std::runtime_error("Unsupported GPT-2 dimensions");
+        auto arch_key = gguf_find_key(file,"general.architecture");
+        if (arch_key < 0 || gguf_get_kv_type(file,arch_key) != GGUF_TYPE_STRING)
+            throw std::runtime_error("Missing architecture");
+        std::string arch = gguf_get_val_str(file,arch_key);
+        auto &h = m.hparams;
+        h.llama = arch == "llama";
+        if (!h.llama && arch != "gpt2") throw std::runtime_error("Unsupported architecture");
+        auto dimension = [&](const char *suffix) { return integer((arch + "." + suffix).c_str()); };
+        h.n_layer = dimension("block_count");
+        h.n_head = dimension("attention.head_count");
+        h.kv_heads = h.llama ? dimension("attention.head_count_kv") : h.n_head;
+        if (dimension("embedding_length") != 768 || h.n_layer < 1 || h.n_layer > 32 ||
+            h.n_head < 1 || 768 % h.n_head || h.kv_heads < 1 || h.n_head % h.kv_heads)
+            throw std::runtime_error("Unsupported model dimensions");
+        h.auxiliary_layer = integer("nova.seg.layer") - 1;
+        if (h.auxiliary_layer < 0 || h.auxiliary_layer >= h.n_layer ||
+            integer("nova.ent.layer") != h.auxiliary_layer+1)
+            throw std::runtime_error("Unsupported auxiliary heads");
+        auto scalar = [&](const char *key,float fallback) {
+            auto i = gguf_find_key(file,key);
+            if (i < 0) return fallback;
+            if (gguf_get_kv_type(file,i)!=GGUF_TYPE_FLOAT32) throw std::runtime_error("Invalid float");
+            return gguf_get_val_f32(file,i);
+        };
+        h.eps = scalar(h.llama ? "llama.attention.layer_norm_rms_epsilon" : "gpt2.attention.layer_norm_epsilon",1e-5f);
+        h.rope_base = scalar("llama.rope.freq_base",10000.f);
+        int positions_count = dimension("context_length");
+        if (positions_count < 128 || positions_count > 1000000) throw std::runtime_error("Invalid position limit");
         auto key=gguf_find_key(file,"tokenizer.ggml.tokens");
         if (key<0 || gguf_get_kv_type(file,key)!=GGUF_TYPE_ARRAY || gguf_get_arr_type(file,key)!=GGUF_TYPE_STRING)
             throw std::runtime_error("Missing token vocabulary");
         auto count=gguf_get_arr_n(file,key);
-        if (count!=21128 || integer("gpt2.context_length")!=1024) throw std::runtime_error("Unsupported vocabulary");
+        if (count < 10 || count > 131072) throw std::runtime_error("Unsupported vocabulary");
         for (size_t i=0;i<count;i++) tokens.emplace_back(gguf_get_arr_str(file,key,i));
+        if (h.llama) {
+            bos = integer("tokenizer.ggml.bos_token_id");
+            auto k = gguf_find_key(file,"tokenizer.ggml.merges");
+            if (bos<0 || bos>=count || k<0 || gguf_get_kv_type(file,k)!=GGUF_TYPE_ARRAY ||
+                gguf_get_arr_type(file,k)!=GGUF_TYPE_STRING) throw std::runtime_error("Unsupported tokenizer");
+            for (size_t i=0; i<gguf_get_arr_n(file,k); ++i) merges.emplace_back(gguf_get_arr_str(file,k,i));
+        }
         m.hparams.n_vocab=(int)count;m.hparams.n_ctx=capacity;
         m.backend=ggml_backend_cpu_init();
         if (!m.backend) throw std::runtime_error("CPU backend unavailable");
@@ -443,16 +395,33 @@ struct Runtime {
             ggml_backend_tensor_set(t,buffer.data(),0,bytes);
         }
         m.wte=weight("token_embd.weight",768,count);m.lm_head=m.wte;
-        m.wpe=weight("position_embd.weight",768,1024);
-        m.ln_f_g=weight("output_norm.weight",768);m.ln_f_b=weight("output_norm.bias",768);
-        for (int i=0;i<12;i++) {
+        if (!h.llama) m.wpe=weight("position_embd.weight",768,positions_count);
+        if (ggml_get_tensor(m.ctx_w,"output.weight")) m.lm_head=weight("output.weight",768,count);
+        m.ln_f_g=weight("output_norm.weight",768);
+        if (!h.llama) m.ln_f_b=weight("output_norm.bias",768);
+        int kv_dim = 768 / h.n_head * h.kv_heads;
+        for (int i=0;i<h.n_layer;i++) {
             auto p="blk."+std::to_string(i)+".";gpt2_layer l{};
-            l.ln_1_g=weight(p+"attn_norm.weight",768);l.ln_1_b=weight(p+"attn_norm.bias",768);
-            l.ln_2_g=weight(p+"ffn_norm.weight",768);l.ln_2_b=weight(p+"ffn_norm.bias",768);
-            l.c_attn_attn_w=weight(p+"attn_qkv.weight",768,2304);l.c_attn_attn_b=weight(p+"attn_qkv.bias",2304);
-            l.c_attn_proj_w=weight(p+"attn_output.weight",768,768);l.c_attn_proj_b=weight(p+"attn_output.bias",768);
-            l.c_mlp_fc_w=weight(p+"ffn_up.weight",768,3072);l.c_mlp_fc_b=weight(p+"ffn_up.bias",3072);
-            l.c_mlp_proj_w=weight(p+"ffn_down.weight",3072,768);l.c_mlp_proj_b=weight(p+"ffn_down.bias",768);
+            l.ln_1_g=weight(p+"attn_norm.weight",768);
+            l.ln_2_g=weight(p+"ffn_norm.weight",768);
+            l.c_attn_proj_w=weight(p+"attn_output.weight",768,768);
+            auto *up=ggml_get_tensor(m.ctx_w,(p+"ffn_up.weight").c_str());
+            if (!up || up->ne[1]<1 || up->ne[1]>16384) throw std::runtime_error("Invalid MLP");
+            int ff=(int)up->ne[1];
+            l.c_mlp_fc_w=weight(p+"ffn_up.weight",768,ff);
+            l.c_mlp_proj_w=weight(p+"ffn_down.weight",ff,768);
+            if (h.llama) {
+                l.q=weight(p+"attn_q.weight",768,768);
+                l.k=weight(p+"attn_k.weight",768,kv_dim);
+                l.v=weight(p+"attn_v.weight",768,kv_dim);
+                l.gate=weight(p+"ffn_gate.weight",768,ff);
+            } else {
+                l.ln_1_b=weight(p+"attn_norm.bias",768);
+                l.ln_2_b=weight(p+"ffn_norm.bias",768);
+                l.c_attn_attn_w=weight(p+"attn_qkv.weight",768,2304);l.c_attn_attn_b=weight(p+"attn_qkv.bias",2304);
+                l.c_attn_proj_b=weight(p+"attn_output.bias",768);
+                l.c_mlp_fc_b=weight(p+"ffn_up.bias",ff);l.c_mlp_proj_b=weight(p+"ffn_down.bias",768);
+            }
             m.layers.push_back(l);
         }
         // GGUF auxiliary heads are standard two-layer MLPs over layer-six states.
@@ -461,8 +430,8 @@ struct Runtime {
             weight(p+".fc2.w",256,p=="ent"?5:2);weight(p+".fc2.bias",p=="ent"?5:2);
         }
         m.ctx_kv=ggml_init({ggml_tensor_overhead()*4,nullptr,true});
-        m.memory_k=ggml_new_tensor_1d(m.ctx_kv,GGML_TYPE_F32,12LL*capacity*768);
-        m.memory_v=ggml_new_tensor_1d(m.ctx_kv,GGML_TYPE_F32,12LL*capacity*768);
+        m.memory_k=ggml_new_tensor_1d(m.ctx_kv,GGML_TYPE_F32,int64_t(h.n_layer)*capacity*kv_dim);
+        m.memory_v=ggml_new_tensor_1d(m.ctx_kv,GGML_TYPE_F32,int64_t(h.n_layer)*capacity*kv_dim);
         m.buffer_kv=ggml_backend_alloc_ctx_tensors(m.ctx_kv,m.backend);
         if (!m.buffer_kv) throw std::runtime_error("Cache allocation failed");
         alloc=ggml_gallocr_new(ggml_backend_get_default_buffer_type(m.backend));
@@ -537,3 +506,9 @@ FT_API int ft_model_clear(void * p,int keep){return guarded([&]{static_cast<Runt
 FT_API int ft_model_add(void * p,const int * tokens,const int * parents,int n){return guarded([&]{static_cast<Runtime*>(p)->add(tokens,parents,n);});}
 FT_API float ft_model_logp(void * p,int node,int token){auto * r=static_cast<Runtime*>(p);return node>=0&&node<(int)r->logits.size()&&token>=0&&token<r->m.hparams.n_vocab?r->logits[node][token]-r->normalizers[node]:-INFINITY;}
 FT_API int ft_model_heads(void * p,const int * nodes,int n,int kind,float * output){return guarded([&]{static_cast<Runtime*>(p)->heads(nodes,n,kind,output);});}
+
+FT_API int ft_model_bos(void *p) { return static_cast<Runtime*>(p)->bos; }
+FT_API const char *ft_model_merge(void *p,int i) {
+    const auto &merges=static_cast<Runtime*>(p)->merges;
+    return i>=0 && i<(int)merges.size() ? merges[i].c_str() : nullptr;
+}

@@ -184,6 +184,11 @@ impl Host {
         {
             enhancement.enable(true);
         }
+        if std::fs::read_to_string(store.dir().join("enhancement/supernova-enabled.txt"))
+            .is_ok_and(|s| s.trim() == "1")
+        {
+            enhancement.set(1, true);
+        }
         let diagnostic_dir = if store.dir() == crate::data_dir() {
             crate::local_dir()
         } else {
@@ -341,7 +346,7 @@ impl Host {
                     }
                 }
                 configure_engine(&mut engine, &self.config);
-                if self.enhancement.status().enabled {
+                if self.enhancement.enabled() {
                     engine.set_enhancement(Some(self.enhancement.clone()));
                 }
                 if let Some(previous) = self.engine.replace(Box::new(engine)) {

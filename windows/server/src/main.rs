@@ -105,6 +105,15 @@ mod app {
             .and_then(|index| args.get(index + 1))
             .map(PathBuf::from);
         match args.first().map(String::as_str) {
+            Some("--check-enhancement") => {
+                return match args.as_slice() {
+                    [_, kind, path] => report(
+                        freetype_server::enhancement::check_file(kind, std::path::Path::new(path)),
+                        "模型试加载",
+                    ),
+                    _ => 1,
+                };
+            }
             Some("--compile-lexicon") => {
                 let result = match args.as_slice() {
                     [_, source, target] => wowtype_core::lexicon::MappedLexicon::compile(

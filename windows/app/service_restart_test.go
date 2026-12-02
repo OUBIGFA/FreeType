@@ -12,7 +12,8 @@ import (
 
 // FREETYPE_INSTANCE disables the desktop UI and isolates pipes, data and mutexes;
 // this exercises the shipped service without touching the installed input method.
-func TestRestartRealServicePreservesDataAndChangesProcess(t *testing.T) {
+func isolatedService(t *testing.T) (*pipeClient, string) {
+	t.Helper()
 	exe := os.Getenv("FREETYPE_TEST_SERVER")
 	if exe == "" {
 		t.Skip("run with the freshly built service")
@@ -64,6 +65,12 @@ func TestRestartRealServicePreservesDataAndChangesProcess(t *testing.T) {
 	if err = ensureServer(client, resources, 15*time.Second); err != nil {
 		t.Fatal(err)
 	}
+	return client, resources
+}
+
+func TestRestartRealServicePreservesDataAndChangesProcess(t *testing.T) {
+	client, resources := isolatedService(t)
+	var err error
 	var before, after uint32
 	if err = windows.GetNamedPipeServerProcessId(windows.Handle(client.file.Fd()), &before); err != nil {
 		t.Fatal(err)

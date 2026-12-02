@@ -42,6 +42,7 @@ func (s *settings) view(c *ui.Context) {
 		s.body(c, p)
 	})
 	s.dictionaryConversionDialog(c)
+	s.shortcutDialog(c)
 }
 
 func (s *settings) body(c *ui.Context, p palette) {
@@ -1042,27 +1043,7 @@ func (s *settings) shortcutsPage(c *ui.Context) {
 	if !s.loaded {
 		return
 	}
-	changed := false
-	section(c, "可以设置的快捷键", func() {
-		s.settingRow(c, "shortcuts/表情面板", func() {
-			changed = choose(c, "表情面板", hotkeysEmoji, &s.config.HotkeyEmoji, 180) || changed
-		})
-		s.settingRow(c, "shortcuts/英文候选", func() {
-			changed = choose(c, "英文候选", []choice{{"off", "关闭"}, {"ctrl+shift+y", "Ctrl + Shift + Y"}, {"ctrl+alt+y", "Ctrl + Alt + Y"}}, &s.config.HotkeyEnglish, 180) || changed
-		})
-		s.settingRow(c, "shortcuts/拆字查字", func() {
-			changed = choose(c, "拆字查字", []choice{{"off", "关闭"}, {"ctrl+shift+u", "Ctrl + Shift + U"}, {"ctrl+alt+u", "Ctrl + Alt + U"}}, &s.config.HotkeyRadical, 180) || changed
-		})
-		s.settingRow(c, "shortcuts/中文 / 英文标点", func() {
-			changed = choose(c, "中文 / 英文标点", hotkeysPunct, &s.config.HotkeyPunct, 180) || changed
-		})
-		s.settingRow(c, "shortcuts/简体 / 繁体", func() {
-			changed = choose(c, "简体 / 繁体", hotkeysTraditional, &s.config.HotkeyTraditional, 180) || changed
-		})
-		s.settingRow(c, "shortcuts/切换中文 / 英文", func() {
-			changed = choose(c, "切换中文 / 英文", hotkeysMode, &s.config.HotkeyMode, 180) || changed
-		})
-	})
+	s.shortcutRows(c)
 	hint(c, "快捷键默认关闭；启用后，FreeType 会先接收该按键；应用中的同名快捷键将无法使用")
 	section(c, "固定按键", func() {
 		s.settingBlock(c, "shortcuts/固定按键", func() {
@@ -1087,9 +1068,6 @@ func (s *settings) shortcutsPage(c *ui.Context) {
 			}
 		})
 	})
-	if changed {
-		s.saveConfig()
-	}
 }
 
 func (s *settings) reportView(c *ui.Context) {

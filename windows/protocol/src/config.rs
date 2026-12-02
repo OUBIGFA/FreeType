@@ -114,7 +114,8 @@ impl CandidateSkin {
 
 /// 用户设置，存为 `%APPDATA%\FreeType\config.json`。缺的字段取默认值。
 ///
-/// 取值是字符串的几项（快捷键、位置等）只认下面列出的写法，别的在 [`Config::sanitized`] 里换成默认值。
+/// 位置等字符串取值按下表校验；快捷键接受预设和 [`crate::Hotkey`] 的组合语法。
+/// 无效值在 [`Config::sanitized`] 里换成默认值。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -271,13 +272,13 @@ pub struct Config {
     pub stats_retention: u32,
 
     // —— 快捷键（off 表示不用） ——
-    /// 表情面板：off ctrl+shift+e ctrl+alt+e。
+    /// 表情面板：预设或自定义组合，off 表示关闭。
     pub hotkey_emoji: String,
-    /// 中英文标点：off ctrl+period。
+    /// 中英文标点：预设或自定义组合。
     pub hotkey_punct: String,
-    /// 简繁切换：off ctrl+shift+f ctrl+shift+t。
+    /// 简繁切换：预设或自定义组合。
     pub hotkey_traditional: String,
-    /// 切换中英文（Shift 以外再加一个）：off ctrl+space。
+    /// 切换中英文：Shift 以外的预设或自定义组合。
     pub hotkey_mode: String,
 
     // —— 状态提示 ——
@@ -592,24 +593,26 @@ impl Config {
         pick(&mut self.arrow_keys, &ARROW_KEYS, &d.arrow_keys);
         pick(&mut self.mode_scope, &MODE_SCOPES, &d.mode_scope);
         pick(&mut self.hint_position, &HINT_POSITIONS, &d.hint_position);
-        pick(&mut self.hotkey_emoji, &HOTKEYS_EMOJI, &d.hotkey_emoji);
-        pick(
+        // Loading old/imported settings accepts the same grammar as the editor.
+        // Invalid or duplicate entries are disabled; interactive saves reject them.
+        let mut used = Vec::new();
+        for value in [
+            &mut self.hotkey_emoji,
             &mut self.hotkey_english,
-            &["off", "ctrl+shift+y", "ctrl+alt+y"],
-            &d.hotkey_english,
-        );
-        pick(
             &mut self.hotkey_radical,
-            &["off", "ctrl+shift+u", "ctrl+alt+u"],
-            &d.hotkey_radical,
-        );
-        pick(&mut self.hotkey_punct, &HOTKEYS_PUNCT, &d.hotkey_punct);
-        pick(
+            &mut self.hotkey_punct,
             &mut self.hotkey_traditional,
-            &HOTKEYS_TRADITIONAL,
-            &d.hotkey_traditional,
-        );
-        pick(&mut self.hotkey_mode, &HOTKEYS_MODE, &d.hotkey_mode);
+            &mut self.hotkey_mode,
+        ] {
+            *value = crate::normalize_hotkey(value).unwrap_or_else(|| "off".into());
+            if value != "off" {
+                if used.contains(value) {
+                    *value = "off".into();
+                } else {
+                    used.push(value.clone());
+                }
+            }
+        }
         // 同一个程序只留最先的一条：匹配时不分大小写，重复的规则没有意义
         let mut rules: Vec<AppPreset> = Vec::new();
         for rule in std::mem::take(&mut self.app_preset_rules) {

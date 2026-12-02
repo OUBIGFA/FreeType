@@ -13,10 +13,12 @@ import (
 // backupParts 是一键导出能选的几类数据，顺序就是界面上的顺序。
 // ID 和服务进程的 BackupPart 一样；fields 是这一类在备份文件里占的字段。
 // 最后一类「同步账号和计划」由设置程序自己写进备份，服务进程不管。
-var backupParts = []struct {
+type backupCategory struct {
 	ID, Title, Detail string
 	fields            []string
-}{
+}
+
+var backupParts = []backupCategory{
 	{"settings", "设置", "输入选项、中英文状态和悬浮状态栏位置", []string{"config", "mode", "status_bar_position"}},
 	{"dictionaries", "词库", "导入的词库和自定义主词库", []string{"dictionaries", "main_lexicon"}},
 	{"quick_phrases", "快捷短语", "", []string{"quick_phrases"}},
@@ -144,7 +146,7 @@ func (s *settings) exportDialog(c *ui.Context) {
 	ui.Modal(c, &s.exportChoosing, func() {
 		ui.Column(c).Gap(16).Width(420).MaxWidthPercent(100).Children(func() {
 			ui.Text(c, "选择要导出的数据").FontSize(textSize(c, fontHeading)).FontWeight(600)
-			ui.Text(c, "只备份所选数据；导入时只替换备份中的数据").Wrap().TextColor(colors(c).muted)
+			ui.Text(c, "每份词库单独保存为文本；导入时只替换所选类别").Wrap().TextColor(colors(c).muted)
 			ui.Column(c).Gap(12).Children(func() {
 				for i, part := range backupParts {
 					ui.Column(c).Key("export-" + part.ID).Gap(4).Children(func() {
@@ -168,7 +170,11 @@ func (s *settings) exportDialog(c *ui.Context) {
 				}
 				if ui.PrimaryButton(c, "导出").Label("导出选中的数据").Disabled(none).Clicked() {
 					s.exportChoosing = false
-					s.export("export_settings", "导出全部设置", "FreeType 全部设置.json")
+					name := "FreeType 全部设置.zip"
+					if s.exportPassword != "" {
+						name = "FreeType 全部设置.ftbackup"
+					}
+					s.export("export_settings", "导出全部设置", name)
 				}
 			})
 		})
@@ -220,34 +226,42 @@ func checkEncryptedBackupFile(path string) (bool, error) {
 
 // withPlainBackupFile 将可能加密的备份还原为临时明文文件供服务进程读取，调用结束后立即删除临时文件。
 func withPlainBackupFile(path, password string, fn func(plainPath string, rawPlain []byte) error) error {
-	if password == "" {
-		raw, _ := os.ReadFile(path)
-		return fn(path, raw)
-	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	plain, err := openLocalBackup(raw, password)
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".freetype-open-*.tmp")
-	if err != nil {
-		temp, err = os.CreateTemp("", ".freetype-open-*.tmp")
+	if password != "" {
+		raw, err = openLocalBackup(raw, password)
 		if err != nil {
 			return err
 		}
 	}
-	name := temp.Name()
-	defer os.Remove(name)
-	if err := temp.Close(); err != nil {
+	if bytes.HasPrefix(raw, []byte("PK\x03\x04")) {
+		raw, err = unpackSettingsArchive(raw)
+		if err != nil {
+			return err
+		}
+	} else if password == "" {
+		return fn(path, raw)
+	}
+	return withTemporaryBackup(raw, fn)
+}
+
+func withTemporaryBackup(data []byte, fn func(string, []byte) error) error {
+	temp, err := os.CreateTemp("", ".freetype-open-*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(name, plain, 0600); err != nil {
+	defer os.Remove(temp.Name())
+	_, err = temp.Write(data)
+	closeErr := temp.Close()
+	if err != nil {
 		return err
 	}
-	return fn(name, plain)
+	if closeErr != nil {
+		return closeErr
+	}
+	return fn(temp.Name(), data)
 }
 
 func (s *settings) chooseSettingsBackup() {
@@ -280,11 +294,7 @@ func (s *settings) inspectSettingsBackupFile(path, password string) func() {
 		if inspectErr != nil {
 			return inspectErr
 		}
-		if len(rawPlain) > 0 {
-			connection, inspectErr = readBackupConnectionBytes(rawPlain)
-		} else {
-			connection, inspectErr = readBackupConnection(plainPath)
-		}
+		connection, inspectErr = readBackupConnectionBytes(rawPlain)
 		return inspectErr
 	})
 	return func() {
@@ -314,10 +324,23 @@ func (s *settings) inspectSettingsBackupFile(path, password string) func() {
 
 func (s *settings) importLearningFromFile(path, password string) func() {
 	var resp Response
-	err := withPlainBackupFile(path, password, func(plainPath string, _ []byte) error {
-		var callErr error
-		resp, callErr = s.backend.Call(op("import_learning", "path", plainPath))
-		return callErr
+	err := withPlainBackupFile(path, password, func(plainPath string, raw []byte) error {
+		call := func(path string, _ []byte) error {
+			var err error
+			resp, err = s.backend.Call(op("import_learning", "path", path))
+			return err
+		}
+		var settings struct {
+			Format   string
+			Learning json.RawMessage
+		}
+		if json.Unmarshal(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")), &settings) == nil && settings.Format == "freetype-settings" {
+			if len(settings.Learning) == 0 {
+				return fmt.Errorf("备份中没有学习记录")
+			}
+			return withTemporaryBackup(settings.Learning, call)
+		}
+		return call(plainPath, nil)
 	})
 	return func() {
 		if err != nil {
@@ -356,11 +379,7 @@ func (s *settings) importSettingsBackup(path string) {
 		)
 		err := withPlainBackupFile(path, password, func(plainPath string, rawPlain []byte) error {
 			var stepErr error
-			if len(rawPlain) > 0 {
-				connection, stepErr = readBackupConnectionBytes(rawPlain)
-			} else {
-				connection, stepErr = readBackupConnection(plainPath)
-			}
+			connection, stepErr = readBackupConnectionBytes(rawPlain)
 			if stepErr == nil && connection != nil {
 				restored, stepErr = loadSyncSettings(s.syncDataDir())
 				if stepErr == nil {
@@ -427,14 +446,6 @@ type backupSyncConnection struct {
 	KeepSnapshots   int    `json:"keep_snapshots"`
 	// 云端备份有没有加密跟着账号走；备份密码是凭据，不带。
 	Encrypt bool `json:"encrypt"`
-}
-
-func readBackupConnection(path string) (*backupSyncConnection, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return readBackupConnectionBytes(data)
 }
 
 func readBackupConnectionBytes(data []byte) (*backupSyncConnection, error) {
@@ -531,35 +542,30 @@ func (s *settings) exportSettingsBackup(path string, parts []string, password st
 			return response, err
 		}
 	}
-	var compactLearning bytes.Buffer
-	if rawLearning, ok := document["learning"]; ok && len(rawLearning) > 0 && string(rawLearning) != "null" {
-		if err := json.Compact(&compactLearning, rawLearning); err != nil {
-			return response, err
-		}
-		document["learning"] = json.RawMessage("null")
-	}
-	data, err = json.MarshalIndent(document, "", "  ")
+	archive, err := os.Create(name)
 	if err != nil {
 		return response, err
 	}
-	if compactLearning.Len() > 0 {
-		data = bytes.Replace(
-			data,
-			[]byte("\n  \"learning\": null"),
-			append([]byte("\n  \"learning\": "), compactLearning.Bytes()...),
-			1,
-		)
+	err = writeSettingsArchive(archive, document)
+	closeErr := archive.Close()
+	if err != nil {
+		return response, err
 	}
-	data = append(data, '\n')
+	if closeErr != nil {
+		return response, closeErr
+	}
 	if password != "" {
+		data, err = os.ReadFile(name)
+		if err != nil {
+			return response, err
+		}
 		data, err = sealBackup(data, password)
 		if err != nil {
 			return response, err
 		}
-		data = append(data, '\n')
-	}
-	if err := os.WriteFile(name, data, 0600); err != nil {
-		return response, err
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			return response, err
+		}
 	}
 	return response, os.Rename(name, path)
 }

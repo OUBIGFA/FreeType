@@ -209,7 +209,7 @@ func TestFullSettingsImportCancelAndInvalidFilePreserveCurrentData(t *testing.T)
 	}
 }
 
-func TestFullSettingsExportUsesPortableJson(t *testing.T) {
+func TestFullSettingsExportUsesPortableArchive(t *testing.T) {
 	s, b := newTestSettings()
 	s.syncDir = t.TempDir()
 	s.loadSync()
@@ -221,7 +221,7 @@ func TestFullSettingsExportUsesPortableJson(t *testing.T) {
 	}
 	backup := filepath.Join(t.TempDir(), "all.json")
 	s.saveFile = func(title, name string) string {
-		if title != "导出全部设置" || name != "FreeType 全部设置.json" {
+		if title != "导出全部设置" || name != "FreeType 全部设置.zip" {
 			t.Fatalf("导出信息错误：%s %s", title, name)
 		}
 		return backup
@@ -255,6 +255,10 @@ func TestFullSettingsExportUsesPortableJson(t *testing.T) {
 	}
 	// 在另一台电脑导入：恢复账号和计划，清除旧密码，保留目标设备身份并暂停同步。
 	// 即使文件被加入凭据或设备字段，也不能从备份导入它们。
+	data, err = unpackSettingsArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var edited map[string]json.RawMessage
 	if err := json.Unmarshal(data, &edited); err != nil {
 		t.Fatal(err)
@@ -429,13 +433,17 @@ func TestLearningBackupExportCancelDoesNotCallServer(t *testing.T) {
 
 func TestLearningBackupImportRefreshesWords(t *testing.T) {
 	state, backend := newTestSettings()
-	state.openFile = func(string) string { return "C:/backup/learning.json" }
+	learningFile := filepath.Join(t.TempDir(), "learning.json")
+	if err := os.WriteFile(learningFile, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state.openFile = func(string) string { return learningFile }
 	tester := open(t, state, "学到的词")
 	if err := tester.Click("导入"); err != nil {
 		t.Fatal(err)
 	}
 	request := backend.last("import_learning")
-	if request == nil || request["path"] != "C:/backup/learning.json" {
+	if request == nil || request["path"] != learningFile {
 		t.Fatalf("没有请求导入完整学习记录：%v", request)
 	}
 	tester.Frame()
@@ -467,7 +475,11 @@ func TestLearningBackupErrorsPreserveWords(t *testing.T) {
 		t.Run(test.operation, func(t *testing.T) {
 			state, backend := newTestSettings()
 			backend.failRequest = test.operation
-			state.openFile = func(string) string { return "C:/backup/learning.json" }
+			learningFile := filepath.Join(t.TempDir(), "learning.json")
+			if err := os.WriteFile(learningFile, []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			state.openFile = func(string) string { return learningFile }
 			state.saveFile = func(string, string) string { return "C:/backup/learning.json" }
 			tester := open(t, state, "学到的词")
 			if err := tester.Click(test.button); err != nil {
@@ -641,7 +653,11 @@ func TestSelectiveSettingsExportAllowsPickingDataAndBlocksOldServer(t *testing.T
 		t.Fatalf("只导出同步账号时应向服务传空数组：%s", rawParts)
 	}
 	data, _ = os.ReadFile(backup)
-	if !strings.Contains(string(data), `"sync_connection"`) || !strings.Contains(string(data), `"encrypt": true`) {
+	data, err = unpackSettingsArchive(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"sync_connection"`) || !strings.Contains(string(data), `"encrypt":true`) {
 		t.Fatalf("应写出同步账号与加密开关：%s", data)
 	}
 }
@@ -663,8 +679,9 @@ func TestEncryptedLocalBackupExportAndUnlockOnImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(plainBytes), "\n  \"learning\": {\"format\":\"freetype-learning\",\"version\":1,\"words\":[[\"si mi\",\"私密词\",1000]]}") {
-		t.Fatalf("未加密导出的学习记录也应压缩在单行内：%s", plainBytes)
+	plainJSON, err := unpackSettingsArchive(plainBytes)
+	if err != nil || !strings.Contains(string(plainJSON), `"words":[["si mi","私密词",1000]]`) {
+		t.Fatalf("备份应保留学习词条：%s %v", plainJSON, err)
 	}
 
 	encBackup := filepath.Join(dir, "encrypted.json")

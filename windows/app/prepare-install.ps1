@@ -106,12 +106,14 @@ public static class FreeTypeInstallFiles {
             }
             try {
                 if ($Process.HasExited) { continue }
+                # After --stop Windows can revoke image-name access before the process
+                # handle signals exit. Wait first: an exiting service needs no path query.
+                # If still running, recheck its identity before blocking the update or
+                # stopping a tray, since a PID from the initial list can be reused.
+                if ($Path -eq $ServerPath -and $Process.WaitForExit(5000)) { continue }
                 $Image = [FreeTypeInstallFiles]::ProcessPath($Target.ProcessId)
                 if (-not $Image -or [FreeTypeInstallFiles]::FinalPath($Image) -ne $Target.FinalPath) { continue }
                 if ($Path -eq $ServerPath) {
-                    # --stop asks the service to save and exit; its watchdog then exits too.
-                    # Waiting requires no termination rights, even for an elevated service.
-                    if ($Process.WaitForExit(5000)) { continue }
                     throw 'FreeType did not exit after saving. The update was stopped.'
                 }
                 try {

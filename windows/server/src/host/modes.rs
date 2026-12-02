@@ -3,22 +3,7 @@ use super::*;
 
 /// 键是不是设置里选的快捷键（`name` 是 [`Config`] 里的写法）。
 pub(super) fn is_hotkey(key: &Key, name: &str) -> bool {
-    let m = key.modifiers & (modifier::SHIFT | modifier::CTRL | modifier::ALT | modifier::SUPER);
-    let c = char::from_u32(key.keysym).map(|c| c.to_ascii_lowercase());
-    let (want_mods, want) = match name {
-        "ctrl+shift+e" => (modifier::CTRL | modifier::SHIFT, 'e'),
-        "ctrl+alt+e" => (modifier::CTRL | modifier::ALT, 'e'),
-        "ctrl+shift+y" => (modifier::CTRL | modifier::SHIFT, 'y'),
-        "ctrl+alt+y" => (modifier::CTRL | modifier::ALT, 'y'),
-        "ctrl+shift+u" => (modifier::CTRL | modifier::SHIFT, 'u'),
-        "ctrl+alt+u" => (modifier::CTRL | modifier::ALT, 'u'),
-        "ctrl+period" => (modifier::CTRL, '.'),
-        "ctrl+shift+f" => (modifier::CTRL | modifier::SHIFT, 'f'),
-        "ctrl+shift+t" => (modifier::CTRL | modifier::SHIFT, 't'),
-        "ctrl+space" => (modifier::CTRL, ' '),
-        _ => return false,
-    };
-    m == want_mods && c == Some(want)
+    freetype_protocol::Hotkey::parse(name).is_some_and(|shortcut| shortcut.matches(key))
 }
 
 pub(super) fn mode_hint(mode: Mode) -> String {
@@ -275,6 +260,11 @@ impl Host {
         } else {
             return None;
         };
+        if key.modifiers & modifier::REPEAT != 0 {
+            // Holding a shortcut must neither toggle again nor erase the panel
+            // opened by its first press when the repeated frame reaches TSF.
+            return Some(self.with_client(id, |state, env| state.current(true, env)));
+        }
         if key.test {
             let mode = self.effective(self.mode_of(&self.app_of(id)));
             let mut frame = Frame {

@@ -454,6 +454,11 @@ fn emoji_shortcut_toggles_the_panel_like_upstream() {
     let modifiers = modifier::CTRL | modifier::SHIFT;
     let opened = key_with(&mut host, 1, 'e' as u32, modifiers);
     assert!(!opened.candidates.is_empty());
+    let repeated = key_with(&mut host, 1, 'e' as u32, modifiers | modifier::REPEAT);
+    assert_eq!(
+        repeated.candidates, opened.candidates,
+        "holding the shortcut must keep the visible panel"
+    );
     let key = Key {
         keysym: 'e' as u32,
         modifiers,

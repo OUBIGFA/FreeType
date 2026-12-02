@@ -165,6 +165,15 @@ pub(super) fn translate(wparam: WPARAM, lparam: LPARAM, test: bool) -> Option<Ke
             test,
         });
     }
+    if modifiers & (modifier::CTRL | modifier::ALT) != 0 {
+        if let Some(keysym) = keys::shortcut_keysym(vk) {
+            return Some(Key {
+                keysym,
+                modifiers,
+                test,
+            });
+        }
+    }
     unsafe {
         let mut state = [0u8; 256];
         GetKeyboardState(&mut state).ok()?;

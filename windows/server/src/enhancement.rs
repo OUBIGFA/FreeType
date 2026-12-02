@@ -12,7 +12,7 @@ use std::{
 };
 use wowtype_core::enhancement::{Answer, Backend, Query};
 
-const SHA: &str = "b72e0c8728e05454677373c700aba7860c8595c589d73b39683e3de2671708e3";
+const LEGACY_SHA: &str = "b72e0c8728e05454677373c700aba7860c8595c589d73b39683e3de2671708e3";
 /// Node slots in the native KV cache (`capacity` in gpt2.cpp).
 const CAPACITY: usize = 2048;
 /// Upper bounds for one beam layer and for all scored beam paths; they cap
@@ -43,6 +43,8 @@ struct Native {
     heads: Heads,
     tokens: HashMap<char, i32>,
     bos: i32,
+    pieces: HashMap<String, i32>,
+    merges: HashMap<(String, String), usize>,
     nodes: HashMap<Vec<i32>, i32>,
     count: i32,
     context: Vec<i32>,
@@ -64,18 +66,6 @@ impl Native {
             return Err("增强模型需要支持 AVX2、FMA 和 F16C 的处理器".into());
         }
         use std::os::windows::ffi::OsStrExt;
-        use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        if bytes.len() != 116198144 {
-            return Err("增强模型大小不正确；请重新下载".into());
-        }
-        let mut hash = [0u8; 32];
-        unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &bytes, &mut hash).ok() }
-            .map_err(|e| e.to_string())?;
-        if hash.iter().map(|x| format!("{x:02x}")).collect::<String>() != SHA {
-            return Err("增强模型校验失败；请重新下载".into());
-        }
-        drop(bytes);
         let dll = std::env::current_exe()
             .map_err(|e| e.to_string())?
             .parent()
@@ -100,6 +90,8 @@ impl Native {
         }
         let loaded = (|| unsafe {
             let load: Load = symbol(lib, "ft_model_load")?;
+            let model_bos: unsafe extern "C" fn(*mut c_void) -> i32 = symbol(lib, "ft_model_bos")?;
+            let merge: Token = symbol(lib, "ft_model_merge")?;
             let free: Free = symbol(lib, "ft_model_free")?;
             let idle: Free = symbol(lib, "ft_model_idle")?;
             let token: Token = symbol(lib, "ft_model_token")?;
@@ -113,20 +105,37 @@ impl Native {
                 return Err("增强模型无法载入".into());
             }
             let mut tokens = HashMap::new();
-            let mut bos = 101;
-            for i in 0..21128 {
+            let mut pieces = HashMap::new();
+            let mut merges = HashMap::new();
+            let root = model_bos(model);
+            let mut bos = root;
+            for i in 0.. {
                 let p = token(model, i);
                 if p.is_null() {
-                    continue;
+                    break;
                 }
                 let text = CStr::from_ptr(p).to_string_lossy();
-                if text == "[CLS]" {
+                pieces.insert(text.to_string(), i);
+                if root < 0 && text == "[CLS]" {
                     bos = i;
                 }
                 let mut chars = text.chars();
                 if let (Some(ch), None) = (chars.next(), chars.next()) {
                     tokens.insert(ch, i);
                 }
+            }
+            for i in 0.. {
+                let ptr = merge(model, i);
+                if ptr.is_null() {
+                    break;
+                }
+                if let Some((a, b)) = CStr::from_ptr(ptr).to_string_lossy().split_once(' ') {
+                    merges.insert((a.into(), b.into()), i as usize);
+                }
+            }
+            if bos < 0 {
+                free(model);
+                return Err("模型缺少起始词元".into());
             }
             Ok(Self {
                 lib,
@@ -139,6 +148,8 @@ impl Native {
                 heads,
                 tokens,
                 bos,
+                pieces,
+                merges,
                 nodes: HashMap::new(),
                 count: 0,
                 context: Vec::new(),
@@ -241,18 +252,7 @@ impl Native {
                 return Ok(None);
             }
             if let Some(answer) = self.run_one(&query, revision, latest)? {
-                let mut prefix = vec![self.bos];
-                prefix.extend(
-                    query
-                        .context
-                        .chars()
-                        .rev()
-                        .take(30)
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .filter_map(|c| self.tokens.get(&c).copied()),
-                );
+                let mut prefix = self.prefix(&query.context);
                 let n = prefix.len();
                 prefix.extend(
                     answer
@@ -269,23 +269,79 @@ impl Native {
         }
         Ok(best.map(|(a, _)| a))
     }
+    // Merge adjacent ASCII identifier pieces by the ranks published in this GGUF.
+    // Chinese beam search remains constrained to the dictionary's character readings.
+    fn prefix(&self, text: &str) -> Vec<i32> {
+        let mut ids = vec![self.bos];
+        let text: Vec<char> = text
+            .chars()
+            .rev()
+            .take(30)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let mut chars = text.into_iter().peekable();
+        while let Some(c) = chars.next() {
+            if !self.merges.is_empty() && (c.is_ascii_alphanumeric() || c == '_') {
+                let mut run = vec![c.to_string()];
+                while let Some(next) = chars.next_if(|v| v.is_ascii_alphanumeric() || *v == '_') {
+                    run.push(next.to_string());
+                }
+                while let Some((i, _)) = run
+                    .windows(2)
+                    .enumerate()
+                    .filter_map(|(i, w)| {
+                        self.merges
+                            .get(&(w[0].clone(), w[1].clone()))
+                            .map(|r| (i, *r))
+                    })
+                    .min_by_key(|(_, r)| *r)
+                {
+                    let right = run.remove(i + 1);
+                    run[i].push_str(&right);
+                }
+                ids.extend(run.iter().filter_map(|p| self.pieces.get(p).copied()));
+            } else if let Some(id) = self.tokens.get(&c) {
+                ids.push(*id);
+            }
+        }
+        ids
+    }
+
+    fn preference(&mut self, context: &str, left: &str, right: &str) -> Result<f32, String> {
+        // Compare alternatives within each model; their raw probability scales differ.
+        let prefix = self.prefix(context);
+        let mut seqs = Vec::new();
+        for text in [left, right] {
+            let Some(ids) = text
+                .chars()
+                .map(|c| self.tokens.get(&c).copied())
+                .collect::<Option<Vec<_>>>()
+            else {
+                return Ok(0.0);
+            };
+            let mut seq = prefix.clone();
+            seq.extend(ids);
+            seqs.push(seq);
+        }
+        if self.count as usize + seqs.iter().map(Vec::len).sum::<usize>() > CAPACITY {
+            self.reset()?;
+        }
+        self.ensure(&seqs)?;
+        let margin = self.score(&seqs[0], prefix.len()) - self.score(&seqs[1], prefix.len());
+        unsafe {
+            (self.idle)(self.model);
+        }
+        Ok((margin / 2.0).tanh())
+    }
     fn run_one(
         &mut self,
         q: &Query,
         revision: u64,
         latest: &AtomicU64,
     ) -> Result<Option<Answer>, String> {
-        let mut prefix = vec![self.bos];
-        prefix.extend(
-            q.context
-                .chars()
-                .rev()
-                .take(30)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .filter_map(|c| self.tokens.get(&c).copied()),
-        );
+        let prefix = self.prefix(&q.context);
         let len = q.letters.len().max(1);
         // Reserve worst-case cache paths before searching: the context, every
         // dictionary candidate, the block-preserving sentence and each beam
@@ -459,17 +515,80 @@ impl Native {
     }
 }
 
+const MODELS: [&str; 2] = ["nova", "supernova"];
+
+#[derive(serde::Deserialize)]
+struct Installed {
+    sha256: String,
+    bytes: u64,
+}
+
+fn file_digest(path: &Path, size: u64) -> Result<String, String> {
+    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+    if std::fs::metadata(path).map_err(|e| e.to_string())?.len() != size
+        || size > 1024 * 1024 * 1024
+    {
+        return Err("模型大小不正确".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut hash = [0u8; 32];
+    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &bytes, &mut hash).ok() }
+        .map_err(|e| e.to_string())?;
+    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
+}
+fn installed(dir: &Path, i: usize) -> Result<Native, String> {
+    let root = dir.join("enhancement");
+    let (path, expected, size) = match std::fs::read(root.join(format!("{}.json", MODELS[i]))) {
+        Ok(bytes) => {
+            let m: Installed = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            if m.sha256.len() != 64 || !m.sha256.bytes().all(|v| v.is_ascii_hexdigit()) {
+                return Err("无效模型校验记录".into());
+            }
+            (
+                root.join(MODELS[i]).join(format!("{}.gguf", m.sha256)),
+                m.sha256,
+                m.bytes,
+            )
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && i == 0 => {
+            (root.join("nova-v1.gguf"), LEGACY_SHA.to_string(), 116198144)
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    if file_digest(&path, size)? != expected {
+        return Err("增强模型校验失败；请重新下载".into());
+    }
+    validate_kind(Native::load(&path)?, i)
+}
+fn validate_kind(model: Native, i: usize) -> Result<Native, String> {
+    if (i == 1) == model.merges.is_empty() {
+        return Err("模型架构或分词器与所选模型不匹配".into());
+    }
+    Ok(model)
+}
+/// An isolated process proves a downloaded model can both load and evaluate before activation.
+pub fn check_file(kind: &str, path: &Path) -> Result<(), String> {
+    let i = MODELS.iter().position(|v| *v == kind).ok_or("未知模型")?;
+    let mut m = validate_kind(Native::load(path)?, i)?;
+    let ch = *m.tokens.get(&'中').ok_or("模型缺少中文字表")?;
+    m.ensure(&[vec![m.bos, ch]])?;
+    if !m.score(&[m.bos, ch], 1).is_finite() {
+        return Err("推理验证失败".into());
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Control {
     enabled: bool,
-    model_generation: u64,
+    generations: [u64; 2],
+    statuses: [EnhancementStatus; 2],
     query: Option<Query>,
     /// Key and revision of the query being computed. Its result is kept only
     /// while no newer query has been submitted since it started.
     running: Option<(String, u64)>,
     shutdown: bool,
     answers: VecDeque<Answer>,
-    status: EnhancementStatus,
 }
 struct Shared {
     control: Mutex<Control>,
@@ -494,18 +613,33 @@ impl Worker {
         Arc::new(Self { shared })
     }
     pub fn enable(&self, on: bool) {
+        self.set(0, on);
+    }
+    pub fn set(&self, i: usize, on: bool) {
         let mut c = self.shared.control.lock().unwrap();
-        c.model_generation = c.model_generation.wrapping_add(1);
-        c.enabled = on;
+        c.generations[i] = c.generations[i].wrapping_add(1);
+        let status = &mut c.statuses[i];
+        status.enabled = on;
+        status.error.clear();
+        status.state = if on { "loading" } else { "stopping" }.into();
+        c.enabled = c.statuses.iter().any(|s| s.enabled);
         c.query = None;
         c.answers.clear();
-        c.status.enabled = on;
-        c.status.state = if on { "loading" } else { "stopping" }.into();
         self.shared.latest.fetch_add(1, Ordering::Relaxed);
         self.shared.wake.notify_one();
     }
     pub fn status(&self) -> EnhancementStatus {
-        self.shared.control.lock().unwrap().status.clone()
+        self.status_for(0)
+    }
+    pub fn status_for(&self, i: usize) -> EnhancementStatus {
+        let mut s = self.shared.control.lock().unwrap().statuses[i].clone();
+        if s.state.is_empty() {
+            s.state = "off".into();
+        }
+        s
+    }
+    pub fn enabled(&self) -> bool {
+        self.shared.control.lock().unwrap().enabled
     }
 }
 impl Drop for Worker {
@@ -519,12 +653,12 @@ impl Drop for Worker {
 impl Backend for Worker {
     fn available(&self) -> bool {
         let c = self.shared.control.lock().unwrap();
-        c.enabled && c.status.state != "error"
+        c.statuses.iter().any(|s| s.enabled && s.state != "error")
     }
     fn submit(&self, q: Query) {
         let mut c = self.shared.control.lock().unwrap();
         if !c.enabled
-            || c.status.state == "error"
+            || !c.statuses.iter().any(|s| s.enabled && s.state != "error")
             || c.answers.iter().any(|a| a.key == q.key)
             || c.query.as_ref().is_some_and(|v| v.key == q.key)
             || c.running.as_ref().is_some_and(|(key, revision)| {
@@ -548,108 +682,122 @@ impl Backend for Worker {
             .cloned()
     }
 }
+fn guarded_model<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+        .unwrap_or_else(|_| Err("增强模型计算异常；请重新启用".into()))
+}
 fn run_worker(s: Arc<Shared>, dir: PathBuf) {
     crate::background_thread();
-    let mut model = None;
-    let mut attempted = false;
-    let mut generation = 0;
+    let mut models: [Option<Native>; 2] = [None, None];
+    let mut generations = [0; 2];
     loop {
         let mut c = s.control.lock().unwrap();
         if c.shutdown {
             return;
         }
-        if generation != c.model_generation {
-            generation = c.model_generation;
-            let old = model.take();
+        if let Some(i) = (0..2).find(|&i| generations[i] != c.generations[i]) {
+            generations[i] = c.generations[i];
+            let enabled = c.statuses[i].enabled;
             drop(c);
-            drop(old);
-            attempted = false;
+            models[i] = None;
+            let result = enabled.then(|| installed(&dir, i)).transpose();
             c = s.control.lock().unwrap();
-            if generation != c.model_generation {
-                continue;
+            if generations[i] == c.generations[i] {
+                match result {
+                    Ok(model) => {
+                        models[i] = model;
+                        c.statuses[i].state = if enabled { "ready" } else { "off" }.into();
+                    }
+                    Err(e) => {
+                        c.statuses[i].state = "error".into();
+                        c.statuses[i].error = e;
+                    }
+                }
             }
-        }
-        // A loading request can be cancelled while its file is read. Recheck
-        // the generation after dropping the native allocation, never load again
-        // under the superseded enabled state.
-        if generation != c.model_generation {
             continue;
         }
-        if !c.enabled {
-            let old = model.take();
-            drop(c);
-            drop(old);
-            attempted = false;
-            c = s.control.lock().unwrap();
-            if !c.enabled {
-                c.status = EnhancementStatus {
-                    state: "off".into(),
-                    ..Default::default()
-                };
-            }
-        }
-        if c.enabled && !attempted {
-            attempted = true;
-            drop(c);
-            let result = Native::load(&dir.join("enhancement/nova-v1.gguf"));
-            c = s.control.lock().unwrap();
-            if generation != c.model_generation || !c.enabled {
-                drop(c);
-                drop(result);
-                continue;
-            }
-            match result {
-                Ok(m) => {
-                    model = Some(m);
-                    c.status.state = "ready".into();
-                    c.status.error.clear();
-                }
-                Err(e) => {
-                    c.status.state = "error".into();
-                    c.status.error = e;
-                }
-            }
-        }
-        if c.enabled && c.status.state == "ready" {
-            if let (Some(m), Some(q)) = (model.as_mut(), c.query.take()) {
+        if models.iter().any(Option::is_some) {
+            if let Some(q) = c.query.take() {
                 let revision = s.latest.load(Ordering::Relaxed);
                 c.running = Some((q.key.clone(), revision));
                 drop(c);
-                // A panic must not end this thread silently: sessions would keep
-                // polling for an answer that never arrives. Report it as a model error.
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    m.run(&q, revision, &s.latest)
-                }))
-                .unwrap_or_else(|_| Err("增强模型计算异常；请关闭后重新启用".into()));
-                c = s.control.lock().unwrap();
-                c.running = None;
-                match result {
-                    Ok(answer) if c.enabled && s.latest.load(Ordering::Relaxed) == revision => {
-                        c.status.error.clear();
-                        // A spelling containing only out-of-vocabulary characters
-                        // stays with the base result and must not poll forever.
-                        let answer = answer.or_else(|| {
-                            q.candidates.first().map(|text| Answer {
-                                uncertain: Vec::new(),
-                                key: q.key.clone(),
-                                text: text.clone(),
-                                pinyin: q.pinyin.clone(),
-                                words: vec![(text.clone(), q.pinyin.clone())],
-                            })
-                        });
-                        if let Some(a) = answer {
-                            c.answers.push_back(a);
-                            while c.answers.len() > 8 {
-                                c.answers.pop_front();
+                // Isolate faults by model. Releasing native buffers and inference never hold the input lock.
+                let mut faults: [Option<String>; 2] = [None, None];
+                let mut proposals: [Option<Answer>; 2] = [None, None];
+                for (i, model) in models.iter_mut().enumerate() {
+                    if s.latest.load(Ordering::Relaxed) != revision {
+                        break;
+                    }
+                    if let Some(native) = model {
+                        match guarded_model(|| native.run(&q, revision, &s.latest)) {
+                            Ok(a) => proposals[i] = a,
+                            Err(e) => {
+                                faults[i] = Some(e);
+                                *model = None;
                             }
                         }
                     }
-                    Err(e) => {
-                        c.status.error = e;
-                        c.status.state = "error".into();
-                        c.query = None;
+                }
+                let [a, b] = proposals;
+                let answer = match (a, b) {
+                    (Some(a), Some(b))
+                        if a.text != b.text && s.latest.load(Ordering::Relaxed) == revision =>
+                    {
+                        let mut votes = [0.0; 2];
+                        for (i, model) in models.iter_mut().enumerate() {
+                            if let Some(native) = model {
+                                match guarded_model(|| {
+                                    native.preference(&q.context, &a.text, &b.text)
+                                }) {
+                                    Ok(v) => votes[i] = v,
+                                    Err(e) => {
+                                        faults[i] = Some(e);
+                                        *model = None;
+                                    }
+                                }
+                            }
+                        }
+                        let weight = if q.context.bytes().any(|v| v.is_ascii_alphabetic()) {
+                            1.5
+                        } else {
+                            1.0
+                        };
+                        if models[0].is_none() {
+                            models[1].as_ref().map(|_| b)
+                        } else if models[1].is_none() || votes[0] + weight * votes[1] >= 0.0 {
+                            Some(a)
+                        } else {
+                            Some(b)
+                        }
                     }
-                    _ => {}
+                    (a, b) => a.or(b),
+                };
+                c = s.control.lock().unwrap();
+                c.running = None;
+                for (i, error) in faults.into_iter().enumerate() {
+                    if let Some(e) = error.filter(|_| generations[i] == c.generations[i]) {
+                        c.statuses[i].state = "error".into();
+                        c.statuses[i].error = e;
+                    }
+                }
+                if c.enabled && s.latest.load(Ordering::Relaxed) == revision {
+                    // A spelling containing only out-of-vocabulary characters
+                    // stays with the base result and must not poll forever.
+                    let answer = answer.or_else(|| {
+                        q.candidates.first().map(|text| Answer {
+                            uncertain: Vec::new(),
+                            key: q.key.clone(),
+                            text: text.clone(),
+                            pinyin: q.pinyin.clone(),
+                            words: vec![(text.clone(), q.pinyin.clone())],
+                        })
+                    });
+                    if let Some(a) = answer {
+                        c.answers.push_back(a);
+                        while c.answers.len() > 8 {
+                            c.answers.pop_front();
+                        }
+                    }
                 }
                 continue;
             }

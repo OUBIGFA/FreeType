@@ -300,6 +300,13 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         _, connection = self.ready()
         admin = self.connect()
         self.call(admin, "hello", session=False, app="FreeType.exe")
+        config = self.call(admin, "get_config")["config"]
+        # Exercise the complete custom-chord matcher on every ordinary key while
+        # a real background export competes with typing, using all six bindings.
+        config.update(hotkey_mode="ctrl+alt+k", hotkey_emoji="ctrl+shift+1",
+                      hotkey_punct="ctrl+shift+period", hotkey_traditional="f8",
+                      hotkey_english="alt+y", hotkey_radical="alt+u")
+        self.call(admin, "set_config", config=config)
         (self.data / "dicts").mkdir(exist_ok=True)
         (self.data / "dicts/导出测试.txt").write_text(
             "".join(f"测试{i}\tce shi\t1000\n" for i in range(300000)), encoding="utf-8")

@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn unknown_choices_fall_back() {
         let config = Config {
-            hotkey_emoji: "ctrl+x".into(),
+            hotkey_emoji: "ctrl+banana".into(),
             mode_scope: "window".into(),
             font_family: "  ".into(),
             candidate_style: "purple".into(),
@@ -517,6 +517,9 @@ mod tests {
         assert_eq!(restored, dirty);
     }
 }
+
+mod hotkey;
+pub use hotkey::{normalize_hotkey, Hotkey};
 
 mod config;
 pub use config::{

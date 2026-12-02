@@ -105,3 +105,5 @@ NSIS `COPYING` 区分通用代码的 zlib/libpng 许可、bzip2 压缩模块的 
 FreeType 的 GPT-2 CPU 计算图基于 ggml v1.1.1 的 MIT 示例 `examples/gpt-2/main-backend.cpp`，固定修订 `bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4`。FreeType 增加 GGUF 读取、树形注意力掩码、辅助头计算和有界接口；修改文件为 `windows/enhancement/gpt2.cpp`。原许可保存在 `third_party/licenses/ggml-LICENSE.txt`，原始源码归档和校验见 `enhancement-runtime.json`，随本地同版本来源包保留。
 
 Nova 模型是用户主动从发布方下载的独立可选数据，不随 FreeType 安装器或来源包分发。发布方声明 GPL-3.0；模型修订、地址和摘要见 `optional-enhancement.json`。本项目没有复制 Nova GPL 程序源码到输入引擎。额外训练语料不公开，不能据此宣称训练过程完全可复现。任何未来重新分发模型的行为仍须独立核对来源及适用义务。
+
+FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查询注意力、旋转位置编码和混合分词，并使用同一候选融合接口。Nova 和 Supernova 权重由用户从各自仓库的正式版主动下载。模型来源与发布者声明的许可见 `third_party/manifests/optional-enhancement.json`。Supernova 权重采用 CC BY-NC 4.0，并受发布者 [NOTICE](https://github.com/Ben-Daming/supernova-model/blob/main/NOTICE) 中的上游使用条款约束。

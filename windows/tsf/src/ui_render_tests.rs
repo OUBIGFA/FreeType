@@ -9,6 +9,133 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
+// Replay real input and a settled dual-model answer into the native window.
+// The fixture is prepared by the offline model acceptance run.
+#[test]
+fn enhanced_first_choice_preserves_row_geometry_on_private_desktop() {
+    use freetype_protocol::{Key, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    let Some(root) = std::env::var_os("FREETYPE_TEST_MODEL_WINDOW_DATA") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(root);
+    let _desktop = PrivateDesktop::new();
+    let mut host = Host::new(Store::new(dir.clone()));
+    let resources =
+        std::path::PathBuf::from(std::env::var_os("FREETYPE_TEST_REAL_RESOURCES").unwrap());
+    host.finish_loading(freetype_server::host::load_engine(&resources, &dir, ""));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "model-window-test.exe".into(),
+        },
+    );
+    for name in ["nova", "supernova"] {
+        host.handle(
+            1,
+            Request::SetEnhancement {
+                model: Some(name.into()),
+                enabled: true,
+            },
+        );
+        let start = std::time::Instant::now();
+        loop {
+            let status = host
+                .handle(
+                    1,
+                    Request::EnhancementStatus {
+                        model: Some(name.into()),
+                    },
+                )
+                .enhancement
+                .unwrap();
+            assert_ne!(status.state, "error", "{}", status.error);
+            if status.state == "ready" {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 45);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    host.handle(
+        1,
+        Request::Focus {
+            active: true,
+            before: Some("政府不得滥用".into()),
+        },
+    );
+    let mut frame = "quanli"
+        .chars()
+        .map(|ch| {
+            host.handle(
+                1,
+                Request::Key {
+                    key: Key {
+                        keysym: ch as u32,
+                        modifiers: 0,
+                        test: false,
+                    },
+                    before: None,
+                },
+            )
+            .frame
+            .unwrap()
+        })
+        .last()
+        .unwrap();
+    let window =
+        CandidateWindow::new(HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0)).unwrap();
+    let geometry = |f: &freetype_protocol::Frame| {
+        window.update(f, Some(rect(200, 200, 2, 20)));
+        let data = data_of(window.hwnd).unwrap();
+        let mut bounds = RECT::default();
+        unsafe {
+            GetWindowRect(window.hwnd, &mut bounds).unwrap();
+        }
+        let item = data.layout.items[0];
+        (
+            bounds.left,
+            bounds.top,
+            item.left,
+            item.top,
+            item.right,
+            item.bottom,
+        )
+    };
+    let original = geometry(&frame);
+    let old = frame.candidates[0].clone();
+    let start = std::time::Instant::now();
+    while frame.enhancement_pending {
+        assert!(start.elapsed().as_secs() < 45);
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        frame = host
+            .handle(
+                1,
+                Request::RefreshEnhancement {
+                    revision: frame.page_revision,
+                },
+            )
+            .frame
+            .unwrap();
+    }
+    assert_ne!(old, frame.candidates[0]);
+    assert_eq!(frame.candidates[0], "权力");
+    assert_eq!(geometry(&frame), original);
+    let commit = host
+        .handle(
+            1,
+            Request::CandidateAction {
+                revision: frame.page_revision,
+                action: CandidateAction::Select { index: 0 },
+            },
+        )
+        .frame
+        .unwrap();
+    assert_eq!(commit.commit.as_deref(), Some("权力"));
+}
+
 #[test]
 fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
     use freetype_protocol::{Key, Request};

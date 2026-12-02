@@ -25,23 +25,14 @@ fn newer(incoming: HistoryEntry, current: Option<HistoryEntry>) -> bool {
     })
 }
 
-impl Engine {
-    /// 导出紧凑单行 UTF-8 JSON v1：用户词、选词次数/时间和词搭配；不含词库、设置和剪贴板。
-    /// 导出前自动裁剪已衰减过期的冷门记录并限制最大条目数，避免文件膨胀和分行铺排。
-    pub fn export_learning(&self) -> Result<String> {
-        let mut words = self.lexicon.words();
+impl crate::learn::LearningSnapshot {
+    /// 在持有快照的线程裁剪和编码，不占用输入引擎。
+    pub fn into_backup(self) -> Value {
+        let mut words = self.user_words;
         words.sort_by(|left, right| left.1.cmp(&right.1));
-        let history = self
-            .history
-            .read()
-            .map_err(|_| anyhow::anyhow!("history lock poisoned"))?;
-        let pairs = self
-            .pairs
-            .read()
-            .map_err(|_| anyhow::anyhow!("pairs lock poisoned"))?;
         let (pruned_history, pruned_pairs) =
-            crate::learn::pruned_history_and_pairs(&history, &pairs);
-        let codes: Vec<_> = crate::learn::pruned_code_choices(&self.code_choices.read().unwrap())
+            crate::learn::pruned_history_and_pairs(&self.words, &self.pairs);
+        let codes: Vec<_> = crate::learn::pruned_code_choices(&self.codes)
             .into_iter()
             .map(|(code, word, entry)| (code, word, heat_value(entry.count), entry.last_used_ms))
             .collect();
@@ -55,16 +46,22 @@ impl Engine {
                 (previous, word, heat_value(entry.count), entry.last_used_ms)
             })
             .collect();
-        Ok(serde_json::to_string(&json!({
+        json!({
             "format": "freetype-learning",
             "version": 1,
             "words": words,
             "history": history,
             "pairs": pairs,
             "codes": codes,
-            "boundaries": self.sentence_boundaries(),
-            "pending": self.pending_words.read().unwrap().iter().map(|(word,row)|(word.clone(),(row.pinyin.clone(),row.first_ms))).collect::<std::collections::BTreeMap<_,_>>(),
-        }))? + "\n")
+            "boundaries": self.boundaries,
+            "pending": self.pending.into_iter().map(|(word,row)|(word,(row.pinyin,row.first_ms))).collect::<std::collections::BTreeMap<_,_>>(),
+        })
+    }
+}
+
+impl Engine {
+    pub fn export_learning(&self) -> Result<String> {
+        Ok(serde_json::to_string(&self.learning_snapshot().into_backup())? + "\n")
     }
 
     /// 校验整份备份后合并；较新的使用记录优先，相同记录不累加。返回更新的记录数。

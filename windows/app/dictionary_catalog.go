@@ -90,6 +90,45 @@ func (s *settings) deleteSelectedDictionaryEntries() {
 	})
 }
 
+// 文件可以改名；操作目标始终是当前选择的词库。
+func (s *settings) transferDictionary(name string, replace bool) {
+	s.dictionaryBusy = true
+	s.background(func() func() {
+		var path, action string
+		if replace {
+			path, action = s.openFile("选择替换「"+name+"」的词表"), "replace_dictionary"
+		} else {
+			path, action = s.saveFile("导出「"+name+"」", name+".txt"), "export_dictionary"
+		}
+		if path == "" {
+			return func() { s.dictionaryBusy = false }
+		}
+		resp, err := s.backend.Call(op(action, "name", name, "path", path))
+		return func() {
+			s.dictionaryBusy = false
+			if err != nil {
+				s.notice = "词库操作失败：" + err.Error()
+				return
+			}
+			if replace {
+				s.notice, _ = describe(resp.Report, "已替换「"+name+"」")
+				if resp.Report != nil {
+					for i := range s.dicts {
+						if s.dicts[i].Name == name {
+							s.dicts[i].Entries = resp.Report.Added
+						}
+					}
+				}
+				if s.dictionaryName == name {
+					s.queryDictionary(0)
+				}
+			} else {
+				s.notice, _ = describe(resp.Report, "已导出「"+name+"」")
+			}
+		}
+	})
+}
+
 func (s *settings) dictionaryBrowser(c *ui.Context) {
 	p := colors(c)
 	section(c, "浏览导入词库", func() {
@@ -111,6 +150,14 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 						}).Grow(1).Basis(220).MinWidth(180)
 						if ui.Button(c, "保存名称与说明").Disabled(s.dictionaryBusy || page == nil).Clicked() {
 							s.changeDictionary(page.Dictionary, s.dictionaryRename, page.Dictionary.Enabled, s.dictionaryDescription)
+						}
+					})
+					ui.Row(c).Gap(space3).Wrap().Children(func() {
+						if ui.Button(c, "导出词表").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+							s.transferDictionary(s.dictionaryName, false)
+						}
+						if ui.Button(c, "从文件替换").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+							s.confirmDictionaryReplace = true
 						}
 					})
 					if page != nil && page.Dictionary.Source != "" {
@@ -203,6 +250,9 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 			})
 		})
 	})
+	if ui.AlertDialog(c, &s.confirmDictionaryReplace, "替换「"+s.dictionaryName+"」的词条", "选择编辑后的文本词表；原库中未列出的词条将被移除", "取消", "选择文件并替换") == 1 {
+		s.transferDictionary(s.dictionaryName, true)
+	}
 	switch ui.AlertDialog(c, &s.confirmDictionaryDelete, "删除选中词条", "只从当前导入词库删除；其他来源和个人词不变；可用备份恢复", "取消", "删除") {
 	case 1:
 		s.deleteSelectedDictionaryEntries()

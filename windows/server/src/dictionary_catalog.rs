@@ -100,6 +100,49 @@ impl Store {
         write_atomic(&self.dictionary_path(name)?, &text).map_err(|e| format!("保存词库失败：{e}"))
     }
 
+    /// 单库导出和整包中的词表使用同一原生文本格式。
+    pub fn export_dictionary(
+        &self,
+        name: &str,
+        path: &std::path::Path,
+    ) -> Result<freetype_protocol::ImportReport, String> {
+        let text = fs::read_to_string(self.dictionary_path(name)?)
+            .map_err(|e| format!("读取词库失败：{e}"))?;
+        let parsed = msime::parse_dictionary(&text);
+        if let Some(error) = parsed.errors.first() {
+            return Err(format!("第 {} 行：{}", error.line, error.message));
+        }
+        write_atomic(path, &text).map_err(|e| format!("写入词库失败：{e}"))?;
+        Ok(freetype_protocol::ImportReport {
+            added: parsed.items.len(),
+            ..Default::default()
+        })
+    }
+
+    /// 批量编辑必须整份通过才写入；保留当前来源标识、启用状态和说明。
+    pub fn replace_dictionary(
+        &self,
+        name: &str,
+        path: &std::path::Path,
+    ) -> Result<freetype_protocol::ImportReport, String> {
+        let current = fs::read_to_string(self.dictionary_path(name)?)
+            .map_err(|e| format!("读取原词库失败：{e}"))?;
+        let meta = metadata(&current)?;
+        let edited = fs::read_to_string(path).map_err(|e| format!("读取词库文本失败：{e}"))?;
+        let parsed = msime::parse_dictionary(edited.trim_start_matches('\u{feff}'));
+        if let Some(error) = parsed.errors.first() {
+            return Err(format!("第 {} 行：{}", error.line, error.message));
+        }
+        if parsed.items.is_empty() {
+            return Err("词表为空，请选择有词条的文本文件".into());
+        }
+        self.write_dictionary(name, &meta, &parsed.items)?;
+        Ok(freetype_protocol::ImportReport {
+            added: parsed.items.len(),
+            ..Default::default()
+        })
+    }
+
     pub fn query_dictionary(
         &self,
         name: &str,

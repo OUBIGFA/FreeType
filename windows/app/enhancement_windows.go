@@ -10,41 +10,60 @@ import (
 
 func (s *settings) enhancementRow(c *ui.Context) {
 	s.refreshEnhancement()
-	label := "未下载；基础词块编辑照常可用"
-	if s.enhancementDownloaded {
-		label = "已下载；未启用"
-	}
-	if s.enhancement.Enabled {
-		label = map[string]string{"loading": "正在加载", "ready": "已启用", "error": "加载失败"}[s.enhancement.State]
-	}
-	if s.enhancementBusy {
-		label = "正在处理"
-	}
-	s.settingRowValue(c, "features/Nova 增强模型", label, func() {
-		if !s.enhancementDownloaded && ui.Button(c, "下载约 116 MB").Disabled(s.enhancementBusy).Clicked() {
-			s.downloadEnhancement()
+	for i, m := range enhancementSources {
+		v := &s.models[i]
+		label := "未下载"
+		if i == 1 {
+			label += "；限个人和非商业研究使用"
 		}
-		if s.enhancementDownloaded && !s.enhancement.Enabled && ui.Button(c, "启用").Disabled(s.enhancementBusy).Clicked() {
-			s.setEnhancement(true)
+		if v.installed != "" {
+			label = v.installed + "；未启用"
 		}
-		if s.enhancement.Enabled && ui.Button(c, "关闭").Disabled(s.enhancementBusy).Clicked() {
-			s.setEnhancement(false)
+		if v.status.Enabled {
+			label = v.installed + "；" + map[string]string{"ready": "已启用", "loading": "正在加载", "error": "加载失败"}[v.status.State]
 		}
-		if s.enhancementDownloaded && ui.Button(c, "删除").Disabled(s.enhancementBusy).Clicked() {
-			s.confirmEnhancementDelete = true
+		if v.latest != "" {
+			label += "；上游 " + v.latest
 		}
-		if s.enhancementCancel != nil && ui.Button(c, "取消下载").Clicked() {
-			s.enhancementCancel()
+		if v.status.Error != "" {
+			label += "；" + v.status.Error
 		}
-		if ui.Button(c, "模型说明").Clicked() {
-			s.openLink("https://github.com/nova-ime/nova-model")
+		s.settingRowValue(c, "features/"+m.name+" 增强模型", label, func() {
+			if s.downloadingModel == m.id {
+				if ui.Button(c, "取消下载").Clicked() && s.enhancementCancel != nil {
+					s.enhancementCancel()
+				}
+				return
+			}
+			if v.installed != "" {
+				toggle, action := "启用", "enable"
+				if v.status.Enabled {
+					toggle, action = "关闭", "disable"
+				}
+				if ui.Button(c, toggle).Disabled(s.enhancementBusy).Clicked() {
+					s.modelAction(i, action)
+				}
+			}
+			if ui.Button(c, "检查更新").Disabled(s.enhancementBusy).Clicked() {
+				s.modelAction(i, "check")
+			}
+			title := "下载"
+			if v.installed != "" {
+				title = "更新模型"
+			}
+			if ui.Button(c, title).Disabled(s.enhancementBusy).Clicked() {
+				s.modelAction(i, "download")
+			}
+			if v.installed != "" && ui.Button(c, "删除").Disabled(s.enhancementBusy).Clicked() {
+				v.confirmDelete = true
+			}
+			if ui.Button(c, "说明").Clicked() {
+				s.openLink("https://github.com/" + m.repo)
+			}
+		})
+		if ui.AlertDialog(c, &v.confirmDelete, "删除 "+m.name+" 模型", "关闭此模型并将下载文件移到回收站", "取消", "删除") == 1 {
+			s.modelAction(i, "remove")
 		}
-	})
-	if s.enhancement.Error != "" {
-		s.settingRowValue(c, "features/Nova 增强模型", s.enhancement.Error, func() {})
-	}
-	if ui.AlertDialog(c, &s.confirmEnhancementDelete, "删除增强模型", "关闭增强模型并将下载文件移到回收站；基础输入和学习记录保留", "取消", "删除") == 1 {
-		s.removeEnhancement()
 	}
 }
 

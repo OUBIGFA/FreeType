@@ -79,6 +79,28 @@ pub fn char_keysym(c: char) -> Option<u32> {
     c.is_ascii_graphic().then_some(c as u32)
 }
 
+/// Shortcut recording uses Windows virtual keys. Keep their unshifted identity
+/// with Ctrl/Alt: Ctrl+Shift+1 is the 1 key, not an exclamation-mark binding.
+/// Ordinary text still goes through ToUnicode and the active keyboard layout.
+pub fn shortcut_keysym(vk: u16) -> Option<u32> {
+    Some(match vk {
+        0x30..=0x39 => u32::from(vk),
+        0x41..=0x5a => u32::from(vk + 32),
+        0xba => ';' as u32,
+        0xbb => '=' as u32,
+        0xbc => ',' as u32,
+        0xbd => '-' as u32,
+        0xbe => '.' as u32,
+        0xbf => '/' as u32,
+        0xc0 => '`' as u32,
+        0xdb => '[' as u32,
+        0xdc => '\\' as u32,
+        0xdd => ']' as u32,
+        0xde => '\'' as u32,
+        _ => return None,
+    })
+}
+
 /// 按下、松开 Shift 那一刻的情况。
 ///
 /// 和常见输入法一样：Shift 按下到松开之间没有按别的键就切换，按多久都算。

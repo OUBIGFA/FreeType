@@ -232,8 +232,13 @@ pub enum Request {
     },
     /// 服务状态（版本、词库是否载入、模式）。
     Status,
-    EnhancementStatus,
+    EnhancementStatus {
+        #[serde(default)]
+        model: Option<String>,
+    },
     SetEnhancement {
+        #[serde(default)]
+        model: Option<String>,
         enabled: bool,
     },
     RefreshEnhancement {
@@ -306,6 +311,15 @@ pub enum Request {
     ImportDictionary {
         path: String,
         name: String,
+    },
+    /// 原生词表导出与原位替换，名称独立于用户选择的文件。
+    ExportDictionary {
+        name: String,
+        path: String,
+    },
+    ReplaceDictionary {
+        name: String,
+        path: String,
     },
     RemoveDictionary {
         name: String,

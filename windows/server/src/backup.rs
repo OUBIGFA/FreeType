@@ -173,11 +173,11 @@ pub(crate) fn export(
     config: &Config,
     mode: Mode,
     recent_emoji: &[String],
-    engine: &Engine,
+    learning: Option<wowtype_core::learn::LearningSnapshot>,
     path: &Path,
     parts: &[BackupPart],
 ) -> Result<ImportReport, String> {
-    let (text, report) = snapshot_of(store, config, mode, recent_emoji, engine, parts)?;
+    let (text, report) = snapshot_of(store, config, mode, recent_emoji, learning, parts)?;
     write_atomic(path, &text).map_err(|error| format!("写入全部设置备份失败：{error}"))?;
     Ok(report)
 }
@@ -190,7 +190,14 @@ pub(crate) fn snapshot(
     recent_emoji: &[String],
     engine: &Engine,
 ) -> Result<(String, ImportReport), String> {
-    snapshot_of(store, config, mode, recent_emoji, engine, &BackupPart::ALL)
+    snapshot_of(
+        store,
+        config,
+        mode,
+        recent_emoji,
+        Some(engine.learning_snapshot()),
+        &BackupPart::ALL,
+    )
 }
 
 /// 只读取选中的类别：没选的数据不读、不校验，也不会进文件。
@@ -199,7 +206,7 @@ fn snapshot_of(
     config: &Config,
     mode: Mode,
     recent_emoji: &[String],
-    engine: &Engine,
+    learning: Option<wowtype_core::learn::LearningSnapshot>,
     parts: &[BackupPart],
 ) -> Result<(String, ImportReport), String> {
     let has = |part: BackupPart| parts.contains(&part);
@@ -258,16 +265,14 @@ fn snapshot_of(
             })
             .transpose()?;
     }
-    let (mut learning, mut recent) = (Value::Null, Vec::new());
-    if has(BackupPart::Learning) {
-        learning = serde_json::from_str(
-            &engine
-                .export_learning()
-                .map_err(|error| format!("读取学习记录失败：{error:#}"))?,
-        )
-        .map_err(|error| error.to_string())?;
-        recent = recent_emoji.to_vec();
-    }
+    let recent = if learning.is_some() {
+        recent_emoji.to_vec()
+    } else {
+        Vec::new()
+    };
+    let learning = learning
+        .map(|snapshot| snapshot.into_backup())
+        .unwrap_or(Value::Null);
     let data = SettingsBackup {
         format: "freetype-settings".into(),
         version: 1,

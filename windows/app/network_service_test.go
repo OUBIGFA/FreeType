@@ -295,7 +295,8 @@ func TestUpdateProxyCoversSoftwareDictionaryAndModelDownloads(t *testing.T) {
 	if err = data.downloadAvailable(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// Models are pinned by a local digest, independent of the proxy response.
+	// The asset URL discovered from the publisher uses the same proxy.
+	const novaModelURL = "https://github.com/nova-ime/nova-model/releases/download/test/test.gguf"
 	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(payload) }))
 	defer modelServer.Close()
 	u, _ := url.Parse(modelServer.URL)
