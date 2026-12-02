@@ -35,6 +35,7 @@ impl CandidateWindow {
             hint_position: frame.hint_position.clone(),
             font_size: frame.font_size,
             font_family: frame.font_family.clone(),
+            font_face: frame.font_face.clone(),
             font_fallbacks: frame.font_fallbacks.clone(),
             preedit_size: frame.preedit_size,
             lock_position: frame.lock_candidate_position,
@@ -160,6 +161,7 @@ impl CandidateWindow {
             let result = Fonts::styled(
                 view.font_size.max(12) as f32 * scale,
                 &view.font_family,
+                &view.font_face,
                 view.preedit_size as f32 * scale,
                 &view.font_fallbacks,
                 0.0,
@@ -269,6 +271,7 @@ impl CandidateWindow {
             // 辅助区域字号略小于主候选，提示行另外限制字号。
             font_size: (candidate.view.font_size * 9 / 10).max(12),
             font_family: candidate.view.font_family.clone(),
+            font_face: candidate.view.font_face.clone(),
             font_fallbacks: candidate.view.font_fallbacks.clone(),
             candidate_style: candidate.view.candidate_style.clone(),
             candidate_skin: candidate.view.candidate_skin.clone(),

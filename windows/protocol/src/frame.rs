@@ -140,6 +140,8 @@ pub struct Frame {
     pub font_size: u32,
     #[serde(default)]
     pub font_family: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub font_face: String,
     /// 候选强调色，见 [`Config::candidate_style`]。
     #[serde(default)]
     pub candidate_style: String,

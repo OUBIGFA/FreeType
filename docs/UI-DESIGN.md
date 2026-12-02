@@ -128,6 +128,7 @@
 - **快捷键录入弹窗**：`shortcutDialogWidth` 480、`shortcutRecorderHeight` 最小高 64；非文字录入区接收组合键，确认后保存；预设选项和关闭继续保留
 - **日期格式弹窗**：`dateFormatDialogWidth` 500、`dateFormatEditorHeight` 160、`dateFormatPreviewHeight` 80；输入区与预览区各自滚动，最小窗口和 150% 文字下保留操作按钮。
 - **词库转换弹窗**：`dictionaryConversionWidth` 560、`dictionaryConversionBodyHeight` 260；来源和格式放入可滚动正文，结果区限高 64 并滚动，操作按钮留在正文外；转换期间保留取消按钮
+- **字体粗细**：在字体与字号之间列出所选字体已安装的直立款式。默认选常规；预览和候选窗使用同一款式。
 - **候选窗预览**：模仿真实候选窗，窗口圆角 8（Windows 11 `DWMWCP_ROUND`）、选中底色块圆角 4（`paint.rs`），不套用设置页令牌（`previewWindowRadius`、`previewItemRadius`）；预览窗保留一层淡阴影，模仿系统投影。预览舞台本身是一块普通面板。
 
 ## 文案

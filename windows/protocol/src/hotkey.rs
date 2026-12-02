@@ -132,9 +132,10 @@ pub fn normalize_hotkey(raw: &str) -> Option<String> {
 
 impl Config {
     /// User-facing names match the settings page, including conflict messages.
-    pub fn hotkeys(&self) -> [(&str, &str); 6] {
+    pub fn hotkeys(&self) -> [(&str, &str); 7] {
         [
             ("表情面板", &self.hotkey_emoji),
+            ("打开工具栏", &self.hotkey_toolbar),
             ("英文候选", &self.hotkey_english),
             ("拆字查字", &self.hotkey_radical),
             ("中文 / 英文标点", &self.hotkey_punct),

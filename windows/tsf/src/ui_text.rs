@@ -1,5 +1,6 @@
 //! 候选文字的系统排版和绘制。测量与绘制共用同一个 DirectWrite layout，
 //! 让变体选择符、组合字符、ZWJ 表情和字体回退在两边得到同一组字形。
+use std::cell::RefCell;
 use unicode_segmentation::UnicodeSegmentation;
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
@@ -12,7 +13,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFontCollection,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFactory3, IDWriteFontCollection,
     IDWriteFontFallback, IDWriteTextFormat, IDWriteTextLayout, IDWriteTextLayout2,
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
@@ -27,6 +28,7 @@ pub struct Font {
     factory: IDWriteFactory,
     format: IDWriteTextFormat,
     fallback: Option<IDWriteFontFallback>,
+    isolated_face: bool,
 }
 
 pub struct Fonts {
@@ -37,14 +39,52 @@ pub struct Fonts {
     pub caption: Font,
 }
 
+type FaceFormat = (Option<IDWriteFontCollection>, DWRITE_FONT_WEIGHT);
+
+// Reuse the selected face on subsequent keystrokes and across candidate/editor layouts.
+thread_local! {
+    static LAST_FACE: RefCell<Option<(String, String, FaceFormat)>> = const { RefCell::new(None) };
+}
+
+fn face_format(factory: &IDWriteFactory, family: &str, name: &str) -> Result<FaceFormat> {
+    LAST_FACE.with_borrow_mut(|cache| {
+        if let Some((f, n, format)) = cache {
+            if f == family && n == name {
+                return Ok(format.clone());
+            }
+        }
+        let faces = crate::font_faces::installed(factory, family)?;
+        let mut result = (None, DWRITE_FONT_WEIGHT_NORMAL);
+        if let Some(face) = crate::font_faces::selected(&faces, name) {
+            result.1 = face.weight;
+            if let Some(reference) = &face.exact {
+                let factory: IDWriteFactory3 = factory.cast()?;
+                unsafe {
+                    let builder = factory.CreateFontSetBuilder()?;
+                    builder.AddFontFaceReference2(reference)?;
+                    result.0 = Some(
+                        factory
+                            .CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?
+                            .cast()?,
+                    );
+                }
+            }
+        }
+        *cache = Some((family.into(), name.into(), result.clone()));
+        Ok(result)
+    })
+}
+
 impl Fonts {
+    #[cfg(test)]
     pub fn new(size: f32, family: &str) -> Result<Self> {
-        Self::styled(size, family, 0.0, "", 0.0)
+        Self::styled(size, family, "", 0.0, "", 0.0)
     }
 
     pub fn styled(
         size: f32,
         family: &str,
+        face: &str,
         preedit_size: f32,
         fallbacks: &str,
         caption_size: f32,
@@ -60,11 +100,12 @@ impl Fonts {
         } else {
             Some(font_fallback(&factory, fallbacks)?)
         };
+        let (collection, weight) = face_format(&factory, family, face)?;
         let make = |size, weight: DWRITE_FONT_WEIGHT| -> Result<Font> {
             let format = unsafe {
                 factory.CreateTextFormat(
                     &HSTRING::from(family),
-                    None,
+                    collection.as_ref(),
                     weight,
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
@@ -79,27 +120,35 @@ impl Fonts {
                 factory: factory.clone(),
                 format,
                 fallback: fallback.clone(),
+                isolated_face: collection.is_some(),
             })
         };
         Ok(Self {
-            main: make(size, DWRITE_FONT_WEIGHT_NORMAL)?,
-            small: make((size * 0.78).round(), DWRITE_FONT_WEIGHT_NORMAL)?,
+            main: make(size, weight)?,
+            small: make((size * 0.78).round(), weight)?,
             preedit: make(
                 if preedit_size > 0.0 {
                     preedit_size
                 } else {
                     (size * 0.78).round()
                 },
-                DWRITE_FONT_WEIGHT_NORMAL,
+                weight,
             )?,
-            hint: make(size, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
+            hint: make(
+                size,
+                if face.is_empty() && collection.is_none() {
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD
+                } else {
+                    weight
+                },
+            )?,
             caption: make(
                 if caption_size > 0.0 {
                     caption_size
                 } else {
                     size * 0.72
                 },
-                DWRITE_FONT_WEIGHT_NORMAL,
+                weight,
             )?,
         })
     }
@@ -210,6 +259,15 @@ impl Font {
                             .chars()
                             .any(|c| ('\u{1f000}'..='\u{1faff}').contains(&c)));
                 if emoji {
+                    if self.isolated_face {
+                        layout.SetFontCollection(
+                            None,
+                            DWRITE_TEXT_RANGE {
+                                startPosition: start,
+                                length,
+                            },
+                        )?;
+                    }
                     layout.SetFontFamilyName(
                         w!("Segoe UI Emoji"),
                         DWRITE_TEXT_RANGE {

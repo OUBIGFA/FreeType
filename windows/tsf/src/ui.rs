@@ -168,6 +168,7 @@ struct View {
     hint_position: String,
     font_size: u32,
     font_family: String,
+    font_face: String,
     font_fallbacks: String,
     preedit_size: u32,
     lock_position: bool,

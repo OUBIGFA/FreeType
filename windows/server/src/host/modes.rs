@@ -253,6 +253,8 @@ impl Host {
             1
         } else if hit(&self.config.hotkey_traditional) {
             2
+        } else if self.config.toolbar && hit(&self.config.hotkey_toolbar) {
+            7
         } else if hit(&self.config.hotkey_emoji) {
             3
         } else if hit(&self.config.hotkey_mode) {
@@ -275,6 +277,7 @@ impl Host {
             return Some(Response::with_frame(frame));
         }
         Some(match action {
+            7 => self.with_client(id, |state, env| state.open_tool(Page::Menu, env)),
             5 => self.with_client(id, |state, env| {
                 state.open_lookup(crate::lookup_mode::Kind::English, env)
             }),

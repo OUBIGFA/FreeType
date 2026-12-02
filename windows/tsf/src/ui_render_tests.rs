@@ -9,6 +9,92 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
+#[test]
+fn selected_faces_render_distinct_candidates_on_private_desktop() {
+    use freetype_protocol::{Key, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    let _desktop = PrivateDesktop::new();
+    let dir = std::env::temp_dir().join(format!("freetype-face-window-{}", std::process::id()));
+    let mut host = Host::new(Store::new(dir));
+    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str("ni\t你\t1000\n").unwrap();
+    host.install_engine(Ok(wowtype_core::Engine::new(
+        std::sync::Arc::new(lexicon),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "font-test.exe".into(),
+        },
+    );
+    let window =
+        CandidateWindow::new(HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0)).unwrap();
+    let oppo = std::env::var_os("FREETYPE_TEST_OPPOSANS").is_some();
+    let (family, names): (&str, &[&str]) = if oppo {
+        ("OPPOSans", &["Light", "Regular", "Medium", "Bold", "Heavy"])
+    } else {
+        ("Microsoft YaHei", &["Regular", "Bold"])
+    };
+    let mut images = Vec::new();
+    for name in names.iter().copied().chain([""]) {
+        let mut cfg = host.config().clone();
+        cfg.font_family = family.into();
+        cfg.font_face = name.into();
+        cfg.font_size = 28;
+        host.handle(1, Request::SetConfig { config: cfg });
+        host.handle(1, Request::Reset { commit: false });
+        let mut frame = Frame::default();
+        for ch in "ni".chars() {
+            frame = host
+                .handle(
+                    1,
+                    Request::Key {
+                        key: Key {
+                            keysym: ch as u32,
+                            modifiers: 0,
+                            test: false,
+                        },
+                        before: None,
+                    },
+                )
+                .frame
+                .unwrap();
+            window.update(&frame, Some(rect(200, 200, 2, 20)));
+        }
+        assert_eq!(frame.candidates[0], "你");
+        let data = data_of(window.hwnd).unwrap();
+        assert_eq!(data.view.font_face, name);
+        let bounds = || unsafe {
+            let mut r = RECT::default();
+            GetWindowRect(window.hwnd, &mut r).unwrap();
+            r
+        };
+        let old = bounds();
+        let item = data.layout.items[0];
+        let (layout, pixels) = rendered(data.view.clone(), data.scale);
+        save_render(&format!("face-{family}-{name}"), &layout, &pixels);
+        assert_eq!(hit(data, item.left, item.top), Some(Hover::Item(0)));
+        assert_eq!(
+            hit(data, item.right - 1, item.bottom - 1),
+            Some(Hover::Item(0))
+        );
+        window.update(&frame, Some(rect(200, 200, 2, 20)));
+        assert_eq!(bounds(), old);
+        assert_eq!(data_of(window.hwnd).unwrap().layout.items[0], item);
+        if name.is_empty() {
+            assert!(images.iter().find(|(n, _)| *n == "Regular").unwrap().1 == pixels);
+        } else {
+            assert!(
+                images.iter().all(|(_, p)| p != &pixels),
+                "{family} {name} duplicated another face"
+            );
+            images.push((name, pixels));
+        }
+    }
+}
+
 // Replay real input and a settled dual-model answer into the native window.
 // The fixture is prepared by the offline model acceptance run.
 #[test]
@@ -915,6 +1001,7 @@ fn rendered(view: View, scale: f32) -> (Layout, Vec<u8>) {
         let fonts = Fonts::styled(
             view.font_size.max(12) as f32 * scale,
             &view.font_family,
+            &view.font_face,
             view.preedit_size as f32 * scale,
             &view.font_fallbacks,
             (view.font_size as f32 * 0.72).clamp(11.0, 14.0) * scale,

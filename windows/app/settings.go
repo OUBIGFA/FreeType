@@ -90,6 +90,10 @@ type settings struct {
 
 	// 字体列表（第一次打开候选窗页时取）。
 	fonts            []string
+	loadFaces        func(string) (familyFaces, error)
+	faceFamily       string
+	faces            familyFaces
+	faceError        string
 	shuangpinExample string
 	newVimApp        string
 

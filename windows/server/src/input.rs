@@ -712,12 +712,11 @@ impl ClientState {
         // 大写锁定开着时宿主给的就是英文状态（`Host::effective`），到不了下面
         let composing = self.session.composing();
         let plain = key.modifiers & (modifier::CTRL | modifier::ALT | modifier::SUPER) == 0;
-        // v + 空格：工具栏
+        // 双拼保留小写 v 声母；单独的大写 V 接空格打开工具栏，接数字仍由计算器处理。
         if plain
             && key.keysym == 0x20
             && env.config.toolbar
-            && !env.shuangpin()
-            && self.session.input() == "v"
+            && self.session.input() == if env.shuangpin() { "V" } else { "v" }
         {
             return self.open_tool(Page::Menu, env);
         }

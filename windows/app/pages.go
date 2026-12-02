@@ -313,10 +313,17 @@ func (s *settings) statusBarAppearance(c *ui.Context) (changed bool) {
 
 // Remember a custom family even when the user tries the default in between.
 func (cfg *Config) selectFont(family string) {
-	if cfg.FontFamily != "Microsoft YaHei" && cfg.FontFamily != family {
-		cfg.PreviousFontFamily = cfg.FontFamily
+	if cfg.FontFamily == family {
+		return
 	}
-	cfg.FontFamily = family
+	face := ""
+	if family == cfg.PreviousFontFamily {
+		face = cfg.PreviousFontFace
+	}
+	if cfg.FontFamily != "Microsoft YaHei" {
+		cfg.PreviousFontFamily, cfg.PreviousFontFace = cfg.FontFamily, cfg.FontFace
+	}
+	cfg.FontFamily, cfg.FontFace = family, face
 }
 
 func (s *settings) candidatesPage(c *ui.Context) {
@@ -346,6 +353,29 @@ func (s *settings) candidatesPage(c *ui.Context) {
 			if s.config.FontFamily != "Microsoft YaHei" && ui.Button(c, "恢复默认").Clicked() {
 				s.config.selectFont("Microsoft YaHei")
 				changed = true
+			}
+		})
+		s.settingRow(c, "candidates/字体粗细", func() {
+			current, _ := s.candidateFace()
+			switch {
+			case s.faceError != "":
+				caption(c, s.faceError)
+			case len(s.faces.Faces) > 1:
+				list := make([]choice, 0, len(s.faces.Faces))
+				for _, face := range s.faces.Faces {
+					label, _ := face.description()
+					list = append(list, choice{face.Name, label})
+				}
+				name := current.Name
+				if choose(c, "字体粗细", list, &name, 160) {
+					s.config.FontFace = name
+					changed = true
+				}
+			case len(s.faces.Faces) == 1:
+				label, _ := current.description()
+				caption(c, label)
+			default:
+				caption(c, "系统默认")
 			}
 		})
 		s.settingRow(c, "candidates/字号", func() {
@@ -707,7 +737,8 @@ func (s *settings) candidatePreview(c *ui.Context) {
 	if c.Preferences().HighContrast {
 		popupBg, popupBorder, mutedText, normalText = p.card, p.border, p.muted, t.Text
 	}
-	family, size := s.config.FontFamily, textSize(c, float32(s.config.FontSize))
+	face, family := s.candidateFace()
+	size := textSize(c, float32(s.config.FontSize))
 	if s.config.FontFallbacks != "" {
 		family += "," + s.config.FontFallbacks
 	}
@@ -727,7 +758,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(space1).Padding(0, 0, space2, 0).AlignItems(ui.Center).Children(func() {
 				caption(c, "输入位置")
 				if s.previewCaretMoved {
-					ui.Text(c, "示例文字").Font(family).FontSize(size)
+					ui.Text(c, "示例文字").Font(family).FontWeight(face.Weight).FontSize(size)
 				}
 				inline := "ni'hao"
 				switch s.config.InlinePreedit {
@@ -738,7 +769,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 				case "off":
 					inline = ""
 				}
-				ui.Text(c, inline+"│").Font(family).FontSize(size).TextColor(normalText)
+				ui.Text(c, inline+"│").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(normalText)
 			})
 			// 外层用可视宽度对齐；内层按候选宽度收起，放不下时才缩到可视宽度。
 			ui.Row(c).FillWidth().Justify(ui.Center).Label("候选预览区域").Children(func() {
@@ -748,7 +779,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 				ui.ScrollHorizontal(c).MinWidth(0).Shrink(1).Padding(2, 2, scrollGutter, 2).Children(func() {
 					ui.Column(c).Gap(6).MaxWidthPercent(100).Children(func() {
 						if s.config.SentenceEditor && s.config.SentenceEditorPosition == "above" {
-							s.sentencePreview(c, family, size, ct)
+							s.sentencePreview(c, family, face.Weight, size, ct)
 						}
 						popup := ui.Column(c).Padding(8, 10).Radius(previewWindowRadius).Background(popupBg).Border(1, popupBorder).
 							Label("候选预览窗口").AlignSelf(ui.Start).Shrink(0).Gap(4)
@@ -772,7 +803,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 								if s.config.PreeditSize > 0 {
 									preeditSize = textSize(c, float32(s.config.PreeditSize))
 								}
-								ui.Text(c, preedit).Font(family).FontSize(preeditSize).TextColor(mutedText).Padding(0, 4)
+								ui.Text(c, preedit).Font(family).FontWeight(face.Weight).FontSize(preeditSize).TextColor(mutedText).Padding(0, 4)
 							}
 							list := ui.Row(c).Gap(2)
 							if !s.config.Horizontal {
@@ -784,8 +815,8 @@ func (s *settings) candidatePreview(c *ui.Context) {
 								defer func() {
 									// 和真的候选窗一样，最后是翻页箭头
 									ui.Row(c).Gap(6).Padding(3, 8).Children(func() {
-										ui.Text(c, "‹").Font(family).FontSize(size).TextColor(mutedText)
-										ui.Text(c, "›").Font(family).FontSize(size).TextColor(normalText)
+										ui.Text(c, "‹").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(mutedText)
+										ui.Text(c, "›").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(normalText)
 									})
 								}()
 								for i, w := range words {
@@ -798,8 +829,8 @@ func (s *settings) candidatePreview(c *ui.Context) {
 										label, text = ct.accentText, ct.accentText
 									}
 									item.Children(func() {
-										ui.Text(c, fmt.Sprint((i+1)%10)).Font(family).FontSize(size * 0.78).TextColor(label)
-										ui.Text(c, w).Font(family).FontSize(size).TextColor(text)
+										ui.Text(c, fmt.Sprint((i+1)%10)).Font(family).FontWeight(face.Weight).FontSize(size * 0.78).TextColor(label)
+										ui.Text(c, w).Font(family).FontWeight(face.Weight).FontSize(size).TextColor(text)
 										if i == 0 && s.config.PinBadge != "off" {
 											badge := map[string]string{"paperclip": "📎", "pushpin": "📌", "dot": "•"}[s.config.PinBadge]
 											ui.Text(c, badge).FontSize(size * 0.65).TextColor(label)
@@ -809,7 +840,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 							})
 						})
 						if s.config.SentenceEditor && s.config.SentenceEditorPosition != "above" {
-							s.sentencePreview(c, family, size, ct)
+							s.sentencePreview(c, family, face.Weight, size, ct)
 						}
 					})
 				})
@@ -826,16 +857,16 @@ const (
 )
 
 // 与独立编辑区保持相同的内容层级：词块、原始字母、低强调提示；不画投影。
-func (s *settings) sentencePreview(c *ui.Context, family string, size float32, ct candidateTheme) {
+func (s *settings) sentencePreview(c *ui.Context, family string, weight int, size float32, ct candidateTheme) {
 	ui.Column(c).AlignSelf(ui.Start).Padding(8).Gap(4).Radius(previewWindowRadius).
 		Background(ct.background).Border(1, ct.border).Label("整句编辑区预览").Children(func() {
 		ui.Row(c).Gap(3).Children(func() {
 			for _, word := range []string{"你", "好"} {
-				ui.Text(c, word).Font(family).FontSize(max(12, size*0.9)).TextColor(ct.text).Padding(4, 7).Radius(4)
+				ui.Text(c, word).Font(family).FontWeight(weight).FontSize(max(12, size*0.9)).TextColor(ct.text).Padding(4, 7).Radius(4)
 			}
 		})
-		ui.Text(c, "nihao").Font(family).FontSize(max(10, size*0.7)).TextColor(ct.muted)
-		ui.Text(c, "点词块修改").Font(family).FontSize(min(max(size*0.65, 11), 14)).TextColor(ct.muted)
+		ui.Text(c, "nihao").Font(family).FontWeight(weight).FontSize(max(10, size*0.7)).TextColor(ct.muted)
+		ui.Text(c, "点词块修改").Font(family).FontWeight(weight).FontSize(min(max(size*0.65, 11), 14)).TextColor(ct.muted)
 	})
 }
 
@@ -1073,7 +1104,7 @@ func (s *settings) shortcutsPage(c *ui.Context) {
 				{"← →  ↓", "移动候选；横排时 ↓ 展开更多候选"},
 				{"Ctrl + Delete", "删除当前候选的学习记录；也可长按或右键候选"},
 				{"[ ]", "启用「以词定字」后，选择候选的第一个 / 最后一个字；设置为翻页键时用于翻页"},
-				{"v + 空格", "启用工具栏后，在全拼状态下打开剪贴板、常用语、符号和表情"},
+				{"v / V 后按空格", "启用工具栏后，全拼输入小写 v，双拼输入大写 V"},
 				{"Esc", "清空当前输入，或关闭工具栏、表情面板和上屏联想"},
 			} {
 				ui.Row(c).Padding(space3, 0).Gap(space4).Wrap().AlignItems(ui.Center).Children(func() {
@@ -1413,6 +1444,9 @@ const (
 var fontNames = func() []string {
 	var out []string
 	for _, f := range ui.FontFamilies() {
+		if f.Registered && strings.HasPrefix(f.Name, previewFacePrefix) {
+			continue
+		}
 		out = append(out, f.Name)
 	}
 	return out

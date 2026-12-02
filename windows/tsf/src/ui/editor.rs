@@ -62,6 +62,7 @@ impl EditorWindow {
             let result = Fonts::styled(
                 view.font_size.max(12) as f32 * scale,
                 &view.font_family,
+                &view.font_face,
                 0.0,
                 &view.font_fallbacks,
                 (view.font_size as f32 * 0.72).clamp(11.0, 14.0) * scale,

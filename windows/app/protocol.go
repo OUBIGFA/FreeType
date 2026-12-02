@@ -33,6 +33,8 @@ type Config struct {
 	FontSize           int    `json:"font_size"`
 	PreviousFontFamily string `json:"previous_font_family"`
 	FontFamily         string `json:"font_family"`
+	FontFace           string `json:"font_face"`
+	PreviousFontFace   string `json:"previous_font_face"`
 	// CandidateStyle 是选中候选的样式：pink blue green sogou custom。
 	CandidateStyle string        `json:"candidate_style"`
 	CandidateSkin  CandidateSkin `json:"candidate_skin"`
@@ -113,6 +115,7 @@ type Config struct {
 	StatsRetention       int      `json:"stats_retention"`
 
 	HotkeyEmoji       string `json:"hotkey_emoji"`
+	HotkeyToolbar     string `json:"hotkey_toolbar"`
 	HotkeyPunct       string `json:"hotkey_punct"`
 	HotkeyTraditional string `json:"hotkey_traditional"`
 	HotkeyMode        string `json:"hotkey_mode"`
@@ -149,7 +152,7 @@ func defaultConfig() Config {
 		QuickPhrases: true, EmojiSuggest: true, DateTime: true, Calculator: true, Toolbar: true, EmailCompletion: true, LongWordCompletion: true,
 		DateFormats: []string{"%Y年%-m月%-d日", "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d", "%-m月%-d日", "%Y年%-m月%-d日 星期{星期}"}, SymbolSuggest: true,
 		PredictSpace: true, PredictDoubleSpace: true, PredictArrows: true, StatsRetention: 365,
-		HotkeyEmoji: "off", HotkeyPunct: "off", HotkeyTraditional: "off", HotkeyMode: "off",
+		HotkeyEmoji: "off", HotkeyToolbar: "off", HotkeyPunct: "off", HotkeyTraditional: "off", HotkeyMode: "off",
 		TrayIcon: true, HintOnToggle: true, HintPosition: "top-left", BarScale: 100, BarIconSize: 15, BarHideSeconds: 4, BarShadow: true, BarParts: 11,
 	}
 }

@@ -176,6 +176,7 @@ pub(super) fn show_candidate_menu(owner: HWND, data: &Data, entries: Vec<(String
         pt,
         entries,
         data.view.font_family.clone(),
+        &data.view.font_face,
         data.scale,
         data.view.candidate_style.clone(),
         data.view.candidate_skin.clone(),

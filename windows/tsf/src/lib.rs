@@ -6,6 +6,10 @@
 pub mod keys;
 
 #[cfg(windows)]
+#[path = "../../font_faces.rs"]
+mod font_faces;
+
+#[cfg(windows)]
 mod brand_icon;
 #[cfg(windows)]
 mod client;

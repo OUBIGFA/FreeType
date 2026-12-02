@@ -24,6 +24,7 @@ pub fn show(
     at: POINT,
     entries: Vec<(String, Click)>,
     family: String,
+    face: &str,
     scale: f32,
     style: String,
     skin: Option<CandidateSkin>,
@@ -33,7 +34,7 @@ pub fn show(
     };
     close();
     unsafe {
-        let texts = Fonts::new(14.0 * scale, &family).and_then(|fonts| {
+        let texts = Fonts::styled(14.0 * scale, &family, face, 0.0, "", 0.0).and_then(|fonts| {
             entries
                 .iter()
                 .map(|(t, _)| fonts.main.text(t))

@@ -5,6 +5,12 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+#[path = "../../font_faces.rs"]
+mod font_faces;
+#[cfg(windows)]
+mod font_preview;
+
+#[cfg(windows)]
 fn main() {
     std::process::exit(app::run());
 }
@@ -105,6 +111,21 @@ mod app {
             .and_then(|index| args.get(index + 1))
             .map(PathBuf::from);
         match args.first().map(String::as_str) {
+            Some("--font-faces") => {
+                return match args.as_slice() {
+                    [_, family] => match crate::font_preview::list(family) {
+                        Ok(faces) => {
+                            println!("{faces}");
+                            0
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            1
+                        }
+                    },
+                    _ => 1,
+                };
+            }
             Some("--check-enhancement") => {
                 return match args.as_slice() {
                     [_, kind, path] => report(

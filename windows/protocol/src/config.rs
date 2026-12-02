@@ -128,8 +128,11 @@ pub struct Config {
     pub font_size: u32,
     /// 候选窗字体（字体族名）。
     pub font_family: String,
+    /// Installed face name within the family. Empty selects its regular face.
+    pub font_face: String,
     /// 上一次替换的自定义字体，只供设置页回退。
     pub previous_font_family: String,
+    pub previous_font_face: String,
     /// 选中候选的样式：pink 玫瑰粉、blue 蓝、green 微信绿、sogou 无底色块、custom 自定义配色。
     pub candidate_style: String,
     /// 自定义候选窗皮肤颜色；切换内置样式后仍保留。
@@ -276,6 +279,8 @@ pub struct Config {
     // —— 快捷键（off 表示不用） ——
     /// 表情面板：预设或自定义组合，off 表示关闭。
     pub hotkey_emoji: String,
+    /// 可选的工具栏组合键，全拼与双拼共用。
+    pub hotkey_toolbar: String,
     /// 中英文标点：预设或自定义组合。
     pub hotkey_punct: String,
     /// 简繁切换：预设或自定义组合。
@@ -318,7 +323,9 @@ impl Default for Config {
             horizontal: true,
             font_size: 18,
             font_family: DEFAULT_FONT.into(),
+            font_face: String::new(),
             previous_font_family: String::new(),
+            previous_font_face: String::new(),
             candidate_style: "pink".into(),
             candidate_skin: CandidateSkin::default(),
             brand_icon: "default".into(),
@@ -403,6 +410,7 @@ impl Default for Config {
             candidate_diagnostics: false,
             stats_retention: 365,
             hotkey_emoji: "off".into(),
+            hotkey_toolbar: "off".into(),
             hotkey_punct: "off".into(),
             hotkey_traditional: "off".into(),
             hotkey_mode: "off".into(),
@@ -519,6 +527,11 @@ impl Config {
         );
         self.page_size = self.page_size.clamp(3, 10);
         self.font_size = self.font_size.clamp(12, 36);
+        for face in [&mut self.font_face, &mut self.previous_font_face] {
+            if face.len() > 128 || face.chars().any(char::is_control) {
+                face.clear();
+            }
+        }
         if self.preedit_size != 0 {
             self.preedit_size = self.preedit_size.clamp(10, 36);
         }
@@ -608,6 +621,7 @@ impl Config {
         let mut used = Vec::new();
         for value in [
             &mut self.hotkey_emoji,
+            &mut self.hotkey_toolbar,
             &mut self.hotkey_english,
             &mut self.hotkey_radical,
             &mut self.hotkey_punct,

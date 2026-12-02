@@ -17,7 +17,7 @@ class CustomHotkeyTests(ServerFixture, unittest.TestCase):
         config = self.call(connection, "get_config")["config"]
         config.update(hotkey_mode="ctrl+alt+k", hotkey_punct="ctrl+shift+period",
                       hotkey_traditional="f8", hotkey_emoji="ctrl+shift+1",
-                      hotkey_english="alt+y", hotkey_radical="alt+u")
+                      hotkey_english="alt+y", hotkey_radical="alt+u", hotkey_toolbar="alt+v")
         saved = self.call(connection, "set_config", config=config)["config"]
 
         def key(symbol, modifiers=0, test=False):
@@ -33,6 +33,19 @@ class CustomHotkeyTests(ServerFixture, unittest.TestCase):
         self.assertEqual(key(ord("k"), 12)["mode"], before)
         self.assertTrue(key(ord("."), 5)["handled"])
         self.assertTrue(key(0xffbe + 7)["handled"])
+        for double in (False, True):
+            self.call(connection, "set_config", config=dict(saved, shuangpin=double))
+            prefix = "V" if double else "v"
+            key(ord(prefix), int(double))
+            self.assertEqual(key(32)["title"], "工具栏")
+            key(0xff1b)
+            self.assertTrue(key(ord("v"), 8, True)["handled"])
+            self.assertEqual(key(ord("v"), 8)["title"], "工具栏")
+            key(0xff1b)
+        key(ord("v"))
+        self.assertNotEqual(key(32).get("title"), "工具栏")
+        self.call(connection, "set_config", config=dict(saved, toolbar=False))
+        self.assertFalse(key(ord("v"), 8)["handled"])
 
         # Invalid saves report an error and do not overwrite the accepted binding.
         duplicate = dict(saved, hotkey_emoji="ALT+CTRL+K")
@@ -47,5 +60,5 @@ class CustomHotkeyTests(ServerFixture, unittest.TestCase):
         self.launch(self.server)
         connection = self.connect()
         restored = self.call(connection, "get_config")["config"]
-        for name in ("mode", "punct", "traditional", "emoji", "english", "radical"):
+        for name in ("mode", "punct", "traditional", "emoji", "english", "radical", "toolbar"):
             self.assertEqual(restored["hotkey_" + name], saved["hotkey_" + name])

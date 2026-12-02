@@ -439,6 +439,36 @@ func TestCandidatesPagePreviewsFont(t *testing.T) {
 	}
 }
 
+func TestCandidateFontFaceSelectionPersistsAndRestores(t *testing.T) {
+	s, backend := newTestSettings()
+	s.config.selectFont("OPPOSans")
+	s.loadFaces = func(string) (familyFaces, error) {
+		return familyFaces{Default: "Regular", Faces: []fontFace{
+			{Name: "Light", Weight: 400}, {Name: "Regular", Weight: 400}, {Name: "Bold", Weight: 400},
+		}}, nil
+	}
+	view := open(t, s, "候选窗与外观")
+	for _, control := range view.AccessAll() {
+		if control.Name == "字体粗细" && control.Focusable {
+			r := control.Bounds
+			view.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			break
+		}
+	}
+	if err := view.Click("细体"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if backend.config.FontFace != "Light" || backend.config.FontFamily != "OPPOSans" {
+		t.Fatalf("未保存所选款式：%q / %q", backend.config.FontFamily, backend.config.FontFace)
+	}
+	s.config.selectFont("Microsoft YaHei")
+	s.config.selectFont(s.config.PreviousFontFamily)
+	if s.config.FontFace != "Light" {
+		t.Fatal("恢复上次字体时丢失粗细")
+	}
+}
+
 func TestCandidatesPageCustomSkinTemplatesToggleAndPreservation(t *testing.T) {
 	s, b := newTestSettings()
 	tt := open(t, s, "候选窗与外观")
