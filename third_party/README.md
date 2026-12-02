@@ -27,9 +27,9 @@
 ## 分发核对
 
 - 固定修订的 README 与 Cargo 声明共同记录 WowType 的双许可；根目录缺少 LICENSE 不再作为“没有公开授权”的依据。本次选择 Apache-2.0，保留标准全文、原文证据、修改标识和原有署名。构建校验依据摘要，改动时必须重新核对。
-- 构建归集选定 Windows Rust 依赖图及实际导入的 Go 模块原文，不以许可名称代替正文。Go 的三个 Hashicorp MPL 模块附原始模块 zip，NSIS 附对应源码，公共后缀数据附原始文件；改动或升级后需重新核对。
+- 构建归集选定 Windows Rust 依赖图及实际导入的 Go 模块许可原文，不以许可名称代替正文。原始模块 zip、NSIS 对应源码和公共后缀原始数据保存在独立的 `FreeType-<版本>-Sources.tar.xz` 中。安装器保留许可、声明和来源清单；改动或升级后需重新核对。
 - `voice/src/wtlocal` 经原作者同意引入，见其 `NOTICE.md`；该上游语音组件不属于本次 Windows 安装包。
-- 白霜为 GPL-3.0。随包 `default-data-sources.zip` 提供含上游雾凇等来源头部的原始词表、转换工具、配置和热词，保留派生词表的 GPL 分发条件，不仅提供许可证名称。可用 `--snapshot-root` 从这些材料重建。
+- 白霜为 GPL-3.0。独立来源归档中的 `default-data-sources.zip` 保留原始词表、来源头部、转换工具、配置和热词，可用 `--snapshot-root` 重建。该归档只留本地；公开分发前须核对固定修订源码与重建材料的获取方式，见[第三方声明](NOTICE.md)。
 - 未修改的词级模型单独按 CC BY-SA 4.0 分发，保留 WowType contributors、LCCC 和中文维基百科署名及发布说明。程序、模型和数据分别登记，不宣称整包统一采用某一种许可。
 - 当前 OpenCC 映射由 `tools/opencc2tsv.py` 按 1.4.1 的字符与完整词组数据生成；原始词组输入和生成步骤见脚本说明。生成表、许可及作者名单随包提供，不分发 OpenCC 程序。
 - 万象的 CC BY 4.0 适用于其原创字词数据，不覆盖处理脚本或第三方组件。仅合入六张默认核心数据表；随包保留 `WANXIANG-LICENSE-SCOPE.md`、`WANXIANG-NOTICE.md`，并在 `SOURCE.txt` 标明 amzxyz 署名及转换改动。

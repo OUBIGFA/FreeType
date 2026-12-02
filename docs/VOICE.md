@@ -1,5 +1,7 @@
 # 语音输入设计（Linux）
 
+本页保留 [WowType 固定修订的 Linux 语音设计](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/VOICE.md)供移植对照。FreeType Windows 尚未接入语音输入；下文目标和验证记录不构成 Windows 功能承诺。
+
 目标：在 Ubuntu 上提供与微信输入法一致的语音输入体验——按住说话、点按说话、
 边说边上屏、多渠道候选——并与拼音输入共用同一个候选面板。
 

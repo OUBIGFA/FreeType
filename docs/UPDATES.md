@@ -4,7 +4,7 @@
 
 ## 更新来源与实现
 
-更新只读取 `OUBIGFA/FreeType` 的 GitHub Releases。版本标签采用 `freetype-X.Y.Z`，附件采用 `FreeType-X.Y.Z-Setup.exe`，两者版本必须一致。草稿、预发布、其他标签和无对应 Windows 安装器的发布不参与更新。
+更新只读取 `OUBIGFA/FreeType` 的 GitHub Releases。新发布的版本标签采用 `freetype-X.Y.Z`；更新检查也兼容已有的 `X.Y.Z` 标签。附件采用 `FreeType-X.Y.Z-Setup.exe`，版本必须与标签一致。草稿、预发布、其他标签和无对应 Windows 安装器的发布不参与更新。
 
 版本选择、安装器下载、SHA-256 校验和下载文件的原子替换使用 [go-selfupdate v1.7.1](https://github.com/creativeprojects/go-selfupdate/tree/v1.7.1)。GitHub API 客户端与现有 `mygo/netproxy` 共用系统代理设置。FreeType 的适配层将 GitHub API 返回的附件 `digest` 交给更新库的 `SHAValidator`，所以公开 Release 仍只需一个 EXE 附件。
 

@@ -1,6 +1,8 @@
-# 示例与用法
+# 上游用法示例
 
-默认词库（雾凇拼音）实际打出来的候选，可以用 `wowtype-show` 自己试：
+本页保留 [WowType 固定修订的示例](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/USAGE.md)。候选顺序来自该版雾凇词库，不代表 FreeType 当前默认词库或个人学习后的结果。Windows 操作见 [Windows 版说明](WINDOWS.md)。
+
+使用该版默认词库（雾凇拼音）时，可用 `wowtype-show` 复查以下候选：
 
 | 输入 | 候选（前几个） | 说明 |
 |---|---|---|

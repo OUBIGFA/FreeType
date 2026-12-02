@@ -1,4 +1,6 @@
-# 设置与配置
+# Linux 设置与配置（上游参考）
+
+本页保留 WowType Linux 配置供移植对照；文中的界面、路径和默认值不适用于 FreeType Windows。Windows 操作与数据目录见 [Windows 版说明](WINDOWS.md)。[上游原文](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/CONFIG.md)保留在固定修订中；本页另同步了核心学习行为的说明。
 
 ## 自定义词
 
@@ -27,7 +29,7 @@ dbus-send --session --dest=org.fcitx.Fcitx5 /controller \
   org.fcitx.Fcitx.Controller1.ReloadAddonConfig string:wowtype
 ```
 
-手动改 `wowtype.conf` 也一样。（重启 fcitx5 也行，但 Chrome 这类程序要跟着重开，见[第 3 步](#第-3-步把-wowtype-加进输入法列表)。）
+手动改 `wowtype.conf` 也一样。重启 fcitx5 后，Chrome 这类程序也要重新打开，见[启用 Fcitx 5](INSTALL.md#启用-fcitx-5)。
 
 ## 互译
 

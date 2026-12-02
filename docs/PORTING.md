@@ -1,4 +1,6 @@
-# 移植到 macOS：一套代码，两个外壳
+# WowType macOS 移植记录（上游历史）
+
+本页保留 [WowType 固定修订的设计与验证记录](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/PORTING.md)。下面的阶段、计划和验证结论仅适用于该修订，不是 FreeType 当前要求。FreeType 的结构与支持范围见 [Windows 版说明](WINDOWS.md)。
 
 > 状态（2026-11）：第 2 步进行中；第 3 步的最小 macOS 外壳在 `macos/`，CI 能编译、打包、自检，还没在真机上试过。讨论在 [#42](https://github.com/Gloridust/WowType/issues/42)。
 

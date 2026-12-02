@@ -2,7 +2,7 @@
 
 FreeType 的 Windows 版由三部分组成：每个应用里加载的输入法 DLL、常驻的服务进程，以及用 mygo 写的托盘与设置程序。输入规则、词库和学习都复用 WowType 的 Rust 核心（`core/`）。
 
-**状态：测试版 0.0.1。** 自动测试覆盖核心、服务进程、管道、DLL 加载和设置界面，详见文末「验证范围」。
+本文说明当前分支的实现，可能包含尚未发布的改动。已发布功能以[对应版本的发布说明](https://github.com/OUBIGFA/FreeType/releases)及其链接的源码为准。`0.0.1` 只用于本地固定测试包，不表示当前正式版本。自动测试范围见文末「验证范围」。
 
 ## 结构
 
@@ -399,7 +399,7 @@ Rime 的 `import_tables` 使用相对词典名（如 `cn_dicts/base`）；绝对
 
 ## 安装器
 
-`output/release/FreeType-0.0.1-Setup.exe` 由 mygo 生成的 NSIS 安装器，按当前用户安装到 `%LOCALAPPDATA%\Programs\FreeType`。安装钩子见 `windows/app/installer.nsh`：
+安装器由 mygo 和 NSIS 生成，按当前用户安装到 `%LOCALAPPDATA%\Programs\FreeType`。本地固定测试包为 `output/release/FreeType-0.0.1-Setup.exe`；正式安装包从[发布页](https://github.com/OUBIGFA/FreeType/releases/latest)获取。安装钩子见 `windows/app/installer.nsh`：
 
 1. 升级前让旧的服务进程保存后退出，关闭托盘程序。
 2. 弹出一次管理员授权，运行 `bin\FreeTypeServer.exe --register-tsf`：把 x64、x86 两份 DLL 和图标分别保存到 `Program Files\FreeType\versions\<DLL SHA-256>`、`Program Files (x86)\FreeType\versions\<DLL SHA-256>`，注册 COM 类和简体中文输入法配置，并在 `HKLM\SOFTWARE\FreeType` 记下服务进程位置。系统输入指示器最终登记到独立的品牌资源模块；覆盖安装保留已登记的品牌资源，首次安装则生成默认图标模块。两种架构注册成功后原子更新各目录的 `current.txt`。正在使用的旧 DLL 保留，不覆盖内存中的代码。

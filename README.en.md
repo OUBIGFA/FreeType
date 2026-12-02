@@ -14,9 +14,11 @@ A local Windows Chinese input method. Your input stays on your computer.
 
 ## What FreeType is
 
-FreeType is a local Chinese input method. The input engine, dictionaries, and learning data run on your computer. Normal Chinese input needs no network. FreeType does not send the text that you type to a server.
+FreeType is a local Chinese input method. The input engine, dictionaries, and learning data run on your computer. Normal Chinese input needs no network. FreeType does not send the text that you type to a server. You can export selected settings and personal data, then import them on another computer.
 
 ## Software preview
+
+These are [archived interface examples](https://github.com/OUBIGFA/FreeType/tree/2d5c657336f54e07ed628a59c6cd019f5ed41944/windows/assets/readme). The interface depends on your installed version.
 
 <table>
 <tr>
@@ -31,7 +33,7 @@ FreeType is a local Chinese input method. The input engine, dictionaries, and le
 
 ### Candidate window colors
 
-The candidate window has four selected-candidate styles:
+The candidate window has four built-in selected-candidate styles and supports custom colors:
 
 <table align="center">
 <tr>
@@ -69,6 +71,15 @@ The candidate window has four selected-candidate styles:
 - Update checks connect to GitHub, and downloads use its release asset servers. Automatic updates are off by default. Update requests do not include typed text or learning data.
 - Cloud sync is off by default. When enabled, settings, dictionaries, and learning data are backed up to your configured WebDAV or S3 storage (with optional backup encryption). Sync passwords and secret keys are excluded from backups.
 
+## Download and start
+
+1. Open the [latest stable release](https://github.com/OUBIGFA/FreeType/releases/latest).
+2. Download its `FreeType-<version>-Setup.exe` file.
+3. Run the installer.
+4. Press Win+Space and select FreeType.
+
+Check the release notes for features available in each version. Development changes may not be in the published installer yet.
+
 ## System requirements
 
 FreeType supports Windows 10/11 x64.
@@ -85,7 +96,7 @@ After you install or update FreeType, reopen applications that were already runn
 
 ### The candidates are hard to read
 
-Open **FreeType Settings → Candidate Window**. Change the font, font size, layout, or selected style.
+Open **FreeType Settings → 候选窗与外观 (Candidate Window and Appearance)**. Change the font, font size, layout, or selected style.
 
 ### I want one word to appear first
 
@@ -103,7 +114,7 @@ Open **FreeType Settings → Dictionaries** and select the dictionary file. Free
 ## More information
 
 - [Detailed Windows guide](docs/WINDOWS.md)
-- [Configuration](docs/CONFIG.md)
+- [Settings, backup, and restore](docs/WINDOWS.md#一键备份和恢复全部设置)
 - [Input method documentation](docs/README.en.md)
 
 FreeType is based on [WowType](https://github.com/Gloridust/WowType). The Windows settings window and tray program use [mygo](https://github.com/egoist/mygo).

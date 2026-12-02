@@ -14,10 +14,12 @@
 
 ## FreeType 是什么
 
-FreeType 是一个本地中文输入法。输入引擎、词库和学习记录都在本机运行。普通中文输入不需要网络，也不会把正在输入的内容发送到服务器。支持所有配置一键导出导入，让习惯随时同步。
+FreeType 是一个本地中文输入法。输入引擎、词库和学习记录都在本机运行。普通中文输入不需要网络，也不会把正在输入的内容发送到服务器。你可以导出所选设置和个人数据，再导入其他电脑。
 
 
 ## 软件预览
+
+以下是[已归档的界面示例](https://github.com/OUBIGFA/FreeType/tree/2d5c657336f54e07ed628a59c6cd019f5ed41944/windows/assets/readme)。具体界面以所用版本为准。
 
 <table>
 <tr>
@@ -32,7 +34,7 @@ FreeType 是一个本地中文输入法。输入引擎、词库和学习记录�
 
 ### 候选窗颜色
 
-候选窗支持四种选中样式：
+候选窗提供四种内置选中样式，也支持自定义配色：
 
 <table align="center">
 <tr>
@@ -70,6 +72,15 @@ FreeType 是一个本地中文输入法。输入引擎、词库和学习记录�
 - 检查软件更新时会连接 GitHub；下载更新时会访问其安装器下载地址。自动更新默认关闭，更新请求不包含输入内容或学习记录。
 - 云端同步默认关闭。启用后，设置、词库和学习记录会备份到你配置的 WebDAV 或 S3 存储，并支持开启备份加密；同步账号的密码和密钥不进入备份。
 
+## 下载与上手
+
+1. 打开[正式发布页](https://github.com/OUBIGFA/FreeType/releases/latest)。
+2. 下载该版本的 `FreeType-<版本>-Setup.exe`。
+3. 运行安装器。
+4. 按 Win+Space 选择 FreeType。
+
+已发布功能以对应版本的发布说明为准。开发中的改动可能尚未进入正式安装包。
+
 ## 系统要求
 
 FreeType 支持 Windows 10/11 x64。
@@ -86,7 +97,7 @@ FreeType 支持 Windows 10/11 x64。
 
 ### 候选窗看不清
 
-打开“FreeType 设置 → 候选窗”，更换字体、字号、排列方向或选中样式。
+打开“FreeType 设置 → 候选窗与外观”，更换字体、字号、排列方向或选中样式。
 
 ### 想让某个词排在前面
 
@@ -104,7 +115,7 @@ FreeType 支持 Windows 10/11 x64。
 ## 相关文档
 
 - [Windows 版详细说明](docs/WINDOWS.md)
-- [配置说明](docs/CONFIG.md)
+- [设置、备份与恢复](docs/WINDOWS.md#一键备份和恢复全部设置)
 - [输入法技术文档](docs/README.md)
 
 FreeType 基于 [WowType](https://github.com/Gloridust/WowType)。Windows 设置窗口和托盘程序使用 [mygo](https://github.com/egoist/mygo)。

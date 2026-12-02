@@ -1,6 +1,6 @@
 # C 接口（`core/include/wowtype_core.h`）
 
-外壳（fcitx5 插件，以后还有 macOS）通过这组 C 函数用 Rust 核心。这里写的是承诺：外壳按这些规则用，核心升级时不会悄悄改掉。
+fcitx5 和 macOS 外壳通过这组 C 函数调用 Rust 核心。接口以 `core/include/wowtype_core.h` 为准。FreeType Windows 的结构见 [Windows 版说明](WINDOWS.md)。
 
 ## 版本
 

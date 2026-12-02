@@ -1,5 +1,7 @@
 # Linux 安装与更新
 
+本页保留 [WowType 的 Linux 安装说明](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/INSTALL.md)供移植对照。FreeType 不提供 Linux 安装包。Windows 安装与构建见 [Windows 版说明](WINDOWS.md)。以下发行版和 CI 状态属于该上游修订。
+
 WowType 是 Fcitx 5 的输入法插件。安装时需要让插件、Fcitx 5 和系统动态库使用兼容的版本；
 安装包因此按发行版构建。源码构建会使用本机的 Fcitx 5 开发文件。
 
@@ -34,7 +36,7 @@ openSUSE Leap、RHEL / Rocky / AlmaLinux 也需要先核对 Fcitx 5 和 libadwai
 curl -fsSL https://raw.githubusercontent.com/Gloridust/WowType/main/install.sh | bash
 ```
 
-下载目标来自当前仓库，按系统和 CPU 架构选择 `.deb`、`.pkg.tar.zst` 或 `.rpm`，每个文件都校验 SHA256。
+下载目标来自 `Gloridust/WowType`，按系统和 CPU 架构选择 `.deb`、`.pkg.tar.zst` 或 `.rpm`，每个文件都校验 SHA256。
 缺少匹配包、校验记录重复、哈希不符或下载失败时，脚本在安装前停止。
 Arch 不会替你升级整个系统；提示依赖不满足时，先运行 `sudo pacman -Syu` 再重新安装。
 
