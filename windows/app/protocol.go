@@ -94,25 +94,27 @@ type Config struct {
 	HotkeyEnglish        string      `json:"hotkey_english"`
 	HotkeyRadical        string      `json:"hotkey_radical"`
 
-	QuickPhrases         bool     `json:"quick_phrases"`
-	EmojiSuggest         bool     `json:"emoji_suggest"`
-	DateTime             bool     `json:"date_time"`
-	DateFormats          []string `json:"date_formats"`
-	SymbolSuggest        bool     `json:"symbol_suggest"`
-	Calculator           bool     `json:"calculator"`
-	Toolbar              bool     `json:"toolbar"`
-	ClipboardHistory     bool     `json:"clipboard_history"`
-	EmailCompletion      bool     `json:"email_completion"`
-	LongWordCompletion   bool     `json:"long_word_completion"`
-	MixedEnglish         bool     `json:"mixed_english"`
-	PredictNext          bool     `json:"predict_next"`
-	PredictDigits        bool     `json:"predict_digits"`
-	PredictSpace         bool     `json:"predict_space"`
-	PredictDoubleSpace   bool     `json:"predict_double_space"`
-	PredictArrows        bool     `json:"predict_arrows"`
-	TypingStats          bool     `json:"typing_stats"`
-	CandidateDiagnostics bool     `json:"candidate_diagnostics"`
-	StatsRetention       int      `json:"stats_retention"`
+	QuickPhrases           bool     `json:"quick_phrases"`
+	EmojiSuggest           bool     `json:"emoji_suggest"`
+	DateTime               bool     `json:"date_time"`
+	DateFormats            []string `json:"date_formats"`
+	SymbolSuggest          bool     `json:"symbol_suggest"`
+	Calculator             bool     `json:"calculator"`
+	Toolbar                bool     `json:"toolbar"`
+	ClipboardHistory       bool     `json:"clipboard_history"`
+	EmailCompletion        bool     `json:"email_completion"`
+	LongWordCompletion     bool     `json:"long_word_completion"`
+	MixedEnglish           bool     `json:"mixed_english"`
+	SymbolInput            bool     `json:"symbol_input"`
+	SymbolInputDoublePress bool     `json:"symbol_input_double_press"`
+	PredictNext            bool     `json:"predict_next"`
+	PredictDigits          bool     `json:"predict_digits"`
+	PredictSpace           bool     `json:"predict_space"`
+	PredictDoubleSpace     bool     `json:"predict_double_space"`
+	PredictArrows          bool     `json:"predict_arrows"`
+	TypingStats            bool     `json:"typing_stats"`
+	CandidateDiagnostics   bool     `json:"candidate_diagnostics"`
+	StatsRetention         int      `json:"stats_retention"`
 
 	HotkeyEmoji       string `json:"hotkey_emoji"`
 	HotkeyToolbar     string `json:"hotkey_toolbar"`

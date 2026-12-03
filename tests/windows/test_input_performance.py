@@ -66,6 +66,40 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         self.assertEqual(frame["commit"], "你好")
         return time.perf_counter() - started
 
+    def test_symbol_options_and_pinyin_restore_through_real_service(self):
+        _, connection = self.ready()
+        config = self.call(connection, "get_config")["config"]
+        self.assertFalse(config["symbol_input"])
+        self.assertFalse(config["symbol_input_double_press"])
+
+        def key(char):
+            data = {"keysym": 0xff08 if char == "\b" else ord(char),
+                    "modifiers": 1 if char == "_" or char.isupper() else 0, "test": True}
+            self.call(connection, "key", key=data)
+            data["test"] = False
+            return self.call(connection, "key", key=data)["frame"]
+
+        for char in "nihao":
+            first = key(char)
+        self.assertTrue(key("=")["has_prev"])
+        self.assertEqual(key("-")["candidates"], first["candidates"])
+        for double in (False, True):
+            config.update(symbol_input=True, symbol_input_double_press=double)
+            self.call(connection, "set_config", config=config)
+            for mark in ("-", "_"):
+                self.call(connection, "reset", commit=False)
+                for char in "nihao":
+                    first = key(char)
+                if double and mark == "-":
+                    self.assertEqual(key(mark)["candidates"], first["candidates"])
+                self.assertEqual(key(mark)["preedit"], "nihao" + mark)
+                key("4")
+                key("\b")
+                restored = key("\b")
+                self.assertEqual(restored["mode"], "chinese")
+                self.assertEqual(restored["candidates"], first["candidates"])
+                self.assertEqual(key("1")["commit"], "你好")
+
     def test_learned_words_load_in_one_batch(self):
         (self.data / "user.tsv").write_text(
             "".join(f"ce shi\t测试{i}\t1000\n" for i in range(2500)), encoding="utf-8")
@@ -305,7 +339,8 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         # a real background export competes with typing, using all six bindings.
         config.update(hotkey_mode="ctrl+alt+k", hotkey_emoji="ctrl+shift+1",
                       hotkey_punct="ctrl+shift+period", hotkey_traditional="f8",
-                      hotkey_english="alt+y", hotkey_radical="alt+u")
+                      hotkey_english="alt+y", hotkey_radical="alt+u",
+                      symbol_input=True, symbol_input_double_press=True)
         self.call(admin, "set_config", config=config)
         (self.data / "dicts").mkdir(exist_ok=True)
         (self.data / "dicts/导出测试.txt").write_text(
@@ -314,9 +349,13 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         def typing_cycle():
             self.call(connection, "reset", commit=False)
             samples = []
-            for char in "nihao ":
+            # 连按进入连接串，再删除符号回到拼音；预判与正式处理均计入逐键耗时。
+            for char in "nihao--\b ":
                 started = time.perf_counter()
-                response = self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": False})
+                key = {"keysym": 0xff08 if char == "\b" else ord(char), "modifiers": 0, "test": True}
+                self.call(connection, "key", key=key)
+                key["test"] = False
+                response = self.call(connection, "key", key=key)
                 samples.append((time.perf_counter() - started) * 1000)
             self.assertEqual(response["frame"]["commit"], "你好")
             return samples

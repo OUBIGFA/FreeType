@@ -103,6 +103,8 @@
   "stats_retention": 365,
   "status_bar": false,
   "status_bar_autohide": false,
+  "symbol_input": false,
+  "symbol_input_double_press": false,
   "symbol_suggest": true,
   "toolbar": true,
   "traditional": false,

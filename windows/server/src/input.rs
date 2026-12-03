@@ -13,6 +13,7 @@
 //! - 组字时会话不认的键一律吃掉，不让它漏给应用。
 
 use freetype_protocol::{keysym, modifier, Config, Frame, Key, Mode, Panel};
+use std::time::{Duration, Instant};
 use wowtype_core::autospace;
 use wowtype_core::predict::Prediction;
 use wowtype_core::session::{self, CandidateKind, KeyAction, Session};
@@ -27,6 +28,8 @@ use crate::tools::{self, Outcome, Page, Sources, Tool};
 const CONTEXT_CHARS: usize = 30;
 /// 标点上屏前最多连按几次空格把句首词选完。
 const MAX_HEAD_COMMITS: usize = 32;
+/// 只比较两次按键的间隔，不等待计时器，不延迟第一次翻页。
+const SYMBOL_DOUBLE_PRESS: Duration = Duration::from_millis(400);
 
 /// 成对标点：左半边 → 右半边。
 const PAIRS: [(&str, &str); 7] = [
@@ -105,6 +108,7 @@ pub struct ClientState {
     quote_open: [bool; 2],
     pub tool: Option<Tool>,
     pub raw: Option<Raw>,
+    pending_symbol: Option<(u32, Instant)>,
     pub lookup: Option<LookupMode>,
     /// 上屏联想：刚上屏的词后面常接的词，候选窗正显示着。
     ///
@@ -239,6 +243,7 @@ impl ClientState {
             quote_open: [false; 2],
             tool: None,
             raw: None,
+            pending_symbol: None,
             lookup: None,
             predict: None,
             predict_cursor: 0,
@@ -438,6 +443,7 @@ impl ClientState {
 
     /// 关掉面板和邮箱补全，清空编辑区。
     pub fn clear(&mut self) {
+        self.pending_symbol = None;
         self.lookup = None;
         self.committed_from = None;
         self.predict = None;
@@ -610,6 +616,7 @@ impl ClientState {
     }
 
     pub fn sentence_action(&mut self, action: wowtype_core::sentence::Action, env: &Env) -> Out {
+        self.pending_symbol = None;
         if self.tool.is_some() || self.raw.is_some() || self.lookup.is_some() {
             return self.current(false, env);
         }
@@ -619,6 +626,7 @@ impl ClientState {
 
     /// 打开工具栏或表情面板（结束正在打的字）。
     pub fn open_tool(&mut self, page: Page, env: &Env) -> Out {
+        self.pending_symbol = None;
         self.lookup = None;
         self.predict = None;
         self.raw = None;
@@ -690,6 +698,13 @@ impl ClientState {
     }
 
     pub fn key(&mut self, key: &Key, env: &Env) -> Out {
+        // 每个其他按键都会打断连按；长按产生的重复键不算第二次按下。
+        // Host 在克隆会话中预判，只有接受正式按键时才保存此状态。
+        let double_symbol = self.pending_symbol.take().is_some_and(|(symbol, at)| {
+            symbol == key.keysym
+                && key.modifiers & modifier::REPEAT == 0
+                && at.elapsed() <= SYMBOL_DOUBLE_PRESS
+        });
         if let Some(lookup) = &mut self.lookup {
             let Some(engine) = env.engine else {
                 self.lookup = None;
@@ -702,7 +717,7 @@ impl ClientState {
             return self.tool_key(key, env);
         }
         if self.raw.is_some() {
-            return self.raw_key(key, env);
+            return self.raw_key(key, env, double_symbol);
         }
         if let Some(out) = self.predict_key(key, env) {
             return out;
@@ -722,7 +737,7 @@ impl ClientState {
             return self.open_tool(Page::Menu, env);
         }
         if plain {
-            if let Some(out) = self.maybe_raw(key, env) {
+            if let Some(out) = self.maybe_raw(key, env, double_symbol) {
                 return out;
             }
         }
@@ -831,7 +846,7 @@ impl ClientState {
     }
 
     /// 要不要进入带符号的原样输入、邮箱网址补全，或让小键盘的点直接上屏。
-    fn maybe_raw(&mut self, key: &Key, env: &Env) -> Option<Out> {
+    fn maybe_raw(&mut self, key: &Key, env: &Env, double_symbol: bool) -> Option<Out> {
         // V 模式的负号和小数点交给核心，不能把负数或小数当成英文、网址。
         if matches!(key.keysym, 0x2d | 0x2e | keysym::KP_DECIMAL) && self.session.calc_active() {
             return None;
@@ -844,7 +859,8 @@ impl ClientState {
                 .input()
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric());
-        if plain_input
+        if env.config.symbol_input
+            && plain_input
             && matches!(key.keysym, 0x2d | 0x5f)
             && self
                 .session
@@ -857,10 +873,23 @@ impl ClientState {
                     .sentence_view()
                     .is_some_and(|view| view.cursor.is_some()))
         {
-            // 采用雾凇的字母后下划线识别，并扩展到连字符；先于翻页和标点，
-            // 不依赖大小写、词表或邮箱补全开关。已选的中文和正在编辑的词块保留原规则。
+            if key.keysym == 0x2d && env.config.symbol_input_double_press && !double_symbol {
+                self.arm_symbol(key);
+                // 第一次减号照常后退翻页；其余情况只保留拼音，不能提前上屏标点。
+                if key.keysym == 0x2d
+                    && env.config.page_keys & freetype_protocol::page_keys::MINUS != 0
+                {
+                    // 明确使用翻页动作；核心的单页减号原本会提交标点。
+                    self.session.key(&session::Key::action(KeyAction::PrevPage));
+                }
+                return Some(self.current(true, env));
+            }
+            // 保存原始大小写与双拼键位；删掉入口符号时一次恢复，不逐键重放或学习。
             let mark = char::from_u32(key.keysym).unwrap();
-            return Some(self.start_raw(format!("{}{mark}", self.session.input()), env));
+            let input = self.session.input().to_owned();
+            let out = self.start_raw(format!("{input}{mark}"), env);
+            self.raw.as_mut().unwrap().pinyin = Some(input);
+            return Some(out);
         }
         if key.keysym == keysym::KP_DECIMAL && env.config.numpad_dot {
             if plain_input {
@@ -913,7 +942,23 @@ impl ClientState {
         out
     }
 
-    fn raw_key(&mut self, key: &Key, env: &Env) -> Out {
+    fn arm_symbol(&mut self, key: &Key) {
+        if key.modifiers & modifier::REPEAT == 0 {
+            self.pending_symbol = Some((key.keysym, Instant::now()));
+        }
+    }
+
+    fn raw_key(&mut self, key: &Key, env: &Env, double_symbol: bool) -> Out {
+        if key.modifiers & (modifier::CTRL | modifier::ALT | modifier::SUPER) == 0
+            && key.keysym == 0x2d
+            && env.config.symbol_input
+            && env.config.symbol_input_double_press
+            && self.raw.as_ref().is_some_and(|raw| raw.pinyin.is_some())
+            && !double_symbol
+        {
+            self.arm_symbol(key);
+            return self.current(true, env);
+        }
         let Some(raw) = self.raw.as_mut() else {
             return self.current(false, env);
         };
@@ -936,6 +981,9 @@ impl ClientState {
             }
             keysym::BACKSPACE => {
                 if !raw.pop() {
+                    self.raw = None;
+                } else if raw.pinyin.as_deref() == Some(raw.text.as_str()) {
+                    self.session.append(&raw.text);
                     self.raw = None;
                 }
             }
@@ -1007,6 +1055,7 @@ impl ClientState {
 
     /// 鼠标点了这一屏的第 index 个。
     pub fn select(&mut self, index: usize, env: &Env) -> Out {
+        self.pending_symbol = None;
         if let Some(lookup) = &self.lookup {
             let page = env.config.page_size as usize;
             let action = lookup.select(lookup.cursor / page * page + index, env.config, true);
@@ -1033,6 +1082,7 @@ impl ClientState {
     }
 
     pub fn page(&mut self, next: bool, env: &Env) -> Out {
+        self.pending_symbol = None;
         if let Some(lookup) = &mut self.lookup {
             lookup.page(next, env.config.page_size as usize);
             return self.current(true, env);
@@ -1062,6 +1112,7 @@ impl ClientState {
 
     /// 输入框没了焦点、应用要结束组字：`commit` 时原样上屏。
     pub fn reset(&mut self, commit: bool, env: &Env) -> Out {
+        self.pending_symbol = None;
         if let Some(lookup) = self.lookup.take() {
             let mut out = self.current(true, env);
             if commit && !lookup.query.is_empty() {

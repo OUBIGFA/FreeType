@@ -6,7 +6,7 @@
 //!   不拿来选词，用方向键或鼠标选。
 //!
 //! 什么时候进来由 [`crate::input`] 决定：打 `@`；打到一半按小键盘的点；打的是常见网站名、
-//! 英文单词、www 开头时按句号；未选词的大小写字母串后打 `-` 或 `_`。
+//! 英文单词、www 开头时按句号；开启保留英文连接串后，在未选词的字母后打 `-` 或 `_`。
 
 /// 常用邮箱后缀（国内、国际常见的在前）。
 pub const EMAIL_DOMAINS: [&str; 16] = [
@@ -96,6 +96,8 @@ pub fn accepts(c: char) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Raw {
     pub text: String,
+    /// 仅连接串保存进入前的拼音；删回此处时恢复中文选词，不改变邮箱/网址规则。
+    pub pinyin: Option<String>,
     /// 光标（全部候选里的序号）。
     pub cursor: usize,
 }
@@ -104,6 +106,7 @@ impl Raw {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            pinyin: None,
             cursor: 0,
         }
     }

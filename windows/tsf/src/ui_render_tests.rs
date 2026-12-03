@@ -252,23 +252,35 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
     set_click_handler(Some(Box::new(move |click| {
         captured.borrow_mut().push(click)
     })));
-    for (horizontal, preedit, size) in [
-        (true, true, 18),
-        (true, false, 18),
-        (false, true, 27),
-        (false, false, 27),
+    for (horizontal, preedit, size, double) in [
+        (true, true, 18, false),
+        (true, false, 18, false),
+        (false, true, 27, false),
+        (false, false, 27, false),
+        (true, true, 18, true),
+        (true, false, 18, true),
+        (false, true, 27, true),
+        (false, false, 27, true),
     ] {
         let mut config = host.handle(1, Request::GetConfig).config.unwrap();
         config.horizontal = horizontal;
         config.candidate_preedit = preedit;
         config.font_size = size;
         config.autospace = false;
+        config.symbol_input = true;
+        config.symbol_input_double_press = double;
         host.handle(1, Request::SetConfig { config });
-        for (sample, text) in ["GPT-4", "gpt-4", "foo_bar"].into_iter().enumerate() {
+        for (sample, text) in ["GPT-4", "gpt-4", "foo_bar", "nihao-4"]
+            .into_iter()
+            .enumerate()
+        {
             host.handle(1, Request::Reset { commit: false });
             window.hide();
             let mut first_item = None;
             let mut first_origin = None;
+            let mut pinyin_frame: Option<Frame> = None;
+            let mut pinyin_bounds = RECT::default();
+            let mut pinyin_items = Vec::new();
             let mut typed = String::new();
             for ch in text.chars() {
                 typed.push(ch);
@@ -277,8 +289,38 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
                     modifiers: u32::from(ch.is_ascii_uppercase() || ch == '_'),
                     test: false,
                 };
+                if double && ch == '-' {
+                    let waiting = host
+                        .handle(
+                            1,
+                            Request::Key {
+                                key: key.clone(),
+                                before: None,
+                            },
+                        )
+                        .frame
+                        .unwrap();
+                    assert_eq!(
+                        waiting.candidates,
+                        pinyin_frame.as_ref().unwrap().candidates
+                    );
+                    assert!(waiting.commit.is_none());
+                    window.update(&waiting, Some(rect(200, 200, 2, 20)));
+                    let mut bounds = RECT::default();
+                    unsafe {
+                        GetWindowRect(window.hwnd, &mut bounds).unwrap();
+                    }
+                    assert_eq!(bounds, pinyin_bounds, "第一下连接符不改变候选窗矩形");
+                    assert_eq!(data_of(window.hwnd).unwrap().layout.items, pinyin_items);
+                }
                 let frame = host
-                    .handle(1, Request::Key { key, before: None })
+                    .handle(
+                        1,
+                        Request::Key {
+                            key: key.clone(),
+                            before: None,
+                        },
+                    )
                     .frame
                     .unwrap();
                 window.update(&frame, Some(rect(200, 200, 2, 20)));
@@ -290,13 +332,16 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
                 }
                 let (layout, pixels) = rendered(data.view.clone(), data.scale);
                 save_render(
-                    &format!("symbol-{sample}-{horizontal}-{preedit}-{size}-{typed}"),
+                    &format!("symbol-{sample}-{horizontal}-{preedit}-{size}-{double}-{typed}"),
                     &layout,
                     &pixels,
                 );
                 if !typed.contains(['-', '_']) {
                     first_item = Some(item);
                     first_origin = Some((bounds.left, bounds.top));
+                    pinyin_frame = Some(frame);
+                    pinyin_bounds = bounds;
+                    pinyin_items = data.layout.items.clone();
                     continue;
                 }
                 let before = first_item.unwrap();
@@ -335,6 +380,63 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
                 }
                 assert_eq!(bounds, repeated, "重复绘制不能抖动");
                 assert_eq!(data_of(window.hwnd).unwrap().layout.items[0], item);
+                if matches!(ch, '-' | '_') {
+                    let restored = host
+                        .handle(
+                            1,
+                            Request::Key {
+                                key: Key {
+                                    keysym: freetype_protocol::keysym::BACKSPACE,
+                                    modifiers: 0,
+                                    test: false,
+                                },
+                                before: None,
+                            },
+                        )
+                        .frame
+                        .unwrap();
+                    assert_eq!(
+                        restored.candidates,
+                        pinyin_frame.as_ref().unwrap().candidates
+                    );
+                    assert_eq!(restored.labels, pinyin_frame.as_ref().unwrap().labels);
+                    window.update(&restored, Some(rect(200, 200, 2, 20)));
+                    let mut restored_bounds = RECT::default();
+                    unsafe {
+                        GetWindowRect(window.hwnd, &mut restored_bounds).unwrap();
+                    }
+                    assert_eq!(
+                        restored_bounds, pinyin_bounds,
+                        "删除连接符后恢复原候选窗矩形"
+                    );
+                    assert_eq!(
+                        data_of(window.hwnd).unwrap().layout.items,
+                        pinyin_items,
+                        "恢复每个候选点击区域"
+                    );
+                    let restored_data = data_of(window.hwnd).unwrap();
+                    let (layout, pixels) =
+                        rendered(restored_data.view.clone(), restored_data.scale);
+                    save_render(
+                        &format!("symbol-restored-{sample}-{horizontal}-{preedit}-{size}-{double}"),
+                        &layout,
+                        &pixels,
+                    );
+                    // 恢复后重新进入连接串，后续字母、数字及真实鼠标点击继续走原有断言。
+                    for _ in 0..if double && ch == '-' { 2 } else { 1 } {
+                        let frame = host
+                            .handle(
+                                1,
+                                Request::Key {
+                                    key: key.clone(),
+                                    before: None,
+                                },
+                            )
+                            .frame
+                            .unwrap();
+                        window.update(&frame, Some(rect(200, 200, 2, 20)));
+                    }
+                }
                 if typed == text {
                     clicks.borrow_mut().clear();
                     let point = LPARAM(

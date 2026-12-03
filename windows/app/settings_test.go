@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -640,6 +641,7 @@ func TestMixedInputSwitchesDefaultOffAndSave(t *testing.T) {
 		value     func(Config) bool
 	}{
 		{"typing/中英混输", "中英混输", func(c Config) bool { return c.MixedEnglish }},
+		{"typing/保留英文连接串", "保留英文连接串", func(c Config) bool { return c.SymbolInput }},
 		{"typing/小键盘数字当正文", "小键盘数字当正文", func(c Config) bool { return c.NumpadDigits }},
 	} {
 		s, backend := newTestSettings()
@@ -658,6 +660,43 @@ func TestMixedInputSwitchesDefaultOffAndSave(t *testing.T) {
 		if !c.value(s.config) || !c.value(backend.config) {
 			t.Fatalf("打开 %s 后，保存和重新读取必须保留选择", c.label)
 		}
+	}
+}
+
+func TestSymbolInputDoublePressDependsOnParentAndKeepsPreference(t *testing.T) {
+	s, backend := newTestSettings()
+	s.locateSetting(setting("typing/双按减号输入"))
+	view := ui.NewTester(s.view, 1000, 900)
+	view.Frame()
+	if s.config.SymbolInput || s.config.SymbolInputDoublePress {
+		t.Fatal("两个连接串开关均应默认关闭")
+	}
+	if s.unavailableReason("typing/双按减号输入") == "" {
+		t.Fatal("父开关关闭时，双按选项应说明开启条件")
+	}
+	for _, label := range []string{"保留英文连接串", "双按减号输入"} {
+		if err := view.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+	}
+	s.refresh()
+	view.Frame()
+	if !backend.config.SymbolInput || !backend.config.SymbolInputDoublePress {
+		t.Fatal("两个开关应独立保存并重新读取")
+	}
+	view.Advance(300 * time.Millisecond)
+	view.Frame()
+	saveUIFrame(t, "symbol-input-settings", view)
+	if err := view.Click("保留英文连接串"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if backend.config.SymbolInput || !backend.config.SymbolInputDoublePress {
+		t.Fatal("关闭父项应保留双按偏好")
+	}
+	if len(findSettings("下划线")) < 2 {
+		t.Fatal("搜索应能找到两个连接串选项")
 	}
 }
 

@@ -491,11 +491,214 @@ fn email_completion_page_keys_match_the_visible_page_arrows() {
 }
 
 #[test]
+fn symbol_strings_default_off_preserves_minus_paging() {
+    let mut host = host("symbol-default-off");
+    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str(
+        "ni hao\t你好\t1000\nni hao\t拟好\t900\nni hao\t尼好\t800\nni hao\t逆好\t700\n",
+    )
+    .unwrap();
+    host.install_engine(Ok(Engine::new(
+        std::sync::Arc::new(lexicon),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    configure(&mut host, |c| c.page_size = 3);
+    let first = typing(&mut host, "nihao");
+    assert!(press(&mut host, '=' as u32).has_prev);
+    let previous = press(&mut host, '-' as u32);
+    assert_eq!(
+        previous.candidates, first.candidates,
+        "默认按减号应后退翻页"
+    );
+    assert!(previous.commit.is_none());
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_removing_trigger_restores_pinyin_selection() {
+    let mut host = host("symbol-restore-pinyin");
+    configure(&mut host, |c| {
+        c.symbol_input = true;
+        c.autospace = false;
+    });
+    for mark in ['-', '_'] {
+        let first = typing(&mut host, "nihao");
+        assert_eq!(
+            press(&mut host, mark as u32).preedit,
+            format!("nihao{mark}")
+        );
+        let restored = press(&mut host, keysym::BACKSPACE);
+        assert_eq!(
+            restored.candidates, first.candidates,
+            "删除 {mark} 后恢复中文候选"
+        );
+        assert_eq!(restored.mode, Mode::Chinese);
+        assert_eq!(press(&mut host, '1' as u32).commit.as_deref(), Some("你好"));
+    }
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_double_press_only_applies_to_minus() {
+    let mut host = host("symbol-double-press");
+    configure(&mut host, |c| {
+        c.symbol_input = true;
+        c.symbol_input_double_press = true;
+    });
+    for mark in ['-', '_'] {
+        let first = typing(&mut host, "nihao");
+        if mark == '_' {
+            assert_eq!(press(&mut host, mark as u32).preedit, "nihao_");
+            assert_eq!(press(&mut host, mark as u32).preedit, "nihao__");
+            press(&mut host, keysym::BACKSPACE);
+            assert_eq!(
+                press(&mut host, keysym::BACKSPACE).candidates,
+                first.candidates
+            );
+            assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("你好"));
+            continue;
+        }
+        // TSF 可重复预判同一个键，预判本身不能算第二次按下。
+        let key = Key {
+            keysym: mark as u32,
+            modifiers: if mark == '_' { modifier::SHIFT } else { 0 },
+            test: true,
+        };
+        for _ in 0..2 {
+            let preview = host
+                .handle(
+                    1,
+                    Request::Key {
+                        key: key.clone(),
+                        before: None,
+                    },
+                )
+                .frame
+                .unwrap();
+            assert_eq!(
+                preview.candidates, first.candidates,
+                "mark={mark}, preview={preview:?}"
+            );
+            assert!(preview.commit.is_none());
+        }
+        let first_press = key_with(&mut host, 1, key.keysym, key.modifiers);
+        assert_eq!(first_press.candidates, first.candidates);
+        let second = key_with(&mut host, 1, key.keysym, key.modifiers);
+        assert_eq!(second.preedit, format!("nihao{mark}"));
+        assert!(second.commit.is_none());
+        // 整串输入期间也遵守同一个开关，不悄悄变回单按。
+        assert_eq!(
+            press(&mut host, mark as u32).preedit,
+            format!("nihao{mark}")
+        );
+        assert_eq!(
+            press(&mut host, mark as u32).preedit,
+            format!("nihao{mark}{mark}")
+        );
+        press(&mut host, keysym::BACKSPACE);
+        let restored = press(&mut host, keysym::BACKSPACE);
+        assert_eq!(restored.candidates, first.candidates);
+        assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("你好"));
+    }
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_double_press_expires_and_other_actions_interrupt_it() {
+    let mut host = host("symbol-double-interrupted");
+    configure(&mut host, |c| {
+        c.symbol_input = true;
+        c.symbol_input_double_press = true;
+    });
+    for mark in ['-'] {
+        typing(&mut host, "nihao");
+        press(&mut host, mark as u32);
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        let slow = press(&mut host, mark as u32);
+        assert_eq!(slow.candidates[0], "你好", "慢按不能进入连接串");
+        let repeated = key_with(&mut host, 1, mark as u32, modifier::REPEAT);
+        assert_eq!(repeated.candidates[0], "你好", "长按不能代替第二次按下");
+        assert_eq!(press(&mut host, mark as u32).candidates[0], "你好");
+        press(&mut host, keysym::LEFT);
+        assert_eq!(
+            press(&mut host, mark as u32).candidates[0],
+            "你好",
+            "移动候选后不能组成双按"
+        );
+        host.handle(1, Request::Page { next: false });
+        assert_eq!(
+            press(&mut host, mark as u32).candidates[0],
+            "你好",
+            "鼠标翻页打断连按"
+        );
+        press(&mut host, 'a' as u32);
+        press(&mut host, keysym::BACKSPACE);
+        assert_eq!(
+            press(&mut host, mark as u32).candidates[0],
+            "你好",
+            "其他按键打断连按"
+        );
+        press(&mut host, keysym::ESCAPE);
+    }
+    // 关闭父项时即使保存过双按偏好，也不得接管下划线标点。
+    configure(&mut host, |c| c.symbol_input = false);
+    typing(&mut host, "nihao");
+    assert_eq!(
+        press(&mut host, '_' as u32).commit.as_deref(),
+        Some("你好——")
+    );
+    cleanup(&host);
+}
+
+#[test]
+fn symbol_strings_restore_case_and_shuangpin_and_ignore_disabled_page_key() {
+    let mut host = host("symbol-restore-codes");
+    for shuangpin in [false, true] {
+        configure(&mut host, |c| {
+            c.shuangpin = shuangpin;
+            c.shuangpin_scheme = "xiaohe".into();
+            c.symbol_input = true;
+            c.symbol_input_double_press = true;
+            c.page_keys = 0;
+        });
+        for code in if shuangpin {
+            ["nihc", "NiHc"]
+        } else {
+            ["nihao", "NiHao"]
+        } {
+            for mark in ['-', '_'] {
+                let first = typing(&mut host, code);
+                if mark == '-' {
+                    let waiting = press(&mut host, mark as u32);
+                    assert_eq!(waiting.candidates, first.candidates);
+                    assert!(waiting.commit.is_none(), "关闭翻页键也不能提前提交标点");
+                }
+                assert_eq!(
+                    press(&mut host, mark as u32).preedit,
+                    format!("{code}{mark}")
+                );
+                press(&mut host, '4' as u32);
+                press(&mut host, keysym::BACKSPACE);
+                let restored = press(&mut host, keysym::BACKSPACE);
+                assert_eq!(restored.preedit, first.preedit);
+                assert_eq!(restored.candidates, first.candidates);
+                assert_eq!(restored.labels, first.labels);
+                assert_eq!(
+                    press(&mut host, keysym::RETURN).commit.as_deref(),
+                    Some(code)
+                );
+            }
+        }
+    }
+    cleanup(&host);
+}
+
+#[test]
 fn symbol_strings_keep_case_digits_and_symbols_until_commit() {
     let mut host = host("symbol-strings");
     for shuangpin in [false, true] {
         configure(&mut host, |c| {
             c.shuangpin = shuangpin;
+            c.symbol_input = true;
             c.autospace = false;
             // 连续输入不依赖邮箱补全或中英混输，也不靠英文词表命中。
             c.email_completion = false;
@@ -564,7 +767,10 @@ fn symbol_strings_keep_case_digits_and_symbols_until_commit() {
 #[test]
 fn symbol_strings_support_backspace_space_and_cancel() {
     let mut host = host("symbol-edit");
-    configure(&mut host, |c| c.autospace = false);
+    configure(&mut host, |c| {
+        c.autospace = false;
+        c.symbol_input = true;
+    });
     typing(&mut host, "GPT-41");
     assert_eq!(press(&mut host, keysym::BACKSPACE).preedit, "GPT-4");
     assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("GPT-4"));
@@ -591,6 +797,7 @@ fn symbol_strings_preserve_chinese_paging_punctuation_and_selected_text() {
         std::sync::Arc::new(wowtype_core::BigramLm::default()),
     )));
     configure(&mut host, |c| {
+        c.symbol_input = true;
         c.autospace = false;
         c.page_size = 3;
     });
@@ -623,7 +830,11 @@ fn symbol_strings_preserve_chinese_paging_punctuation_and_selected_text() {
 #[test]
 fn symbol_strings_do_not_replace_a_focused_sentence_block() {
     let mut host = host("symbol-sentence-focus");
-    configure(&mut host, |c| c.sentence_editor = true);
+    configure(&mut host, |c| {
+        c.sentence_editor = true;
+        c.symbol_input = true;
+        c.symbol_input_double_press = true;
+    });
     let frame = typing(&mut host, "nihaoshijie");
     let focused = host
         .handle(

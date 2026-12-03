@@ -1042,6 +1042,11 @@ func (s *settings) typingPage(c *ui.Context) {
 	section(c, "中英文混排", func() {
 		changed = s.settingSwitch(c, "typing/中英混输", false, &s.config.MixedEnglish) || changed
 		settingGroup(c, func() {
+			changed = s.settingSwitch(c, "typing/保留英文连接串", false, &s.config.SymbolInput) || changed
+		}, s.config.SymbolInput || s.showSetting("typing/双按减号输入"), func() {
+			changed = s.settingSwitch(c, "typing/双按减号输入", true, &s.config.SymbolInputDoublePress) || changed
+		})
+		settingGroup(c, func() {
 			changed = s.settingSwitch(c, "typing/中英文之间自动加空格", false, &s.config.Autospace) || changed
 		}, s.config.Autospace || s.showSetting("typing/汉字和字母之间") || s.showSetting("typing/汉字和数字之间"), func() {
 			changed = s.settingSwitch(c, "typing/汉字和字母之间", true, &s.config.AutospaceLetters) || changed

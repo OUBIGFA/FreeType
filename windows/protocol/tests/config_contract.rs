@@ -9,6 +9,24 @@ const FIXTURE: &str = concat!(
 );
 
 #[test]
+fn old_configs_keep_both_symbol_options_off_and_save_them_independently() {
+    let old: Config = serde_json::from_str("{}").unwrap();
+    assert!(!old.symbol_input && !old.symbol_input_double_press);
+    for parent in [false, true] {
+        for double in [false, true] {
+            let config = Config {
+                symbol_input: parent,
+                symbol_input_double_press: double,
+                ..old.clone()
+            };
+            let restored: Config =
+                serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+            assert_eq!(restored.sanitized(), config);
+        }
+    }
+}
+
+#[test]
 fn default_config_matches_the_shared_fixture() {
     let actual = serde_json::to_value(Config::default()).unwrap();
     let text = serde_json::to_string_pretty(&actual).unwrap() + "\n";
