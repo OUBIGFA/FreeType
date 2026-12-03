@@ -235,6 +235,7 @@ pub(super) fn clear_prediction(state: &Rc<RefCell<State>>) -> bool {
     s.predict_double_space = false;
     s.prediction_caret = None;
     drop(s);
+    candidate_ui::end(state);
     with_window(state, |window| window.hide());
     true
 }
@@ -259,6 +260,7 @@ pub(super) fn note_preview(state: &Rc<RefCell<State>>, frame: &Frame) {
     if let Some(button) = button {
         button.set_mode(frame.mode);
     }
+    publish_input_mode(state);
 }
 
 /// 候选窗的 Win32 调用（摆位置、显示、隐藏、改所属窗口）会同步发消息给宿主窗口，
@@ -292,6 +294,14 @@ pub(super) fn with_window<R>(
 
 /// 候选窗按应答更新；应用给不出位置时用上一次的或系统记的插入符。
 pub(super) fn show_window(state: &Rc<RefCell<State>>, frame: &Frame) {
+    if candidate_ui::update(state, frame) {
+        paint_window(state, frame);
+    } else {
+        with_window(state, |window| window.update_host_frame(frame));
+    }
+}
+
+pub(super) fn paint_window(state: &Rc<RefCell<State>>, frame: &Frame) {
     let wants = frame.hint.is_some() || !frame.candidates.is_empty() || frame.title.is_some();
     // GetWnd belongs to the host and can reenter TSF: release our state borrow
     // before calling it. Microsoft IME requirements specify GetFocus as fallback.

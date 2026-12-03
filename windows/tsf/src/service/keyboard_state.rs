@@ -1,6 +1,40 @@
 //! 键盘开关状态：敏感输入框、Ctrl+空格与系统中英文开关。
 use super::*;
 
+/// Publish the engine's actual mode through the standard TSF/IMM32 conversion
+/// compartment, as Weasel does. OPENCLOSE remains open in both language modes.
+pub(super) fn publish_input_mode(state: &Rc<RefCell<State>>) {
+    use windows::Win32::UI::TextServices::{
+        GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, TF_CONVERSIONMODE_NATIVE,
+    };
+    let (manager, client, mode) = {
+        let s = state.borrow();
+        (s.thread_mgr.clone(), s.client_id, s.mode)
+    };
+    let Some(manager) = manager.and_then(|manager| manager.cast::<ITfCompartmentMgr>().ok()) else {
+        return;
+    };
+    let previous = compartment_value(&manager, &GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+    let flags = (previous.unwrap_or(0) as u32 & !TF_CONVERSIONMODE_NATIVE)
+        | if mode == Mode::Chinese {
+            TF_CONVERSIONMODE_NATIVE
+        } else {
+            0
+        };
+    if previous == Some(flags as i32) {
+        return;
+    }
+    // SetValue notifies the host synchronously. No RefCell borrow crosses it.
+    let result = unsafe {
+        manager
+            .GetCompartment(&GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION)
+            .and_then(|compartment| compartment.SetValue(client, &VARIANT::from(flags as i32)))
+    };
+    if let Err(error) = result {
+        crate::log::write("更新系统输入模式失败", &error.to_string());
+    }
+}
+
 pub(super) fn set_sensitive(state: &Rc<RefCell<State>>, active: bool) {
     if active && state.borrow().caret_move.is_some() {
         pair::finish(state, false);
@@ -23,6 +57,7 @@ pub(super) fn set_sensitive(state: &Rc<RefCell<State>>, active: bool) {
             state.prediction_escape = PredictionEscape::Free;
             state.pairs.clear();
         }
+        candidate_ui::end(state);
         with_window(state, |window| window.hide());
     }
 }

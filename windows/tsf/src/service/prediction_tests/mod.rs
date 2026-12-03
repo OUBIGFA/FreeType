@@ -436,11 +436,15 @@ impl Editor {
     unsafe fn new() -> Self {
         let manager: ITfThreadMgrEx =
             CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).unwrap();
+        Self::from_manager(manager, 0)
+    }
+
+    unsafe fn from_manager(manager: ITfThreadMgrEx, flags: u32) -> Self {
         let mut client = 0;
         manager
             .ActivateEx(
                 &mut client,
-                TF_TMAE_NOACTIVATETIP | TF_TMAE_NOACTIVATEKEYBOARDLAYOUT,
+                TF_TMAE_NOACTIVATETIP | TF_TMAE_NOACTIVATEKEYBOARDLAYOUT | flags,
             )
             .unwrap();
         let document = manager.CreateDocumentMgr().unwrap();
@@ -876,3 +880,4 @@ thread_local! {
 
 mod prediction;
 mod typing;
+mod uiless;

@@ -268,7 +268,11 @@ pub(super) fn prediction_escape_down(
             return true;
         }
         let visible = context.is_some_and(|context| prediction_in(&s, context))
-            && s.window.as_ref().is_some_and(|window| window.visible());
+            && (s.window.as_ref().is_some_and(|window| window.visible())
+                || s.candidate_ui
+                    .as_ref()
+                    .and_then(|ui| ui.revision())
+                    .is_some_and(|revision| revision != 0));
         let claimed = visible && plain_key(key);
         s.prediction_escape = match (claimed, key.test) {
             (false, _) => PredictionEscape::Free,

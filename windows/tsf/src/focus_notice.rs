@@ -132,6 +132,7 @@ impl ITfThreadFocusSink_Impl for TextService_Impl {
             service.focus_notice.cancel();
             service.pairs.clear();
         }
+        candidate_ui::end(&self.state);
         with_window(&self.state, |window| window.hide());
         Ok(())
     }

@@ -74,6 +74,7 @@ const WM_CARET_TICK: u32 = WM_APP + 1;
 const WM_EDITOR_UNAVAILABLE: u32 = WM_APP + 5;
 pub(crate) const WM_LANGUAGE_MENU: u32 = WM_APP + 2;
 pub(crate) const WM_RESTORE_KEYBOARD_OPEN: u32 = WM_APP + 3;
+pub(crate) const WM_HOST_CANDIDATE_ACTION: u32 = WM_APP + 6;
 const HINT_MS: u32 = 1000;
 /// 上屏联想显示着没人选：过这么久自己收起（见 [`Click::Dismiss`]）。
 const PREDICT_TIMER: usize = 4;
@@ -92,6 +93,8 @@ const WM_MOUSELEAVE: u32 = 0x02a3;
 /// 候选窗上的点击（交给文本服务处理）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
+    HostCandidateAction,
+    HintTimeout,
     RefreshEnhancement(u64),
     LanguageMenu(i32, i32),
     Candidate {
@@ -373,6 +376,28 @@ impl CandidateWindow {
         if let Some(editor) = self.editor.borrow().as_ref().filter(|e| e.alive.get()) {
             if let Err(error) = set_popup_owner(editor.hwnd, HWND::default()) {
                 crate::log::write("取消整句编辑区关联失败", &error.to_string());
+            }
+        }
+    }
+
+    /// UI-less hosts own drawing; keep only the page revision and model timer.
+    /// Never show then hide: even one transient HWND flashes over game content.
+    pub fn update_host_frame(&self, frame: &Frame) {
+        self.hide();
+        if let Some(data) = data_of(self.hwnd) {
+            data.painted_revision = frame.page_revision;
+            data.hovered = None;
+            data.view.hint = frame.hint.clone();
+        }
+        self.poll_enhancement(frame.enhancement_pending);
+        if frame.predict && !frame.candidates.is_empty() {
+            unsafe {
+                SetTimer(Some(self.hwnd), PREDICT_TIMER, PREDICT_MS, None);
+            }
+        }
+        if frame.hint.is_some() {
+            unsafe {
+                SetTimer(Some(self.hwnd), HINT_TIMER, HINT_MS, None);
             }
         }
     }

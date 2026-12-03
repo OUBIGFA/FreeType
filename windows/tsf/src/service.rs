@@ -74,6 +74,7 @@ mod keyboard_state;
 use keyboard_state::*;
 mod frames;
 use frames::*;
+mod candidate_ui;
 mod key_input;
 use key_input::*;
 mod prediction;
@@ -112,6 +113,8 @@ struct KeyPreview {
 }
 
 struct State {
+    activation_flags: u32,
+    candidate_ui: Option<Rc<candidate_ui::Session>>,
     /// 激活代次：停用后排队中的编辑会话不能继续操作文档或报告旧焦点。
     generation: u64,
     thread_mgr: Option<ITfThreadMgr>,
@@ -214,6 +217,8 @@ impl TextService {
     pub fn new(instance: HINSTANCE) -> Self {
         Self {
             state: Rc::new(RefCell::new(State {
+                activation_flags: 0,
+                candidate_ui: None,
                 generation: 0,
                 thread_mgr: None,
                 client_id: 0,
@@ -286,6 +291,14 @@ fn call(state: &Rc<RefCell<State>>, request: &Request) -> Option<Frame> {
 }
 
 fn shown_revision(state: &Rc<RefCell<State>>) -> u64 {
+    if let Some(revision) = state
+        .borrow()
+        .candidate_ui
+        .as_ref()
+        .and_then(|ui| ui.revision())
+    {
+        return revision;
+    }
     state
         .borrow()
         .window

@@ -1056,6 +1056,15 @@ pub(crate) struct PrivateDesktop {
     previous: HDESK,
 }
 
+/// Capture the production layout reached through TSF, including click targets.
+pub(crate) fn candidate_geometry(window: &CandidateWindow) -> (RECT, Vec<RECT>) {
+    let mut bounds = RECT::default();
+    unsafe {
+        GetWindowRect(window.hwnd, &mut bounds).unwrap();
+    }
+    (bounds, data_of(window.hwnd).unwrap().layout.items.clone())
+}
+
 impl PrivateDesktop {
     pub(crate) fn new() -> Self {
         unsafe {

@@ -7,6 +7,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
     }
 
     fn Deactivate(&self) -> Result<()> {
+        candidate_ui::end(&self.state);
         pair::finish(&self.state, false);
         finish_prediction_space(&self.state, true, false);
         let menu = std::mem::take(&mut self.state.borrow_mut().language_menu);
@@ -71,7 +72,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
 }
 
 impl ITfTextInputProcessorEx_Impl for TextService_Impl {
-    fn ActivateEx(&self, ptim: Ref<ITfThreadMgr>, tid: u32, _flags: u32) -> Result<()> {
+    fn ActivateEx(&self, ptim: Ref<ITfThreadMgr>, tid: u32, flags: u32) -> Result<()> {
         let thread_mgr = ptim.ok()?.clone();
         let key_sink: ITfKeyEventSink = self.to_interface();
         let thread_sink: ITfThreadMgrEventSink = self.to_interface();
@@ -120,12 +121,14 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
             let mut s = self.state.borrow_mut();
             s.generation = s.generation.wrapping_add(1);
             s.thread_mgr = Some(thread_mgr);
+            s.activation_flags = flags;
             s.client_id = tid;
             s.sink = Some(composition_sink);
             s.layout_sink = Some(layout_sink);
             s.window = CandidateWindow::new(self.instance);
             s.button = Some(button);
         }
+        publish_input_mode(&self.state);
         let weak = Rc::downgrade(&self.state);
         ui::set_click_handler(Some(Box::new(move |click| on_click(&weak, click))));
         let weak = Rc::downgrade(&self.state);
@@ -148,6 +151,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.state.borrow_mut().key_preview = None;
             self.state.borrow_mut().prediction_escape = PredictionEscape::Free;
             self.state.borrow_mut().ctrl_space_toggled = None;
+            candidate_ui::end(&self.state);
             with_window(&self.state, |window| window.hide());
         }
         Ok(())
@@ -456,6 +460,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             return Ok(());
         }
         self.state.borrow_mut().composition = None;
+        candidate_ui::end(&self.state);
         with_window(&self.state, |window| window.hide());
         if let Some(frame) = call(&self.state, &Request::Reset { commit: false }) {
             note_frame(&self.state, &frame);

@@ -18,6 +18,10 @@ type CanUnload = unsafe extern "system" fn() -> HRESULT;
 #[path = "support/thread_manager.rs"]
 mod thread_manager;
 
+// These two tests load the same DLL image, whose unload count is process-wide.
+// Other DLL tests use separate copied images and remain independent.
+static PRIMARY_DLL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn dll_path() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap();
     exe.parent().unwrap().join("freetype_tsf.dll")
@@ -25,6 +29,7 @@ fn dll_path() -> std::path::PathBuf {
 
 #[test]
 fn class_factory_creates_text_service() {
+    let _primary = PRIMARY_DLL.lock().unwrap();
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let module = LoadLibraryW(&HSTRING::from(dll_path().as_os_str())).expect("载入 DLL");
@@ -67,6 +72,57 @@ fn class_factory_creates_text_service() {
         assert_eq!(can_unload(), S_OK, "对象都释放后可以卸载");
         let _ = FreeLibrary(module);
     }
+}
+
+#[test]
+fn class_factory_activates_without_com_on_a_private_desktop() {
+    let _primary = PRIMARY_DLL.lock().unwrap();
+    std::thread::spawn(|| unsafe {
+        use windows::Win32::System::StationsAndDesktops::*;
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::TextServices::{
+            ITfThreadMgr, TF_TMF_COMLESS, TF_TMF_UIELEMENTENABLEDONLY,
+        };
+        let desktop = CreateDesktopW(
+            &HSTRING::from(format!(
+                "FreeType-comless-{}-{}",
+                std::process::id(),
+                GetCurrentThreadId()
+            )),
+            windows::core::PCWSTR::null(),
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_WRITEOBJECTS.0,
+            None,
+        )
+        .unwrap();
+        SetThreadDesktop(desktop).unwrap();
+        // Deliberately no CoInitializeEx. TSF's COM-less loader calls this export.
+        let module = LoadLibraryW(&HSTRING::from(dll_path().as_os_str())).unwrap();
+        let get: GetClassObject = std::mem::transmute(
+            GetProcAddress(module, windows::core::s!("DllGetClassObject")).unwrap(),
+        );
+        let mut raw = std::ptr::null_mut();
+        get(
+            &GUID::try_from(freetype_protocol::TEXT_SERVICE_CLSID).unwrap(),
+            &IClassFactory::IID,
+            &mut raw,
+        )
+        .ok()
+        .unwrap();
+        let factory = IClassFactory::from_raw(raw);
+        let service: ITfTextInputProcessorEx = factory.CreateInstance(None).unwrap();
+        // Only the registration boundary is substituted. DLL and activation are real.
+        let manager: ITfThreadMgr = thread_manager::Manager::new(Default::default()).into();
+        service
+            .ActivateEx(&manager, 1, TF_TMF_COMLESS | TF_TMF_UIELEMENTENABLEDONLY)
+            .unwrap();
+        service.Deactivate().unwrap();
+        drop((service, factory, manager));
+        // Registered window classes live until the test process exits.
+    })
+    .join()
+    .unwrap();
 }
 
 #[test]

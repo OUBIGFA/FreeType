@@ -6,6 +6,8 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
         return;
     };
     let request = match click {
+        Click::HostCandidateAction => return candidate_ui::dispatch_pending(&state),
+        Click::HintTimeout => return candidate_ui::end_hint(&state),
         Click::RefreshEnhancement(revision) => {
             let Some(frame) = call(&state, &Request::RefreshEnhancement { revision }) else {
                 return;

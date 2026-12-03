@@ -208,6 +208,10 @@ pub(super) unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_HOST_CANDIDATE_ACTION => {
+            dispatch(Click::HostCandidateAction);
+            LRESULT(0)
+        }
         WM_RESTORE_KEYBOARD_OPEN => {
             dispatch(Click::RestoreKeyboardOpen);
             return LRESULT(0);
@@ -481,6 +485,7 @@ pub(super) unsafe extern "system" fn window_proc(
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
+                dispatch(Click::HintTimeout);
             }
             LRESULT(0)
         }

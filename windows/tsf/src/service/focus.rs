@@ -111,6 +111,7 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
         s.undo = None;
         s.last_caret = None;
     }
+    candidate_ui::end(state);
     with_window(state, |window| window.hide());
     let Some(context) = context else {
         state.borrow_mut().context = None;
