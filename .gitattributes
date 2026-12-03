@@ -10,5 +10,3 @@
 *.png binary
 # Preserve mirrored upstream license text, including its original whitespace.
 third_party/licenses/*.txt -whitespace
-# Unified diffs include a leading context space before Go tabs and blank lines.
-third_party/patches/*.patch text eol=lf -whitespace

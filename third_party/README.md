@@ -11,7 +11,7 @@
 | WowType | `5656e136e9f5fc32837c87bc1a2242ec159a32d7` | 保留历史；Rust 引擎、C ABI 和行为测试 | README 明确 MIT 或 Apache-2.0 任选；本次选择 Apache-2.0，原文和依据见 [authorization.json](manifests/authorization.json) |
 | WowType 输入统计 | `bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5` | 直接移植指标计算、概览、六行键盘、趋势、类型和候选分类页面；适配 mygo 与现有 Windows 数据 | Apache-2.0；README 和修改声明随包保留；原始源码节选进入独立来源包 |
 | WowType 候选诊断 | `af506728714377b6c416045dc5baf06fadeb8014` | 改写会话事件、选词记录和评测转换约定；后台持久化及 Windows 设置独立适配 | Apache-2.0；固定 README 证据见 `licenses/WowType-DIAGNOSTICS-README.txt`，修改见 `core/src/session_trace.rs` |
-| mygo | `v0.10.0`（`ebde9399baf2734b3361856a53f4036859973d1d`） | Windows 托盘、设置窗口和安装器 | MIT |
+| mygo | `v0.11.1`（`a6b1443931c10e6308c5fec726ec9544ee54bba5`） | Windows 托盘、设置窗口和安装器 | MIT |
 | msime-windows | `26796f3ed646e2ce75ba39bca6f1352caca9fd67` | 参照词库、快捷短语批量文件格式，单按 Shift、成对标点后挪光标的处理思路，以及 v0.14.0 公开文档中数据同步的远端布局与合并规则（独立实现）；本地对照副本在 `.local/references/msime-windows`（不入库） | GPL-3.0；未复制代码或数据 |
 | rime-frost（白霜） | `555a736932de245d7f59f640a98bd58f368792b3` | 默认中文主库、细胞词库、字表与英文词表；由雾凇发展而来，不另叠加雾凇整库 | GPL-3.0，许可证随数据分发 |
 | rime-wanxiang-data（万象） | `4b50697bc3fa45ea7f79faebcc731fb42a3b6d8c` | 默认核心词库补缺；只使用字词数据，不复制程序代码或语法模型 | 原创数据为 CC BY 4.0；保留作者署名、来源、改动说明及许可范围 |
@@ -36,4 +36,6 @@
 
 ## mygo 版本约定
 
-每次任务只固定一个 mygo 版本，写在 `windows/app/go.mod` 和本页。任务开始时核对上游最新发布版本，需要升级时在任务内一次完成升级、构建和测试，不在任务中途跟随上游。
+每次涉及 mygo 的任务开始时核对并跟进最新正式发布版，将精确版本写在 `windows/app/go.mod` 和本页，一次完成升级、构建和测试，不在任务中途追更。若实际验证发现阻碍，记录失败证据并明确说明暂缓原因。
+
+升级时主动适配仍需保留的补丁；旧补丁无法直接应用不构成停留旧版的理由。上游已实现的修复移除重复补丁，并验证原有行为。用户已取消的补丁同步清理相关要求和过时记录。

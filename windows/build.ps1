@@ -45,7 +45,7 @@ if ($ReleaseTag -and ($ReleaseTag -notin @($Version, "freetype-$Version") -or $V
     throw 'ReleaseTag must match a non-test Version, and release builds must run all tests'
 }
 $Identifier = 'io.github.oubigfa.freetype'
-$MygoVersion = 'v0.10.0'
+$MygoVersion = 'v0.11.1'
 $SelfUpdateVersion = 'v1.7.1'
 $BuildNumber = Get-Date -Format 'yyyyMMddHHmmss'
 $AppDir = Join-Path $Root 'windows\app'
@@ -166,7 +166,6 @@ Invoke-Native python @('-X', 'utf8', 'tools/make_input_tools.py', '--check')
 Invoke-Native python @('-X', 'utf8', 'tools/prepare_dictionary_converter.py')
 $GoVersion = (& go version)
 if ($GoVersion -notmatch '^go version go1\.27\.4 windows/amd64$') { throw "Go 1.27.4 windows/amd64 is required, found: $GoVersion" }
-$TrayMygo = Invoke-Native python @('-X', 'utf8', 'tools/prepare_mygo.py')
 $GoMod = Get-Content -Raw (Join-Path $AppDir 'go.mod')
 if ($GoMod -notmatch "github.com/egoist/mygo $([regex]::Escape($MygoVersion))") { throw "windows/app/go.mod must pin mygo $MygoVersion" }
 if ($GoMod -notmatch "github.com/creativeprojects/go-selfupdate $([regex]::Escape($SelfUpdateVersion))") { throw "windows/app/go.mod must pin go-selfupdate $SelfUpdateVersion" }
@@ -198,9 +197,6 @@ if ($Version -ne '0.0.1') {
     foreach ($Asset in 'freetype-logo.png', 'freetype-white-logo.png') {
         Copy-Item -LiteralPath (Join-Path $Root "windows/assets/$Asset") -Destination (Join-Path $TestAssets $Asset)
     }
-    # The isolated app sits one directory deeper than windows/app. Keep the module path relative.
-    $TrayModuleName = Split-Path -Leaf $TrayMygo
-    Invoke-Native go @('mod', 'edit', "-replace=github.com/egoist/mygo@$MygoVersion=../../../.local/$TrayModuleName") $AppDir
     $ConfigPath = Join-Path $AppDir 'mygo.json'
     $Config = Get-Content -Raw -Encoding UTF8 $ConfigPath | ConvertFrom-Json
     $Config.version = $Version
@@ -225,7 +221,6 @@ if (-not $SkipTests) {
     $env:FREETYPE_TEST_INPUT_TOOLS = $Data
     Invoke-Native cargo @('test', '--locked', '-p', 'wowtype-core', '--no-default-features')
     Invoke-Native cargo @('test', '--locked', '-p', 'freetype-protocol', '-p', 'freetype-server', '-p', 'freetype-tsf')
-    Invoke-Native go @('test', '-run', '^TestFreeTypeTrayMenuMetrics$', 'github.com/egoist/mygo/internal/windows') $AppDir
     Invoke-Native go @('vet', './...') $AppDir
     Invoke-Native go @('test', './...') $AppDir
 }

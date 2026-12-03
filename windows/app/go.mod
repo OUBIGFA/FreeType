@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/creativeprojects/go-selfupdate v1.7.1
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	github.com/google/go-github/v93 v93.0.0
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0
@@ -37,5 +37,3 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
-
-replace github.com/egoist/mygo v0.10.0 => ../../.local/mygo-v0.10.0-tray-fe3ce7b45da8

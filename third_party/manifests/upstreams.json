@@ -21,8 +21,8 @@
     {
       "name": "mygo",
       "repository": "https://github.com/egoist/mygo",
-      "version": "v0.10.0",
-      "revision": "ebde9399baf2734b3361856a53f4036859973d1d",
+      "version": "v0.11.1",
+      "revision": "a6b1443931c10e6308c5fec726ec9544ee54bba5",
       "go": "1.27.3",
       "buildGo": "1.27.4",
       "goWindowsArchive": {
@@ -30,7 +30,6 @@
         "sha256": "178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e"
       },
       "use": "Windows 托盘、设置窗口与安装器的 Go 依赖，由 windows/app/go.mod 固定",
-      "localPatch": "third_party/patches/mygo-tray-menu.patch",
       "license": "MIT"
     },
     {

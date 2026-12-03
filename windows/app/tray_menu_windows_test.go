@@ -231,6 +231,18 @@ func inspectTrayPopup() error {
 					break
 				}
 				rowHeights = append(rowHeights, r.bottom-r.top)
+				// Use the pinned upstream Windows 11 menu metrics, including the
+				// first/last row inset, so a local compact-menu override is caught.
+				if windows.RtlGetVersion().BuildNumber >= 22000 {
+					wantHeight := int32((32*menuDPI + 48) / 96)
+					if i == 0 || i == len(items)-1 {
+						wantHeight += int32((2*menuDPI + 48) / 96)
+					}
+					if r.bottom-r.top != wantHeight {
+						inspected = fmt.Errorf("item %d height=%d, want upstream height=%d", i, r.bottom-r.top, wantHeight)
+						break
+					}
+				}
 				// MenuItemFromPoint verifies that each visible row's center
 				// selects that row, using Windows' own hit testing.
 				point := uint64(uint32((r.left+r.right)/2)) | uint64(uint32((r.top+r.bottom)/2))<<32
