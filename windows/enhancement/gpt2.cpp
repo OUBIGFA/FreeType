@@ -11,8 +11,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
-#include <filesystem>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -294,6 +292,9 @@ struct Runtime {
     gguf_context * file = nullptr;
     ggml_gallocr_t alloc = nullptr;
     ggml_threadpool_t pool = nullptr;
+    HANDLE weights_file = INVALID_HANDLE_VALUE;
+    HANDLE weights_mapping = nullptr;
+    void * weights_view = nullptr;
     std::vector<std::string> tokens, merges;
     int bos = -1;
     std::vector<int> parents, positions;
@@ -308,6 +309,9 @@ struct Runtime {
         if (file) gguf_free(file);
         if (m.backend) ggml_backend_free(m.backend);
         if (pool) ggml_threadpool_free(pool);
+        if (weights_view) UnmapViewOfFile(weights_view);
+        if (weights_mapping) CloseHandle(weights_mapping);
+        if (weights_file != INVALID_HANDLE_VALUE) CloseHandle(weights_file);
     }
     ggml_tensor * weight(const std::string & name, int64_t a, int64_t b = 1) {
         auto * t = ggml_get_tensor(m.ctx_w, name.c_str());
@@ -381,18 +385,30 @@ struct Runtime {
         pool=ggml_threadpool_new(&pool_parameters);
         if(!pool)throw std::runtime_error("Inference thread pool unavailable");
         ggml_backend_cpu_set_threadpool(m.backend,pool);
-        m.buffer_w=ggml_backend_alloc_ctx_tensors(m.ctx_w,m.backend);
-        if (!m.buffer_w) throw std::runtime_error("Model allocation failed");
-        std::ifstream stream(std::filesystem::path(path),std::ios::binary);
-        auto file_size=std::filesystem::file_size(path);
+        // Read-only weights use the file cache instead of another private copy
+        // for each enabled model. Keep the view alive until all tensors are freed.
+        // Sharing deletion permits replacing a model by its new hashed filename;
+        // excluding write sharing prevents edits to weights during inference.
+        weights_file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        LARGE_INTEGER size{};
+        if(weights_file==INVALID_HANDLE_VALUE || !GetFileSizeEx(weights_file,&size) || size.QuadPart<=0)
+            throw std::runtime_error("Cannot open model weights");
+        auto file_size=static_cast<uint64_t>(size.QuadPart);
+        weights_mapping=CreateFileMappingW(weights_file,nullptr,PAGE_READONLY,0,0,nullptr);
+        if(!weights_mapping)throw std::runtime_error("Cannot map model weights");
+        weights_view=MapViewOfFile(weights_mapping,FILE_MAP_READ,0,0,0);
+        if(!weights_view)throw std::runtime_error("Cannot view model weights");
+        m.buffer_w=ggml_backend_cpu_buffer_from_ptr(weights_view,static_cast<size_t>(file_size));
+        if(!m.buffer_w)throw std::runtime_error("Model buffer unavailable");
+        ggml_backend_buffer_set_usage(m.buffer_w,GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
         for (int64_t i=0;i<gguf_get_n_tensors(file);i++) {
             auto * t=ggml_get_tensor(m.ctx_w,gguf_get_tensor_name(file,i));
             auto offset=gguf_get_data_offset(file)+gguf_get_tensor_offset(file,i);
             auto bytes=ggml_nbytes(t);
             if (offset>file_size || bytes>file_size-offset || bytes>128*1024*1024) throw std::runtime_error("Tensor outside file");
-            std::vector<char> buffer(bytes);stream.seekg(offset);stream.read(buffer.data(),bytes);
-            if (!stream) throw std::runtime_error("Incomplete tensor");
-            ggml_backend_tensor_set(t,buffer.data(),0,bytes);
+            if(ggml_backend_tensor_alloc(m.buffer_w,t,static_cast<char*>(weights_view)+offset)!=GGML_STATUS_SUCCESS)
+                throw std::runtime_error("Invalid mapped tensor");
         }
         m.wte=weight("token_embd.weight",768,count);m.lm_head=m.wte;
         if (!h.llama) m.wpe=weight("position_embd.weight",768,positions_count);

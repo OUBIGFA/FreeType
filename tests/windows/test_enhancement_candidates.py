@@ -9,6 +9,84 @@ import unittest
 from test_update_handoff import ROOT, ServerFixture
 
 
+def private_bytes():
+    """Committed private bytes include caches even before their pages are touched."""
+    import ctypes
+    from ctypes import wintypes
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in ("peak_ws", "ws", "peak_paged", "paged",
+            "peak_nonpaged", "nonpaged", "pagefile", "peak_pagefile", "private")]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    counters = Counters()
+    counters.cb = ctypes.sizeof(counters)
+    if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return counters.private
+
+
+@unittest.skipUnless(os.name == "nt" and os.environ.get("FREETYPE_TEST_NOVA"), "requires the optional model")
+class NativeModelMemoryTests(unittest.TestCase):
+    def test_weights_do_not_duplicate_a_full_private_model_and_release_on_close(self):
+        import ctypes
+        dll_path = Path(os.environ.get("FREETYPE_TEST_ENHANCEMENT_DLL", ROOT / ".local/build/enhancement/FreeTypeEnhancement.dll"))
+        dll = ctypes.CDLL(str(dll_path))
+        dll.ft_model_load.argtypes = [ctypes.c_wchar_p, ctypes.c_int]
+        dll.ft_model_load.restype = ctypes.c_void_p
+        dll.ft_model_free.argtypes = [ctypes.c_void_p]
+        dll.ft_model_error.restype = ctypes.c_char_p
+        for variable, budget_mib in [("FREETYPE_TEST_NOVA", 180), ("FREETYPE_TEST_SUPERNOVA", 120)]:
+            if not (model_path := os.environ.get(variable)):
+                continue
+            with self.subTest(model=variable):
+                before = private_bytes()
+                model = dll.ft_model_load(model_path, 2)
+                self.assertTrue(model, dll.ft_model_error())
+                try:
+                    growth = private_bytes() - before
+                    self.assertLess(growth / 2**20, budget_mib,
+                                    "Weights must share file pages rather than add a private full-size copy")
+                finally:
+                    dll.ft_model_free(model)
+                self.assertLess((private_bytes() - before) / 2**20, 16,
+                                "Closing the native model must release weights and inference caches")
+
+    def test_mapped_weights_block_writes_and_release_the_file(self):
+        import ctypes
+        import tempfile
+        scratch = Path(os.environ.get("FREETYPE_TEST_TEMP", ROOT / "_temp/model-memory-tests"))
+        scratch.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="mapped-weights-", dir=scratch))
+        model_path = work / "nova.gguf"
+        shutil.copyfile(os.environ["FREETYPE_TEST_NOVA"], model_path)
+        dll = ctypes.CDLL(str(Path(os.environ.get("FREETYPE_TEST_ENHANCEMENT_DLL",
+            ROOT / ".local/build/enhancement/FreeTypeEnhancement.dll"))))
+        dll.ft_model_load.argtypes = [ctypes.c_wchar_p, ctypes.c_int]
+        dll.ft_model_load.restype = ctypes.c_void_p
+        dll.ft_model_free.argtypes = [ctypes.c_void_p]
+        for _ in range(3):
+            model = dll.ft_model_load(str(model_path), 2)
+            self.assertTrue(model)
+            try:
+                # A live weight file cannot be modified underneath the mapping.
+                with self.assertRaises(PermissionError):
+                    with model_path.open("r+b"):
+                        pass
+            finally:
+                dll.ft_model_free(model)
+            with model_path.open("r+b"):
+                pass
+        broken = work / "truncated.gguf"
+        with model_path.open("rb") as file:
+            broken.write_bytes(file.read(4096))
+        self.assertFalse(dll.ft_model_load(str(broken), 2), "Truncated GGUF must fail without a live mapping")
+        with broken.open("r+b"):
+            pass
+
+
 @unittest.skipUnless(os.name == "nt" and os.environ.get("FREETYPE_TEST_NOVA"), "requires the optional model")
 class EnhancementCandidateTests(ServerFixture, unittest.TestCase):
     def test_model_refresh_preserves_learned_words_and_commits_the_selected_candidate(self):
