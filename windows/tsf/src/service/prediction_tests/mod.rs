@@ -63,6 +63,9 @@ struct Store {
     deny_read: Cell<bool>,
     deny_next_write: Cell<bool>,
     deny_sync_write: Cell<bool>,
+    defer_write: Cell<bool>,
+    pending_write: Cell<Option<u32>>,
+    fail_completed_write: Cell<bool>,
     scope: Cell<Option<InputScope>>,
     scope_requested: Cell<bool>,
     /// CUAS forwards committed text to the app, then empties its document.
@@ -138,6 +141,10 @@ impl ITextStoreACP_Impl for Store_Impl {
         if self.deny_read.get() && flags & TS_LF_READWRITE.0 == TS_LF_READ.0 {
             return Ok(TS_E_SYNCHRONOUS);
         }
+        if self.defer_write.get() && flags & TS_LF_READWRITE.0 == TS_LF_READWRITE.0 {
+            self.pending_write.set(Some(flags));
+            return Ok(TS_S_ASYNC);
+        }
         let sink = self
             .sink
             .borrow()
@@ -166,6 +173,11 @@ impl ITextStoreACP_Impl for Store_Impl {
                     self.composing.get(),
                 ));
             }
+        }
+        if flags & TS_LF_READWRITE.0 == TS_LF_READWRITE.0
+            && self.fail_completed_write.replace(false)
+        {
+            return Ok(E_FAIL);
         }
         Ok(result)
     }

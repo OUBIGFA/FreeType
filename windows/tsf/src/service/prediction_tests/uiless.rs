@@ -89,6 +89,28 @@ fn type_keys(editor: &Editor, keys: &ITfKeyEventSink, text: &[u8]) {
 }
 
 #[test]
+fn uiless_host_requiring_async_edits_receives_composition_and_commit() {
+    with_candidate_host(false, |editor, state, keys, host| unsafe {
+        editor.store.deny_sync_write.set(true);
+        for key in b"CESHI" {
+            type_keys(editor, &keys, &[*key]);
+            super::super::richedit_tests::pump();
+        }
+        let candidates: ITfCandidateListUIElementBehavior =
+            host.element.borrow().as_ref().unwrap().cast().unwrap();
+        assert_eq!(candidates.GetString(0).unwrap().to_string(), "测试");
+        assert!(!state.borrow().window.as_ref().unwrap().visible());
+        type_keys(editor, &keys, b" ");
+        super::super::richedit_tests::pump();
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "测试"
+        );
+        assert_eq!(host.ends.get(), 1);
+    });
+}
+
+#[test]
 fn uiless_host_receives_candidates_and_commits_without_a_popup() {
     with_candidate_host(false, |editor, state, keys, host| unsafe {
         type_keys(editor, &keys, b"CESHI");

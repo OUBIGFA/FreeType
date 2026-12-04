@@ -1,18 +1,18 @@
 # Windows 输入接入与兼容范围
 
-FreeType 的普通入口使用 Windows Text Services Framework（TSF），兼容入口使用旧式 IMM32。两者共用输入法组件、候选窗和独立服务进程；词库、排序与学习保持一致。本文说明当前分支，正式版是否包含修复以发布说明为准。
+FreeType 使用单个 Windows Text Services Framework（TSF）入口，复用现有候选窗和独立服务进程。本文说明当前分支，正式版是否包含修复以发布说明为准。
 
-## 旧游戏兼容入口
+## Issue #37 的修正与复测
 
-Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《NBA2KOnline》0.98.271、《魔兽争霸 III》1.27 的全屏及窗口模式仍不能输入中文，小狼毫等输入法可以。上次只补齐 TSF 能力，没有独立 IMM32 入口。Windows 的 TSF 兼容桥不能代替所有旧游戏需要的 IME 导出、输入上下文和组字消息。
+Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《NBA2KOnline》0.98.271、《魔兽争霸 III》1.27 的全屏及窗口模式不能输入中文。上次测试包新增独立 IMM32 入口后，用户反馈游戏仍不能输入，并出现重复输入法项。此前的导出和消息测试没有覆盖系统装载及游戏现场，不能据此判断游戏故障已解决。
 
-本次沿用小狼毫 **0.17.4 正式版**的传统 IME 接入流程：`ImeProcessKey` 调用已有服务，把组字与结果写入 `COMPOSITIONSTRING`，通过 `ImmGenerateMessage` 发送标准 `WM_IME_*` 消息。`ImeToAsciiEx` 不重复输出。每个输入上下文独立保存会话；取消、失焦及关闭输入时清理组字和候选。候选仍使用原窗口，并向应用提供同页的 IMM32 候选列表。应用未提供系统光标时，候选定位到其输入窗口内。
+本次撤回该独立入口。安装器先在当前用户身份下移出“FreeType 兼容”，再提权清理精确属于 `freetype_imm.ime` 的系统登记和文件，最后启用普通 FreeType。其他输入法登记保留。移出失败时停止安装并保留待更新记录；不会继续删除其机器登记。
 
-安装器将两种架构的同一组件分别放入对应系统目录，登记 **FreeType 兼容** 键盘。已有登记会复用；卸载只移除 FreeType 的精确登记。普通 FreeType 入口继续使用 TSF。两种入口使用同一份设置、词库和学习数据。
+核查还复现了普通 TSF 输入丢失：宿主拒绝同步编辑会话时，已接收的按键没有写入文档。参考小狼毫 `Composition.cpp` 的 `TF_ES_ASYNCDONTCARE` 做法，改为在回调尚未执行时请求延后写入。已执行的回调不重放，失效焦点不恢复旧组字，最终请求失败会记录错误。
 
-安装包含此修复的版本后，重新打开游戏，用 `Win + 空格` 选择 **FreeType 兼容**，再在游戏输入框输入拼音并选词。普通应用仍可选择 **FreeType**。兼容入口解决旧式按键、组字和上屏接入，不等于游戏已提供 TSF 文档编辑能力。
+部署参考清风 **v0.121.0**：x64、x86 TSF 分别放入 `%WINDIR%\System32\IME\FreeType` 和 `%WINDIR%\SysWOW64\IME\FreeType`，注册真实系统副本；服务进程路径在注册前写入机器注册表的 64 位视图。保留按 DLL 摘要分目录及现有进程的版本切换机制。
 
-兼容入口不自动补齐成对标点，也不执行需要替换已上屏空格的双空格联想；标点照常输入，联想仍可用数字或鼠标选择。此限制只作用于兼容连接，不修改保存的设置，也不影响普通 FreeType。
+安装新版测试包后重启 Windows，使用 `Win + 空格` 选择 **FreeType**，再分别验证两款游戏的窗口和全屏输入。重启可释放旧组件并刷新输入法列表。清风文档还指出 CS2 依赖受信任签名、Dota 2 按名称筛选；这些是其他游戏的证据，本次没有添加别名或签名，也不能据此宣称目标游戏已修复。
 
 ## 已有 TSF 接入
 
@@ -32,17 +32,18 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《
 | --- | --- | --- |
 | 输入法与引擎分离 | 小狼毫、水杉均采用应用内 TSF 与独立服务 | 沿用 Rust 服务、命名管道和轻量 DLL |
 | 预询问与正式按键 | 小狼毫缓存预询问，兼容重复或缺省回调 | 沿用不推进组字的预询问与正式按键；已有重复回调和直接按下回归 |
-| 组字与上屏 | 通过 TSF 编辑会话、Composition 和 Range | 保留同类机制，以及富文本、临时文档、配对标点的已验证规则 |
+| 组字与上屏 | 小狼毫允许 TSF 延后执行编辑会话 | 同步写入被拒后允许异步执行；已执行的写入不重放 |
 | 应用接管候选 | UIElement 的 Begin / Update / End 与候选查询 | 已补齐基础候选接口；每次遵守宿主的显示决定 |
 | 无 COM 初始化 | 声明 COMLESS，通过 DLL 类工厂激活 | 已登记；真实无 COM TSF 文档及 DLL 激活分别验证 |
 | 中英文状态可读 | 小狼毫发布标准转换模式的 NATIVE 位 | 已补齐状态发布；模式仍由 FreeType 引擎管理 |
-| 旧式 IMM32 应用 | 小狼毫 0.17.4 提供独立 IME 入口及系统键盘登记 | 新增兼容入口；复用现有引擎、管道和候选窗，使用真实 IMM32 上下文验证 |
+| 系统部署 | 清风 v0.121.0 将 TSF 放入系统 IME 目录 | 两种架构使用同一 TSF 配置；先登记服务路径，再注册组件 |
+| 旧式 IMM32 应用 | 部分应用由 Windows TSF 兼容桥接入 | 保留桥接支持；撤回未经游戏验证的第二入口 |
 | Windows 搜索等扩展 | 部分实现还有搜索候选、集成候选和显示属性接口 | 本次只补齐基础候选交接，不声称与其全部扩展接口等价 |
 
 参考修订：
 
 - 小狼毫 master [`78ca35b4`](https://github.com/rime/weasel/tree/78ca35b4d2bacd8066ac4379b8ba5b2182b5ada7/WeaselTSF)：Register、CandidateList、KeyEventSink、Composition、Compartment、LanguageBar；正式版 0.17.4 对应 `9cc96e20`，与 master 分开记录
-- 小狼毫 0.17.4 [`9cc96e20`](https://github.com/rime/weasel/tree/9cc96e20dc71b80876b12f689bb5863c76c2a7ed/WeaselIME)：完整核对 `ime.cpp`、`WeaselIME.cpp`、头文件、导出表、资源及 `WeaselSetup/imesetup.cpp` 的安装流程；master 后来移除过此目录，不能用 master 代替正式版能力
+- 清风 v0.121.0 [`4e49773f`](https://github.com/huanfeng/WindInput/tree/4e49773fb0144a82df84b293eb773e55c0014314)：核对 `InstallPaths.cpp`、`Register.cpp` 与 `docs/design/game-compat-tsf-uielement.md` 的系统部署及游戏证据；未扩大为完整项目审计
 - 小狼毫[旧游戏 IMM32 历史报告](https://github.com/rime/home/issues/744)：包含《魔兽争霸 III》，只作为定位线索，不作为 FreeType 游戏实测证据
 - 水杉 develop [`ca565ea4`](https://github.com/metasequoiaime/msime-windows/tree/ca565ea47fc9411a7fd6a3d8a14c323970110a18/windows/src)：Register、CandidateListUIPresenter、CandidateUiLessPolicy；最新正式版 v0.14.1，本次只核查上述接入文件
 - Microsoft：[UI-less 模式](https://learn.microsoft.com/en-us/windows/win32/tsf/uiless-mode-overview)、[线程激活与能力过滤](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfthreadmgrex-activateex)、[输入法激活标志](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itftextinputprocessorex-activateex)
@@ -55,8 +56,10 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《
 
 `windows/tsf/tests/dll.rs` 直接载入真实 DLL，在不初始化 COM 的私有桌面线程激活和停用；仅替代系统注册边界。另保留真实 RichEdit 的 TSF 输入测试。真实服务进程的逐键和后台词库操作测试位于 `tests/windows/test_input_performance.py`。
 
-`windows/tsf/src/imm/tests.rs` 在私有桌面创建真实 HIMC，驱动生产 IME 入口和真实引擎，通过应用收到的 `WM_IME_COMPOSITION` 与 `ImmGetCompositionStringW` 核对中文结果。覆盖连续输入、取消、失焦、上下文隔离、模式切换、候选查询、窗口矩形及点击区域。DLL 测试检查旧式导出；安装测试在临时注册表键验证空闲布局分配、重复登记及其他输入法保留。安装包检查验证 IME 驱动类型及中文语言资源。
+`windows/tsf/src/service/prediction_tests/typing.rs` 与 `uiless.rs` 使用真实 TSF 编辑会话，覆盖拒绝同步写入、延迟写入后失焦、写入完成后报错，以及宿主接管候选时的中文上屏。两种架构均运行 TSF 测试。安装测试执行真实 NSIS 钩子，仅替代提权和服务进程边界；覆盖清理顺序、失败中止与重复升级。临时注册表键测试核对精确清理、重复清理及其他输入法保留。
 
-未安装或激活用户的输入法，因此自动测试不覆盖系统实际装载新键盘布局，也不覆盖《NBA2KOnline》0.98.271 和《魔兽争霸 III》1.27。具体游戏的全屏渲染、反作弊、权限及高级文档编辑仍需现场验证；不能把接口测试通过写成两款游戏已实测通过。
+未安装或激活用户的输入法，因此自动测试不覆盖实际机器升级与游戏装载，也不覆盖《NBA2KOnline》0.98.271 和《魔兽争霸 III》1.27。两款游戏仍需现场复测；不能把接口测试通过写成游戏已实测通过。
+
+`%LOCALAPPDATA%\FreeType\logs\tsf.log` 记录程序名、位数、激活开始和完成，以及最终编辑请求失败。日志不记录输入内容，也不增加逐键磁盘写入。游戏仍失败时，可用对应进程的这些记录区分激活与文档写入问题；日志缺失也可能是宿主不允许写文件，不能单独证明组件没有装载。
 
 基础接口已补齐也不能保证所有应用兼容。后续兼容修复应先记录失败发生在激活、按键、组字、候选或上屏哪一段，再用该段的标准契约回归，避免仅添加程序名例外。

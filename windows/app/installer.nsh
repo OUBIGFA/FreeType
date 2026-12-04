@@ -1,7 +1,7 @@
 ; FreeType 安装器钩子（mygo 生成的 NSIS 安装器会包含本文件，放在 MUI2.nsh 和各语言之后）。
 ;
 ; 安装器按当前用户安装、不要管理员权限；只有注册系统输入法这一步用 runas 单独提权，
-; 由 bin\FreeTypeServer.exe --register-tsf 把输入法 DLL 放进 Program Files 并注册。
+; 由 bin\FreeTypeServer.exe --register-tsf 把输入法 DLL 放进系统 IME 目录并注册。
 ;
 ; 安装器的语言跟随系统显示语言（简体中文、繁体中文、英文，见 locales\）；
 ; 下面自己的提示也按这三种语言各写一份。
@@ -40,6 +40,10 @@ LangString FT_CLEANUP_FAILED ${LANG_ENGLISH} "Update completed； some old sourc
 LangString FT_ENABLE_FAILED ${LANG_SIMPCHINESE} "无法加入当前用户的输入法列表；安装未完成；请重试安装，仍失败时查看服务日志"
 LangString FT_ENABLE_FAILED ${LANG_TRADCHINESE} "無法加入目前使用者的輸入法清單；安裝未完成；請重試安裝，仍失敗時查看服務日誌"
 LangString FT_ENABLE_FAILED ${LANG_ENGLISH} "Cannot add FreeType to this user's input method list； setup is incomplete； run setup again； if it fails, check the service log"
+
+LangString FT_LEGACY_FAILED ${LANG_SIMPCHINESE} "无法移出旧兼容输入法项；安装未完成；请重试安装，仍失败时查看服务日志"
+LangString FT_LEGACY_FAILED ${LANG_TRADCHINESE} "無法移出舊相容輸入法項目；安裝未完成；請重試安裝，仍失敗時查看服務日誌"
+LangString FT_LEGACY_FAILED ${LANG_ENGLISH} "Cannot remove the old compatibility input method； setup is incomplete； run setup again； if it fails, check the service log"
 
 LangString FT_DISABLE_FAILED ${LANG_SIMPCHINESE} "无法移出当前用户的输入法列表；卸载已停止，程序和用户数据已保留；请运行安装器修复后再卸载"
 LangString FT_DISABLE_FAILED ${LANG_TRADCHINESE} "無法移出目前使用者的輸入法清單；解除安裝已停止，程式和使用者資料已保留；請執行安裝程式修復後再解除安裝"
@@ -178,6 +182,15 @@ FunctionEnd
 
 !macro customInstall
   InitPluginsDir
+  ; Remove the installing user's duplicate before elevation deletes its machine
+  ; layout key. Running this under runas would target the wrong account.
+  nsExec::Exec '"$INSTDIR\bin\FreeTypeServer.exe" --remove-legacy-user'
+  Pop $0
+  StrCmp $0 "0" legacy_removed
+    MessageBox MB_ICONSTOP|MB_OK "$(FT_LEGACY_FAILED)" /SD IDOK
+    SetErrorLevel 9
+    Quit
+  legacy_removed:
   ; 旧版在安装目录留下的默认词库快照（约 100 MB）；现在默认词库改用编译索引，不再读它。
   Delete "$INSTDIR\data\lexicon.tsv.wcache"
   Delete "$PLUGINSDIR\freetype-register.ok"

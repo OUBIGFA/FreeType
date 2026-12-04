@@ -73,6 +73,12 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
 
 impl ITfTextInputProcessorEx_Impl for TextService_Impl {
     fn ActivateEx(&self, ptim: Ref<ITfThreadMgr>, tid: u32, flags: u32) -> Result<()> {
+        // Diagnose loader/activation failures without recording keys or text.
+        // Activation only: no per-key disk work is added to the input path.
+        crate::log::write(
+            "开始激活输入服务",
+            &format!("{} 位 flags=0x{flags:x}", usize::BITS),
+        );
         let thread_mgr = ptim.ok()?.clone();
         let key_sink: ITfKeyEventSink = self.to_interface();
         let thread_sink: ITfThreadMgrEventSink = self.to_interface();
@@ -138,6 +144,7 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
         if let Some(focus) = focus {
             on_focus(&self.state, Some(&focus));
         }
+        crate::log::write("输入服务已激活", "按键与候选接口已连接");
         Ok(())
     }
 }

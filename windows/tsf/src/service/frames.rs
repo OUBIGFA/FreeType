@@ -385,9 +385,25 @@ pub(super) fn apply(
         pair::commit_prepared(state, pair, shared, client_id);
         return;
     }
-    if sync {
+    let entered = Rc::new(std::cell::Cell::new(false));
+    let generation = state.borrow().generation;
+    let submit = |flags, show: bool| {
         let (state2, context2, frame2) = (state.clone(), context.clone(), shared.clone());
-        edit(context, client_id, true, move |ec| {
+        let ran = entered.clone();
+        request_edit(context, client_id, flags, move |ec| {
+            ran.set(true);
+            // A queued write belongs to the focus that accepted the key. Never
+            // revive its composition after switching fields or deactivating.
+            let current = state2.borrow();
+            if current.generation != generation
+                || !current
+                    .context
+                    .as_ref()
+                    .is_some_and(|live| same_object(live, &context2))
+            {
+                return Ok(());
+            }
+            drop(current);
             let result = apply_document(&state2, &context2, &frame2, ec);
             if let Err(error) = &result {
                 crate::log::write("更新文档失败", &error.to_string());
@@ -397,24 +413,35 @@ pub(super) fn apply(
             } else {
                 caret_back(&state2, &frame2);
             }
+            if show {
+                show_window(&state2, &frame2);
+            }
             result
-        });
-        show_window(state, &shared);
+        })
+    };
+    let mut deferred = !sync;
+    let mut result = if sync {
+        submit(TF_ES_SYNC | TF_ES_READWRITE, false)
     } else {
-        // 异步：编辑会话里改完文档再摆候选窗
-        let (state2, context2, frame2) = (state.clone(), context.clone(), shared.clone());
-        let generation = state.borrow().generation;
-        edit(context, client_id, false, move |ec| {
-            if state2.borrow().generation != generation {
-                return Ok(());
+        submit(TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, true)
+    };
+    // Weasel uses ASYNCDONTCARE for composition updates. Some hosts reject a
+    // synchronous lock, so allow TSF to schedule it instead of dropping the key.
+    // As in pair::commit_prepared, a callback that already ran must never replay.
+    if sync && result.is_err() && !entered.get() {
+        deferred = true;
+        result = submit(TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, true);
+    }
+    if !deferred && state.borrow().generation == generation {
+        show_window(state, &shared);
+    }
+    if let Err(error) = result {
+        if !entered.get() {
+            crate::log::write("请求更新文档失败", &error.to_string());
+            if shared.undo_learning {
+                let _ = call(state, &Request::UndoCommitLearning);
             }
-            let result = apply_document(&state2, &context2, &frame2, ec);
-            if result.is_ok() {
-                caret_back(&state2, &frame2);
-            }
-            show_window(&state2, &frame2);
-            result
-        });
+        }
     }
 }
 

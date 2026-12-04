@@ -224,9 +224,8 @@ if (-not $SkipTests) {
     $env:FREETYPE_TEST_INPUT_TOOLS = $Data
     Invoke-Native cargo @('test', '--locked', '-p', 'wowtype-core', '--no-default-features')
     Invoke-Native cargo @('test', '--locked', '-p', 'freetype-protocol', '-p', 'freetype-server', '-p', 'freetype-tsf')
-    # Legacy games use the 32-bit loader and IMM ABI; cross-compilation alone
-    # cannot detect missing exports, struct layout or runtime message failures.
-    Invoke-Native cargo @('test', '--locked', '-p', 'freetype-tsf', '--target', 'i686-pc-windows-msvc', 'legacy')
+    # Exercise real TSF editing, UI-less hosts and DLL loading at both bitnesses.
+    Invoke-Native cargo @('test', '--locked', '-p', 'freetype-tsf', '--target', 'i686-pc-windows-msvc')
     Invoke-Native go @('vet', './...') $AppDir
     Invoke-Native go @('test', './...') $AppDir
 }

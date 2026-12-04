@@ -43,10 +43,12 @@ pub fn write(kind: &'static str, detail: &str) {
         }
         map.insert(kind, now);
     }
-    let dir = if cfg!(test) {
-        // Failure regressions must not append to the installed input method's
-        // log. Keep their diagnostics with the other disposable test data.
-        std::env::var_os("FREETYPE_TEST_TEMP")
+    // DLL integration tests load the production image (without cfg(test)).
+    // Honour their explicit private directory as well as Rust unit tests.
+    let test_directory = std::env::var_os("FREETYPE_TEST_TEMP");
+    let testing = cfg!(test) || test_directory.is_some();
+    let dir = if testing {
+        test_directory
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
                 std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../_temp/tsf-tests")
@@ -62,7 +64,7 @@ pub fn write(kind: &'static str, detail: &str) {
     };
     // 卸载以后，还开着的应用里仍载着这个 DLL，连不上服务进程会来记日志：
     // 不把卸载器删掉的目录再建回来
-    if !cfg!(test) && !dir.is_dir() && !crate::client::installed() {
+    if !testing && !dir.is_dir() && !crate::client::installed() {
         return;
     }
     if std::fs::create_dir_all(&dir).is_err() {

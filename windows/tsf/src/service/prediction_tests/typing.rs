@@ -2,6 +2,125 @@
 use super::*;
 
 #[test]
+fn host_requiring_async_edits_receives_ordinary_typing_and_commit() {
+    in_editor(|editor, state, keys| unsafe {
+        use_test_host(&state);
+        editor.store.deny_sync_write.set(true);
+        for key in b"CESHI " {
+            assert!(keys
+                .OnTestKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(keys
+                .OnKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            super::super::richedit_tests::pump();
+        }
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "测试",
+            "an accepted key must survive a host that refuses synchronous writes"
+        );
+        assert!(state.borrow().composition.is_none());
+    });
+}
+
+#[test]
+fn asynchronous_typing_preserves_candidate_window_and_click_geometry() {
+    let mut baseline = None;
+    for deferred in [false, true] {
+        in_editor(|editor, state, keys| unsafe {
+            use_test_host(&state);
+            editor.store.deny_sync_write.set(deferred);
+            editor.store.extent.set(Some(RECT {
+                left: 260,
+                top: 160,
+                right: 262,
+                bottom: 182,
+            }));
+            let mut geometry = Vec::new();
+            for key in b"CESHI" {
+                assert!(keys
+                    .OnTestKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                assert!(keys
+                    .OnKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                super::super::richedit_tests::pump();
+                geometry.push(crate::ui::render_tests::candidate_geometry(
+                    state.borrow().window.as_ref().unwrap(),
+                ));
+            }
+            if let Some(expected) = &baseline {
+                assert_eq!(
+                    &geometry, expected,
+                    "deferred edits must keep the same candidate rows and hit areas"
+                );
+            } else {
+                baseline = Some(geometry);
+            }
+        });
+    }
+}
+
+#[test]
+fn delayed_typing_does_not_reopen_composition_after_focus_loss() {
+    in_editor(|editor, state, keys| unsafe {
+        use_test_host(&state);
+        editor.store.deny_sync_write.set(true);
+        editor.store.defer_write.set(true);
+        assert!(keys
+            .OnKeyDown(&editor.context, WPARAM(b'C' as usize), LPARAM(0))
+            .unwrap()
+            .as_bool());
+        super::super::richedit_tests::pump();
+        let pending = editor
+            .store
+            .pending_write
+            .take()
+            .expect("host postponed the write");
+        assert!(editor.store.text.borrow().is_empty());
+        on_focus(&state, None);
+        editor.store.defer_write.set(false);
+        editor
+            .store
+            .as_interface::<ITextStoreACP>()
+            .RequestLock(pending)
+            .unwrap()
+            .ok()
+            .unwrap();
+        super::super::richedit_tests::pump();
+        assert!(editor.store.text.borrow().is_empty());
+        assert!(state.borrow().composition.is_none());
+        assert!(!state.borrow().window.as_ref().unwrap().visible());
+    });
+}
+
+#[test]
+fn host_error_after_a_completed_write_does_not_duplicate_the_commit() {
+    in_editor(|editor, state, _| {
+        editor.store.fail_completed_write.set(true);
+        apply(
+            &state,
+            Some(&editor.context),
+            Frame {
+                commit: Some("测试".into()),
+                ..Frame::default()
+            },
+            true,
+        );
+        super::super::richedit_tests::pump();
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "测试"
+        );
+    });
+}
+
+#[test]
 fn ctrl_space_next_press_switches_even_when_the_host_omits_key_up() {
     in_editor(|editor, state, sink| unsafe {
         enable_ctrl_space(&state);

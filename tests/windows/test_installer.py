@@ -39,13 +39,13 @@ class InstallerPreparationTests(unittest.TestCase):
             ' if (args.Length > 0 && args[0] == "--stop") {'
             ' System.IO.File.WriteAllText(System.IO.Path.Combine('
             ' System.AppDomain.CurrentDomain.BaseDirectory, "stop-requested.txt"), "requested"); return 0; }'
-            ' if (args.Length > 0 && (args[0] == "--enable" || args[0] == "--disable" || args[0] == "--unregister-tsf" || args[0] == "--start-and-check")) {'
+            ' if (args.Length > 0 && (args[0] == "--enable" || args[0] == "--disable" || args[0] == "--unregister-tsf" || args[0] == "--register-tsf" || args[0] == "--remove-legacy-user" || args[0] == "--start-and-check")) {'
             ' System.IO.File.AppendAllText(System.IO.Path.Combine('
             ' System.AppDomain.CurrentDomain.BaseDirectory, "setup-calls.txt"), args[0] + "\\n");'
-            ' string variable = args[0] == "--enable" ? "ENABLE" : args[0] == "--disable" ? "DISABLE" : args[0] == "--start-and-check" ? "START" : "UNREGISTER";'
+            ' string variable = args[0] == "--enable" ? "ENABLE" : args[0] == "--disable" ? "DISABLE" : args[0] == "--start-and-check" ? "START" : args[0] == "--register-tsf" ? "REGISTER" : args[0] == "--remove-legacy-user" ? "LEGACY" : "UNREGISTER";'
             ' int code = int.Parse(System.Environment.GetEnvironmentVariable("FREETYPE_TEST_" + variable + "_EXIT") ?? "0");'
             ' int marker = System.Array.IndexOf(args, "--marker");'
-            ' if (code == 0 && args[0] == "--unregister-tsf" && marker >= 0 && marker + 1 < args.Length) {'
+            ' if (code == 0 && (args[0] == "--unregister-tsf" || args[0] == "--register-tsf") && marker >= 0 && marker + 1 < args.Length) {'
             ' System.IO.File.WriteAllText(args[marker + 1], "ok"); } return code; }'
             ' if (System.Environment.GetEnvironmentVariable("FREETYPE_INSTALL_COMPLETED") == "1") {'
             ' string name = args.Length > 0 ? "after-install.txt" : "finish-page.txt";'
@@ -300,6 +300,63 @@ class InstallerPreparationTests(unittest.TestCase):
                              environment={"FREETYPE_TEST_START_EXIT": "23"})
         self.assertFalse((self.target / "after-install.txt").exists())
         self.assertEqual(pending.read_text(encoding="utf-8"), "pending")
+
+    def run_install_migration(self, expected_code, expected_calls, *, environment=None, repeat=1):
+        import winreg
+
+        server = self.target / "bin/FreeTypeServer.exe"
+        server.parent.mkdir()
+        shutil.copyfile(self.fixture, server)
+        shutil.copyfile(self.fixture, self.target / "FreeType.exe")
+        registry = "Software\\FreeTypeInstallerTests-" + self.directory.name
+        include = self.directory / "installer.nsh"
+        content = INCLUDE.read_text(encoding="utf-8").replace(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Run", registry)
+        # Execute the production macro. Substitute only the UAC boundary, service
+        # and private startup key; never register an input method on this machine.
+        content = re.sub(
+            r'^(\s*)ExecShellWait "runas" ("[^"]+") ([\'\"])(.*?)\3 SW_HIDE$',
+            lambda match: match[1] + f"ExecWait '{match[2]} {match[4]}' $0",
+            content, flags=re.M)
+        include.write_text(content, encoding="utf-8-sig")
+        for name in ["prepare-install.ps1", "cleanup-install.ps1"]:
+            shutil.copyfile(INCLUDE.with_name(name), include.with_name(name))
+        installer = self.directory / "install.exe"
+        script = self.directory / "install.nsi"
+        script.write_text(
+            'Unicode true\nRequestExecutionLevel user\nSilentInstall silent\n'
+            f'Name "FreeType install migration test"\nOutFile "{installer}"\nInstallDir "{self.target}"\n'
+            '!include "MUI2.nsh"\n'
+            '!insertmacro MUI_LANGUAGE "SimpChinese"\n'
+            '!insertmacro MUI_LANGUAGE "TradChinese"\n'
+            '!insertmacro MUI_LANGUAGE "English"\n'
+            + self.guard_define + f'!include "{include}"\n'
+            'Section\n!insertmacro customInstall\nSectionEnd\n', encoding="utf-8-sig")
+        compiled = subprocess.run([str(self.compiler), "-V2", str(script)], capture_output=True, timeout=30)
+        self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+        try:
+            for _ in range(repeat):
+                pending = self.directory / "pending.json"
+                pending.write_text("pending", encoding="utf-8")
+                result = subprocess.run([str(installer), "/S"], capture_output=True, timeout=45,
+                                        env={**os.environ, **(environment or {})})
+                self.assertEqual(result.returncode, expected_code, result.stdout + result.stderr)
+                self.assertEqual(pending.exists(), expected_code != 0)
+            self.assertEqual((server.parent / "setup-calls.txt").read_text().splitlines(), expected_calls * repeat)
+        finally:
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, registry, winreg.KEY_WOW64_32KEY)
+            except FileNotFoundError:
+                pass
+
+    def test_upgrade_removes_legacy_user_before_registration_and_enables_only_after_success(self):
+        self.run_install_migration(0, ["--remove-legacy-user", "--register-tsf", "--enable", "--start-and-check"], repeat=2)
+
+    def test_legacy_user_removal_failure_stops_before_machine_registration(self):
+        self.run_install_migration(9, ["--remove-legacy-user"], environment={"FREETYPE_TEST_LEGACY_EXIT": "23"})
+
+    def test_registration_failure_keeps_pending_update_and_does_not_enable_or_start(self):
+        self.run_install_migration(3, ["--remove-legacy-user", "--register-tsf"], environment={"FREETYPE_TEST_REGISTER_EXIT": "23"})
 
     def run_uninstall(self, expected_code, expected_calls, *, cancelled=False, stale_marker=False, environment=None):
         import winreg

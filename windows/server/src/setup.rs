@@ -1,9 +1,10 @@
 //! 安装器调用的注册命令。
 //!
 //! - `--register-tsf <bin 目录>`（需要管理员）：把 x64、x86 两份输入法 DLL 复制到
-//!   `Program Files\FreeType`、`Program Files (x86)\FreeType`，注册 COM 类和 TSF 语言配置，
-//!   在 `HKLM\SOFTWARE\FreeType` 记下服务进程的位置。放进 Program Files 是为了让商店应用、
-//!   管理员进程也能加载输入法（用户目录里的 DLL 它们读不到或不信任）。
+//!   `%WINDIR%\System32\IME\FreeType`、`%WINDIR%\SysWOW64\IME\FreeType`，
+//!   注册 COM 类和 TSF 语言配置；服务进程的位置先写入 `HKLM\SOFTWARE\FreeType`。
+//!   部署方式参考清风 v0.121.0；普通 TSF 与游戏共用一个入口。
+//! - `--remove-legacy-user`：提权注册之前移出上次测试包增加的当前用户兼容入口。
 //! - `--unregister-tsf`（需要管理员）：注销并删掉上面的文件和注册表项。
 //! - `--enable` / `--disable`：把 FreeType 加进 / 移出当前用户的输入法列表。
 //!
@@ -61,7 +62,22 @@ pub(crate) fn program_files(x86: bool) -> PathBuf {
 }
 
 fn installed_dll(x86: bool) -> PathBuf {
-    let root = program_files(x86);
+    let current = component_in(&system_component_root(x86));
+    if current.exists() {
+        current
+    } else {
+        component_in(&program_files(x86))
+    }
+}
+
+fn system_component_root(x86: bool) -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
+        .join(if x86 { "SysWOW64" } else { "System32" })
+        .join("IME")
+        .join("FreeType")
+}
+
+fn component_in(root: &Path) -> PathBuf {
     std::fs::read_to_string(root.join("current.txt"))
         .ok()
         .filter(|revision| valid_revision(revision.trim()))
@@ -132,11 +148,12 @@ fn remove_file(path: &Path) -> Result<(), String> {
     let old = path.with_file_name(format!("{name}.old-{stamp}"));
     std::fs::rename(path, &old).map_err(|e| format!("无法替换 {}：{e}", path.display()))?;
     unsafe {
-        let _ = MoveFileExW(
+        MoveFileExW(
             &HSTRING::from(old.as_os_str()),
             PCWSTR::null(),
             MOVEFILE_DELAY_UNTIL_REBOOT,
-        );
+        )
+        .map_err(|e| format!("无法安排重启后清理 {}：{e}", old.display()))?;
     }
     Ok(())
 }
@@ -236,14 +253,17 @@ fn set_server_path(server: &Path) -> Result<(), String> {
 
 pub fn register_tsf(bin_dir: &Path) -> Result<(), String> {
     let previous_icon = crate::brand_icon::installed_icon()?;
-    let root64 = program_files(false);
-    let root86 = program_files(true);
+    let root64 = system_component_root(false);
+    let root86 = system_component_root(true);
     let (revision64, x64) = stage_component(&bin_dir.join(DLL_NAME), &root64)?;
     let (revision86, x86) = stage_component(&bin_dir.join("x86").join(DLL_NAME), &root86)?;
     // 系统输入法列表里显示的图标（DllRegisterServer 按 DLL 旁边的这个文件登记）
     for target in [&x64, &x86] {
         install_file(&bin_dir.join(ICON_NAME), &target.with_file_name(ICON_NAME))?;
     }
+    // Registration can activate a TIP immediately. Both bitnesses read the
+    // 64-bit machine key, so publish the server path before either registration.
+    set_server_path(&bin_dir.join("FreeTypeServer.exe"))?;
     call_dll(&x64, s!("DllRegisterServer"))?;
     regsvr32_x86(&x86, false)?;
     crate::brand_icon::register_installation_icon(
@@ -251,16 +271,24 @@ pub fn register_tsf(bin_dir: &Path) -> Result<(), String> {
         &bin_dir.join(ICON_NAME),
         previous_icon.as_deref(),
     )?;
-    set_server_path(&bin_dir.join("FreeTypeServer.exe"))?;
-    legacy::register(bin_dir)?;
+    legacy::unregister()?;
     // 两种架构全部可用后才通知现存组件切换；注册失败保留旧的发布指针。
     publish_component(&root64, &revision64)?;
-    publish_component(&root86, &revision86)
+    publish_component(&root86, &revision86)?;
+    // Running applications still watch their old Program Files root. Supply
+    // the new bytes there too only for an existing versioned installation;
+    // newly started hosts load the system copy through COM registration.
+    for (source, old_root) in [(&x64, program_files(false)), (&x86, program_files(true))] {
+        if old_root.join("current.txt").is_file() {
+            let (revision, _) = stage_component(source, &old_root)?;
+            publish_component(&old_root, &revision)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn unregister_tsf() -> Result<(), String> {
-    // Keep the ordinary installation usable if the legacy registration cannot
-    // be removed. The installer already disabled both user entries first.
+    // The installer has already removed the current user's legacy entry.
     legacy::unregister()?;
     let mut errors = Vec::new();
     let x64 = installed_dll(false);
@@ -275,7 +303,12 @@ pub fn unregister_tsf() -> Result<(), String> {
             errors.push(e);
         }
     }
-    for root in [program_files(false), program_files(true)] {
+    for root in [
+        system_component_root(false),
+        system_component_root(true),
+        program_files(false),
+        program_files(true),
+    ] {
         let mut components = vec![root.join(DLL_NAME)];
         if let Ok(entries) = std::fs::read_dir(root.join("versions")) {
             for entry in entries.flatten() {
@@ -389,6 +422,20 @@ pub fn tip_string() -> String {
 
 /// 加进 / 移出当前用户的输入法列表（input.dll 的 InstallLayoutOrTip）。
 pub fn enable_for_user(enable: bool) -> Result<(), String> {
+    remove_legacy_for_user()?;
+    update_user_tips(&[tip_string()], enable)
+}
+
+/// Must run as the installing user before elevated removal of the layout keys:
+/// those keys are the ownership evidence needed to remove the duplicate entry.
+pub fn remove_legacy_for_user() -> Result<(), String> {
+    update_user_tips(&legacy::user_tips()?, false)
+}
+
+fn update_user_tips(tips: &[String], enable: bool) -> Result<(), String> {
+    if tips.is_empty() {
+        return Ok(());
+    }
     const ILOT_UNINSTALL: u32 = 0x0000_0001;
     unsafe {
         let module = LoadLibraryW(&HSTRING::from("input.dll"))
@@ -397,8 +444,6 @@ pub fn enable_for_user(enable: bool) -> Result<(), String> {
             Some(f) => {
                 let f: extern "system" fn(PCWSTR, u32) -> i32 = std::mem::transmute(f);
                 let flags = if enable { 0 } else { ILOT_UNINSTALL };
-                let mut tips = vec![tip_string()];
-                tips.extend(legacy::user_tips()?);
                 let tip = HSTRING::from(tips.join(";"));
                 if f(PCWSTR(tip.as_ptr()), flags) != 0 {
                     Ok(())

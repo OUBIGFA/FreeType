@@ -1,14 +1,11 @@
-//! Register the traditional keyboard alongside TSF, as Weasel's stable IME
-//! installer does. Only exact FreeType-owned layout entries may be removed.
+//! Retire the duplicate IMM entry introduced by the first issue #37 test build.
+//! Discover ownership before deleting anything; never allocate another layout.
 use super::*;
 use windows::Win32::Foundation::ERROR_NO_MORE_ITEMS;
 use windows::Win32::System::Registry::*;
-use windows::Win32::UI::Input::Ime::ImmInstallIMEW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{UnloadKeyboardLayout, HKL};
 
 const IME_FILE: &str = "freetype_imm.ime";
 const LAYOUTS: &str = r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts";
-const NAME: &str = "FreeType 兼容";
 
 struct Key(HKEY);
 impl Drop for Key {
@@ -94,88 +91,6 @@ fn system_files() -> [PathBuf; 2] {
     ]
 }
 
-/// Weasel also registers the documented keyboard-layout values explicitly on
-/// systems where ImmInstallIME refuses a legacy IME. Allocate a free id; never
-/// replace an existing keyboard or assume that E0200804 belongs to us.
-fn register_layout(root: HKEY, path: &str) -> Result<String, String> {
-    if let Some(existing) = owned_layouts(root, path)?.into_iter().next() {
-        return Ok(existing);
-    }
-    let layouts = open(root, path, KEY_READ | KEY_WRITE)?;
-    for number in 0x20u32..=0xff {
-        let name = format!("{:08X}", 0xe0000804u32 | (number << 16));
-        let mut key = HKEY::default();
-        let mut disposition = REG_CREATE_KEY_DISPOSITION::default();
-        unsafe {
-            RegCreateKeyExW(
-                layouts.0,
-                &HSTRING::from(&name),
-                None,
-                None,
-                REG_OPTION_NON_VOLATILE,
-                KEY_WRITE,
-                None,
-                &mut key,
-                Some(&mut disposition),
-            )
-            .ok()
-        }
-        .map_err(|e| e.to_string())?;
-        let key = Key(key);
-        if disposition != REG_CREATED_NEW_KEY {
-            continue;
-        }
-        for (field, value) in [
-            ("Ime File", IME_FILE),
-            ("Layout File", "kbdus.dll"),
-            ("Layout Text", NAME),
-        ] {
-            let bytes: Vec<u8> = value
-                .encode_utf16()
-                .chain(Some(0))
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            unsafe {
-                RegSetValueExW(key.0, &HSTRING::from(field), None, REG_SZ, Some(&bytes)).ok()
-            }
-            .map_err(|e| format!("无法写入兼容键盘布局：{e}"))?;
-        }
-        return Ok(name);
-    }
-    Err("没有可供兼容输入法使用的键盘布局编号".into())
-}
-
-pub(super) fn register(bin: &Path) -> Result<(), String> {
-    let files = system_files();
-    // Both bitnesses use one layout id and the same basename in their native
-    // system directory. No second engine or independently built DLL is needed.
-    for (source, target) in [
-        (bin.join(DLL_NAME), &files[0]),
-        (bin.join("x86").join(DLL_NAME), &files[1]),
-    ] {
-        let existing = match std::fs::read(target) {
-            Ok(bytes) => Some(bytes),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("无法检查现有兼容组件：{error}")),
-        };
-        if Some(std::fs::read(&source).map_err(|e| e.to_string())?) != existing {
-            install_file(&source, target)?;
-        }
-    }
-    let layouts = owned_layouts(HKEY_LOCAL_MACHINE, LAYOUTS)?;
-    if layouts.is_empty() {
-        let layout =
-            unsafe { ImmInstallIMEW(&HSTRING::from(files[0].as_os_str()), &HSTRING::from(NAME)) };
-        if layout.is_invalid() {
-            register_layout(HKEY_LOCAL_MACHINE, LAYOUTS)?;
-        }
-    }
-    if owned_layouts(HKEY_LOCAL_MACHINE, LAYOUTS)?.is_empty() {
-        return Err("兼容输入组件登记后未找到键盘布局".into());
-    }
-    Ok(())
-}
-
 pub(super) fn user_tips() -> Result<Vec<String>, String> {
     Ok(owned_layouts(HKEY_LOCAL_MACHINE, LAYOUTS)?
         .iter()
@@ -183,23 +98,17 @@ pub(super) fn user_tips() -> Result<Vec<String>, String> {
         .collect())
 }
 
-pub(super) fn unregister() -> Result<(), String> {
-    let layouts = owned_layouts(HKEY_LOCAL_MACHINE, LAYOUTS)?;
-    for name in layouts {
-        let id = u32::from_str_radix(&name, 16).map_err(|e| e.to_string())?;
-        // Other processes can keep the old module mapped until they exit.
-        unsafe {
-            let _ = UnloadKeyboardLayout(HKL(id as usize as *mut _));
-        }
-        unsafe {
-            RegDeleteTreeW(
-                HKEY_LOCAL_MACHINE,
-                &HSTRING::from(format!(r"{LAYOUTS}\{name}")),
-            )
-            .ok()
-        }
-        .map_err(|e| format!("无法移除兼容输入登记：{e}"))?;
+fn remove_layouts(root: HKEY, path: &str) -> Result<(), String> {
+    for name in owned_layouts(root, path)? {
+        unsafe { RegDeleteTreeW(root, &HSTRING::from(format!(r"{path}\{name}"))).ok() }
+            .map_err(|e| format!("无法移除兼容输入登记：{e}"))?;
     }
+    Ok(())
+}
+
+pub(super) fn unregister() -> Result<(), String> {
+    remove_layouts(HKEY_LOCAL_MACHINE, LAYOUTS)?;
+    // Existing processes may keep the retired DLL mapped until they exit.
     for file in system_files() {
         remove_file(&file)?;
     }
@@ -211,7 +120,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_discovery_preserves_other_imes_and_reuses_our_existing_id() {
+    fn retiring_legacy_layouts_removes_only_owned_entries_and_is_idempotent() {
         let path = format!(
             r"Software\FreeType-setup-test-{}-{}",
             std::process::id(),
@@ -255,85 +164,26 @@ mod tests {
         };
         create("E0200804", "another.ime");
         create("E0210804", "FREETYPE_IMM.IME");
+        create("E0230804", IME_FILE);
         create("E0220404", IME_FILE);
         create("00000804", IME_FILE);
-        let result = owned_layouts(HKEY_CURRENT_USER, &path);
         assert_eq!(
-            register_layout(HKEY_CURRENT_USER, &path).unwrap(),
-            "E0210804"
+            owned_layouts(HKEY_CURRENT_USER, &path).unwrap(),
+            vec!["E0210804", "E0230804"]
         );
+        remove_layouts(HKEY_CURRENT_USER, &path).unwrap();
+        remove_layouts(HKEY_CURRENT_USER, &path).unwrap();
+        assert!(owned_layouts(HKEY_CURRENT_USER, &path).unwrap().is_empty());
+        for name in ["E0200804", "E0220404", "00000804"] {
+            assert!(open(HKEY_CURRENT_USER, &format!(r"{path}\{name}"), KEY_READ).is_ok());
+        }
+        for name in ["E0210804", "E0230804"] {
+            assert!(open(HKEY_CURRENT_USER, &format!(r"{path}\{name}"), KEY_READ).is_err());
+        }
         unsafe {
             RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(path))
                 .ok()
                 .unwrap();
         }
-        assert_eq!(result.unwrap(), vec!["E0210804"]);
-    }
-
-    #[test]
-    fn explicit_legacy_registration_allocates_free_layout_and_is_idempotent() {
-        let path = format!(
-            r"Software\FreeType-legacy-install-test-{}",
-            std::process::id()
-        );
-        let mut key = HKEY::default();
-        unsafe {
-            RegCreateKeyExW(
-                HKEY_CURRENT_USER,
-                &HSTRING::from(format!(r"{path}\E0200804")),
-                None,
-                None,
-                REG_OPTION_NON_VOLATILE,
-                KEY_WRITE,
-                None,
-                &mut key,
-                None,
-            )
-            .ok()
-            .unwrap();
-            let bytes: Vec<u8> = "another.ime"
-                .encode_utf16()
-                .chain(Some(0))
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            RegSetValueExW(
-                key,
-                windows::core::w!("Ime File"),
-                None,
-                REG_SZ,
-                Some(&bytes),
-            )
-            .ok()
-            .unwrap();
-            RegCloseKey(key).ok().unwrap();
-        }
-        let result = (|| {
-            let first = register_layout(HKEY_CURRENT_USER, &path)?;
-            let second = register_layout(HKEY_CURRENT_USER, &path)?;
-            let other = open(HKEY_CURRENT_USER, &format!(r"{path}\E0200804"), KEY_READ)?;
-            let ours = open(HKEY_CURRENT_USER, &format!(r"{path}\{first}"), KEY_READ)?;
-            Ok::<_, String>((
-                first,
-                second,
-                string(other.0, "Ime File")?,
-                string(ours.0, "Layout File")?,
-                string(ours.0, "Layout Text")?,
-            ))
-        })();
-        unsafe {
-            RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(path))
-                .ok()
-                .unwrap();
-        }
-        assert_eq!(
-            result.unwrap(),
-            (
-                "E0210804".into(),
-                "E0210804".into(),
-                Some("another.ime".into()),
-                Some("kbdus.dll".into()),
-                Some("FreeType 兼容".into())
-            )
-        );
     }
 }

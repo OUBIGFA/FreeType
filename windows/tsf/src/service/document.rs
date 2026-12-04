@@ -40,20 +40,6 @@ pub(super) fn request_edit(
     unsafe { context.RequestEditSession(client_id, &session, flags)?.ok() }
 }
 
-pub(super) fn edit(
-    context: &ITfContext,
-    client_id: u32,
-    sync: bool,
-    action: impl FnOnce(u32) -> Result<()> + 'static,
-) {
-    let flags = if sync {
-        TF_ES_SYNC | TF_ES_READWRITE
-    } else {
-        TF_ES_ASYNCDONTCARE | TF_ES_READWRITE
-    };
-    edit_with(context, client_id, flags, action);
-}
-
 pub(super) fn set_selection(context: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
     let selection = TF_SELECTION {
         range: ManuallyDrop::new(Some(range.clone())),

@@ -55,9 +55,8 @@ class ReleaseResourceTests(unittest.TestCase):
                 self.assertTrue(version["Description"])
                 self.assertTrue(version["Original"])
 
-    def test_input_components_have_the_ime_driver_resource_and_chinese_language(self):
-        # ImmInstallIME validates the PE resource before it calls ImeInquire.
-        # A loadable COM DLL alone is therefore insufficient for old games.
+    def test_input_components_are_tsf_dlls(self):
+        # The single TSF component no longer registers a second IMM driver.
         import ctypes
         from ctypes import wintypes
         version = ctypes.WinDLL("version", use_last_error=True)
@@ -77,10 +76,10 @@ class ReleaseResourceTests(unittest.TestCase):
                 self.assertTrue(version.VerQueryValueW(data, "\\", ctypes.byref(pointer), ctypes.byref(length)))
                 fixed = ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD))
                 self.assertEqual(fixed[0], 0xFEEF04BD)
-                self.assertEqual((fixed[9], fixed[10]), (3, 11))  # VFT_DRV / VFT2_DRV_INPUTMETHOD
+                self.assertEqual((fixed[9], fixed[10]), (2, 0))  # VFT_DLL / no subtype
                 self.assertTrue(version.VerQueryValueW(data, "\\VarFileInfo\\Translation", ctypes.byref(pointer), ctypes.byref(length)))
                 translation = ctypes.cast(pointer, ctypes.POINTER(wintypes.WORD))
-                self.assertEqual((translation[0], translation[1]), (0x0804, 1200))
+                self.assertEqual((translation[0], translation[1]), (0x0409, 1200))
 
     def test_installer_payload_contains_notices_and_hashed_license_files(self):
         self.assertTrue((self.stage / "THIRD-PARTY-NOTICES.txt").is_file())

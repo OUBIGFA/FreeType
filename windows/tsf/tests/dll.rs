@@ -28,39 +28,6 @@ fn dll_path() -> std::path::PathBuf {
 }
 
 #[test]
-fn legacy_ime_loader_can_query_the_same_input_component() {
-    let _primary = PRIMARY_DLL.lock().unwrap();
-    unsafe {
-        use windows::Win32::UI::Input::Ime::{IMEINFO, IME_PROP_UNICODE};
-        let module = LoadLibraryW(&HSTRING::from(dll_path().as_os_str())).unwrap();
-        let inquire = GetProcAddress(module, windows::core::s!("ImeInquire"));
-        assert!(
-            inquire.is_some(),
-            "IMM32 games need the IME entry point before any TSF callback"
-        );
-        let inquire: unsafe extern "system" fn(*mut IMEINFO, *mut u16, u32) -> windows::core::BOOL =
-            std::mem::transmute(inquire.unwrap());
-        let mut info = IMEINFO::default();
-        let mut class = [0u16; 64];
-        assert!(inquire(&mut info, class.as_mut_ptr(), 0).as_bool());
-        assert_ne!(info.fdwProperty & IME_PROP_UNICODE, 0);
-        assert_ne!(class[0], 0);
-        for export in [
-            "ImeSelect",
-            "ImeProcessKey",
-            "ImeToAsciiEx",
-            "ImeSetActiveContext",
-            "NotifyIME",
-            "ImeDestroy",
-        ] {
-            let export = std::ffi::CString::new(export).unwrap();
-            assert!(GetProcAddress(module, windows::core::PCSTR(export.as_ptr().cast())).is_some());
-        }
-        FreeLibrary(module).unwrap();
-    }
-}
-
-#[test]
 fn class_factory_creates_text_service() {
     let _primary = PRIMARY_DLL.lock().unwrap();
     unsafe {
