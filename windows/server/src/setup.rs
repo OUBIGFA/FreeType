@@ -28,6 +28,7 @@ use windows::Win32::System::Registry::{
 
 const DLL_NAME: &str = "freetype_tsf.dll";
 const ICON_NAME: &str = "freetype.ico";
+mod legacy;
 pub const REGISTRY_KEY: &str = r"SOFTWARE\FreeType";
 
 /// 提权调用拿不到退出码；只在操作成功后创建本次私有目录中的标记，不覆盖已有文件。
@@ -251,12 +252,16 @@ pub fn register_tsf(bin_dir: &Path) -> Result<(), String> {
         previous_icon.as_deref(),
     )?;
     set_server_path(&bin_dir.join("FreeTypeServer.exe"))?;
+    legacy::register(bin_dir)?;
     // 两种架构全部可用后才通知现存组件切换；注册失败保留旧的发布指针。
     publish_component(&root64, &revision64)?;
     publish_component(&root86, &revision86)
 }
 
 pub fn unregister_tsf() -> Result<(), String> {
+    // Keep the ordinary installation usable if the legacy registration cannot
+    // be removed. The installer already disabled both user entries first.
+    legacy::unregister()?;
     let mut errors = Vec::new();
     let x64 = installed_dll(false);
     let x86 = installed_dll(true);
@@ -392,7 +397,9 @@ pub fn enable_for_user(enable: bool) -> Result<(), String> {
             Some(f) => {
                 let f: extern "system" fn(PCWSTR, u32) -> i32 = std::mem::transmute(f);
                 let flags = if enable { 0 } else { ILOT_UNINSTALL };
-                let tip = HSTRING::from(tip_string());
+                let mut tips = vec![tip_string()];
+                tips.extend(legacy::user_tips()?);
+                let tip = HSTRING::from(tips.join(";"));
                 if f(PCWSTR(tip.as_ptr()), flags) != 0 {
                     Ok(())
                 } else {

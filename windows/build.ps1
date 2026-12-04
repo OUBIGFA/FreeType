@@ -208,6 +208,9 @@ if ($Version -ne '0.0.1') {
 $env:FREETYPE_BUILD_VERSION = $Version
 $env:FREETYPE_BUILD_APP = $AppDir
 
+# Install the target before either its runtime tests or a test-free package build.
+Invoke-Native rustup @('target', 'add', 'i686-pc-windows-msvc')
+
 if (-not $SkipTests) {
     Step 'Checking source formatting'
     # 统一格式让并行修改的差异只含实际改动；格式不符时先运行 cargo fmt --all 与 gofmt -w。
@@ -221,6 +224,9 @@ if (-not $SkipTests) {
     $env:FREETYPE_TEST_INPUT_TOOLS = $Data
     Invoke-Native cargo @('test', '--locked', '-p', 'wowtype-core', '--no-default-features')
     Invoke-Native cargo @('test', '--locked', '-p', 'freetype-protocol', '-p', 'freetype-server', '-p', 'freetype-tsf')
+    # Legacy games use the 32-bit loader and IMM ABI; cross-compilation alone
+    # cannot detect missing exports, struct layout or runtime message failures.
+    Invoke-Native cargo @('test', '--locked', '-p', 'freetype-tsf', '--target', 'i686-pc-windows-msvc', 'legacy')
     Invoke-Native go @('vet', './...') $AppDir
     Invoke-Native go @('test', './...') $AppDir
 }
@@ -228,7 +234,6 @@ if (-not $SkipTests) {
 Step 'Building Rust components'
 Invoke-Native python @('-X', 'utf8', 'tools/build_enhancement.py')
 Invoke-Native cargo @('build', '--locked', '--release', '-p', 'freetype-server', '-p', 'freetype-tsf')
-Invoke-Native rustup @('target', 'add', 'i686-pc-windows-msvc')
 Invoke-Native cargo @('build', '--locked', '--release', '-p', 'freetype-tsf', '--target', 'i686-pc-windows-msvc')
 
 Step 'Staging app resources'

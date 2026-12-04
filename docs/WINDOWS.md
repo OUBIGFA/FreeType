@@ -20,7 +20,7 @@ flowchart LR
 
 管道名为 `\\.\pipe\FreeType-<当前用户 SID>`。访问控制允许当前用户、SYSTEM 和应用容器读写，完整性标签为低，商店应用和浏览器沙箱里的输入法也能连上。
 
-应用可以通过标准 TSF 候选接口接管候选显示，FreeType 同时支持无 COM 初始化的输入线程。普通应用继续使用原候选窗；兼容机制、成熟输入法对照及游戏验证限制见 [Windows 输入接入与兼容范围](WINDOWS-INPUT.md)。
+应用可以通过标准 TSF 候选接口接管候选显示，FreeType 同时支持无 COM 初始化的输入线程。旧游戏可选择安装器登记的「FreeType 兼容」入口，使用 IMM32；两种入口共用现有引擎和候选窗。兼容机制、操作方式、成熟输入法对照及游戏验证限制见 [Windows 输入接入与兼容范围](WINDOWS-INPUT.md)。
 
 固定安装包在构建时生成 `data/lexicon.ftd`，只携带预编译索引，原始 `lexicon.tsv` 留作本地构建输入和独立来源重建产物。索引保留完整默认词库、候选顺序和词频精度，复用现有 TSV 解析与词频估算，并用 `fst` 和 `memmap2` 进行只读映射。FTD2 对记录长度和候选位置使用变长整数及有符号差值编码，相同词频先验共用精确浮点值；仍能读取旧 FTD1。全拼、简拼、模糊音、补全和上屏联想共用同一文件。安装或更新后首次启动完整校验索引 CRC，通过后将索引的大小和修改时间记在 `%LOCALAPPDATA%\FreeType\cache\lexicon.verified`；文件未变化时只检查文件头和边界。原地损坏且修改时间不变仍不会被发现。自定义 TSV 和旧安装的文本回退继续受支持。词级语言模型 `words.lm` 同样只读映射。做法参考 [Rime 的静态词库映射](https://github.com/rime/librime/blob/master/src/rime/dict/mapped_file.cc)。
 

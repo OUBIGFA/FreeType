@@ -193,6 +193,19 @@ class RepositoryCheckTests(unittest.TestCase):
         self.assertIn("machine-private path", result.stdout + result.stderr)
         self.assertNotIn(private_path, result.stdout + result.stderr)
 
+    def test_public_url_path_named_home_does_not_hide_a_real_private_path(self):
+        public = "https://github.com/rime/" + "home/issues/744"
+        self.write("references/source.md", f"[Source]({public})\n")
+        self.git("add", ".")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for private in ["/home/" + "PrivatePerson/work", "file:///Users/" + "PrivatePerson/work",
+                        "https://example.test/?path=C:" + "/Users/" + "PrivatePerson/work"]:
+            with self.subTest(kind=private.split(":", 1)[0]):
+                self.write("references/source.md", f"[Source]({public}) {private}\n")
+                self.git("add", ".")
+                self.assert_rejected("machine-private path")
+
     def test_invalid_utf8_json_bom_and_nul_are_rejected(self):
         for content, marker in (
             (b"\xff", "UTF-8"), (b"{bad}\n", "invalid JSON"),

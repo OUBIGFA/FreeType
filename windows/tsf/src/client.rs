@@ -54,6 +54,7 @@ pub struct Client {
     connection: Option<Connection>,
     last_spawn: Option<u64>,
     session: bool,
+    legacy_input: bool,
     timeout_ms: u32,
 }
 
@@ -253,7 +254,15 @@ impl Client {
             connection: None,
             last_spawn: None,
             session: true,
+            legacy_input: false,
             timeout_ms: TIMEOUT_MS,
+        }
+    }
+
+    pub fn for_legacy_input() -> Self {
+        Self {
+            legacy_input: true,
+            ..Self::new()
         }
     }
 
@@ -313,6 +322,15 @@ impl Client {
                 );
                 match hello {
                     Ok(r) if r.ok => {
+                        if self.legacy_input {
+                            match conn.call(&Request::LegacyInput, deadline) {
+                                Ok(response) if response.ok => {}
+                                other => {
+                                    crate::log::write("兼容输入握手失败", &format!("{other:?}"));
+                                    return false;
+                                }
+                            }
+                        }
                         self.connection = Some(conn);
                         true
                     }

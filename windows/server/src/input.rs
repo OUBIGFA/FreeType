@@ -98,6 +98,9 @@ pub struct Out {
 
 #[derive(Clone)]
 pub struct ClientState {
+    /// Pure IMM32 hosts expose composition/result strings, not editable ranges.
+    /// Never request caret relocation or replacement of already committed text.
+    pub legacy_input: bool,
     pub session: Session<'static>,
     /// 这个输入框里光标前的字（上屏的字，或 DLL 读到的）。
     pub context: String,
@@ -236,6 +239,7 @@ impl ClientState {
         session.set_engine(engine);
         session.configure(session_config(config));
         Self {
+            legacy_input: false,
             session,
             context: String::new(),
             reported_context: None,
@@ -359,7 +363,8 @@ impl ClientState {
         };
         frame.cursor =
             (env.config.predict_space || env.config.predict_arrows).then_some(self.predict_cursor);
-        frame.predict_double_space = env.config.predict_space && env.config.predict_double_space;
+        frame.predict_double_space =
+            !self.legacy_input && env.config.predict_space && env.config.predict_double_space;
         frame.has_prev = false;
         frame.has_next = false;
         frame.forgettable = false;
@@ -396,7 +401,7 @@ impl ClientState {
             if key.keysym == 0x20 {
                 return Some(self.current(false, env));
             }
-            if key.keysym == keysym::SPACE_DOUBLE {
+            if key.keysym == keysym::SPACE_DOUBLE && !self.legacy_input {
                 let mut out = self.choose_prediction(self.predict_cursor, env);
                 out.frame.replace_space = out.frame.commit.is_some();
                 return Some(out);
@@ -668,7 +673,8 @@ impl ClientState {
     }
 
     pub fn pairs_enabled(&self, config: &Config) -> bool {
-        config.auto_pair
+        !self.legacy_input
+            && config.auto_pair
             && config.fullwidth_punct
             && !matches!(
                 self.app.as_str(),

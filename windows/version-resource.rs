@@ -19,7 +19,9 @@ fn main() {
     );
     let (filename, description, file_type) = match package.as_str() {
         "freetype-server" => ("FreeTypeServer.exe", "FreeType input service", "VFT_APP"),
-        "freetype-tsf" => ("freetype_tsf.dll", "FreeType text service", "VFT_DLL"),
+        // IMM32 checks both the driver type/subtype and the resource language
+        // before accepting an IME. The same PE also exports the ordinary TSF COM ABI.
+        "freetype-tsf" => ("freetype_tsf.dll", "FreeType text service", "VFT_DRV"),
         _ => panic!("Unsupported resource target: {package}"),
     };
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
@@ -34,6 +36,22 @@ fn main() {
         )
         .replace("@FILENAME@", filename)
         .replace("@DESCRIPTION@", description)
+        .replace(
+            "@FILESUBTYPE@",
+            if package == "freetype-tsf" {
+                "VFT2_DRV_INPUTMETHOD"
+            } else {
+                "0"
+            },
+        )
+        .replace(
+            "@LANGUAGE@",
+            if package == "freetype-tsf" {
+                "0804"
+            } else {
+                "0409"
+            },
+        )
         .replace("@FILETYPE@", file_type);
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("freetype-version.rc");
     fs::write(&output, resource).unwrap();

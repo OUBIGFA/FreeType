@@ -14,6 +14,8 @@ mod brand_icon;
 #[cfg(windows)]
 mod client;
 #[cfg(windows)]
+mod imm;
+#[cfg(windows)]
 mod langbar;
 #[cfg(windows)]
 mod log;

@@ -39,6 +39,18 @@ MACHINE_PATH = re.compile(
     r"|/(?:home|Users)/(?!(?:user|username|example)(?:/|$))[^/\s\"']+)",
     re.I,
 )
+WEB_PATH = re.compile(r"https?://[^/\s<>\"')\]]+(?:/[^?\s<>\"')\]#]*)?", re.I)
+
+
+def has_machine_path(text):
+    """A remote /home/ URL path is not a local directory; queries still count."""
+    matches = list(MACHINE_PATH.finditer(text))
+    if not matches:
+        return False
+    web_paths = [url.span() for url in WEB_PATH.finditer(text)]
+    return any(not match.group().startswith("/") or not any(
+        start <= match.start() < end for start, end in web_paths
+    ) for match in matches)
 
 
 def git(*args, input=None):
@@ -285,7 +297,7 @@ def check():
         searchable = data.decode("utf-8", errors="ignore")
         if CREDENTIAL.search(searchable):
             errors.append(f"{path}: credential pattern detected (value withheld)")
-        if MACHINE_PATH.search(searchable):
+        if has_machine_path(searchable):
             errors.append(f"{path}: machine-private path detected (value withheld)")
         try:
             text = data.decode("utf-8")

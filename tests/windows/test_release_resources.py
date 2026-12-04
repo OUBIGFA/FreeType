@@ -55,6 +55,33 @@ class ReleaseResourceTests(unittest.TestCase):
                 self.assertTrue(version["Description"])
                 self.assertTrue(version["Original"])
 
+    def test_input_components_have_the_ime_driver_resource_and_chinese_language(self):
+        # ImmInstallIME validates the PE resource before it calls ImeInquire.
+        # A loadable COM DLL alone is therefore insufficient for old games.
+        import ctypes
+        from ctypes import wintypes
+        version = ctypes.WinDLL("version", use_last_error=True)
+        version.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+        version.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+        version.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+        version.GetFileVersionInfoW.restype = wintypes.BOOL
+        version.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT)]
+        version.VerQueryValueW.restype = wintypes.BOOL
+        for path in self.artifacts[2:4]:
+            with self.subTest(path=path):
+                size = version.GetFileVersionInfoSizeW(str(path), None)
+                self.assertGreater(size, 0)
+                data = ctypes.create_string_buffer(size)
+                self.assertTrue(version.GetFileVersionInfoW(str(path), 0, size, data))
+                pointer, length = ctypes.c_void_p(), wintypes.UINT()
+                self.assertTrue(version.VerQueryValueW(data, "\\", ctypes.byref(pointer), ctypes.byref(length)))
+                fixed = ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD))
+                self.assertEqual(fixed[0], 0xFEEF04BD)
+                self.assertEqual((fixed[9], fixed[10]), (3, 11))  # VFT_DRV / VFT2_DRV_INPUTMETHOD
+                self.assertTrue(version.VerQueryValueW(data, "\\VarFileInfo\\Translation", ctypes.byref(pointer), ctypes.byref(length)))
+                translation = ctypes.cast(pointer, ctypes.POINTER(wintypes.WORD))
+                self.assertEqual((translation[0], translation[1]), (0x0804, 1200))
+
     def test_installer_payload_contains_notices_and_hashed_license_files(self):
         self.assertTrue((self.stage / "THIRD-PARTY-NOTICES.txt").is_file())
         self.assertEqual((self.stage / "THIRD-PARTY-NOTICES.txt").read_bytes(),

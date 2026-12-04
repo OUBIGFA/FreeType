@@ -158,6 +158,8 @@ pub enum Request {
         #[serde(default)]
         app: String,
     },
+    /// IMM32 兼容入口：宿主没有 TSF 正文范围；仅限制这个连接的文档编辑功能。
+    LegacyInput,
     /// 按键。`before` 是光标前的几个字（DLL 读得到时带上，空串表示光标在开头）。
     Key {
         key: Key,
