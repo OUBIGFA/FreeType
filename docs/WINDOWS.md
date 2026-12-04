@@ -20,7 +20,7 @@ flowchart LR
 
 管道名为 `\\.\pipe\FreeType-<当前用户 SID>`。访问控制允许当前用户、SYSTEM 和应用容器读写，完整性标签为低，商店应用和浏览器沙箱里的输入法也能连上。
 
-应用可以通过标准 TSF 候选接口接管候选显示，FreeType 同时支持无 COM 初始化的输入线程。普通应用与游戏共用一个 FreeType 入口；宿主拒绝同步写入时允许延后写入。此前测试包增加的「FreeType 兼容」由覆盖安装移除。兼容机制、成熟输入法对照及游戏验证限制见 [Windows 输入接入与兼容范围](WINDOWS-INPUT.md)。
+应用可以通过标准 TSF 候选接口接管候选显示，FreeType 同时支持无 COM 初始化的输入线程。普通应用与游戏共用一个 FreeType 入口；宿主拒绝同步写入时允许延后写入。兼容机制、成熟输入法对照及游戏验证限制见 [Windows 输入接入与兼容范围](WINDOWS-INPUT.md)。
 
 固定安装包在构建时生成 `data/lexicon.ftd`，只携带预编译索引，原始 `lexicon.tsv` 留作本地构建输入和独立来源重建产物。索引保留完整默认词库、候选顺序和词频精度，复用现有 TSV 解析与词频估算，并用 `fst` 和 `memmap2` 进行只读映射。FTD2 对记录长度和候选位置使用变长整数及有符号差值编码，相同词频先验共用精确浮点值；仍能读取旧 FTD1。全拼、简拼、模糊音、补全和上屏联想共用同一文件。安装或更新后首次启动完整校验索引 CRC，通过后将索引的大小和修改时间记在 `%LOCALAPPDATA%\FreeType\cache\lexicon.verified`；文件未变化时只检查文件头和边界。原地损坏且修改时间不变仍不会被发现。自定义 TSV 和旧安装的文本回退继续受支持。词级语言模型 `words.lm` 同样只读映射。做法参考 [Rime 的静态词库映射](https://github.com/rime/librime/blob/master/src/rime/dict/mapped_file.cc)。
 
@@ -406,7 +406,7 @@ Rime 的 `import_tables` 使用相对词典名（如 `cn_dicts/base`）；绝对
 安装器由 mygo 和 NSIS 生成，按当前用户安装到 `%LOCALAPPDATA%\Programs\FreeType`。本地固定测试包为 `output/release/FreeType-0.0.1-Setup.exe`；正式安装包从[发布页](https://github.com/OUBIGFA/FreeType/releases/latest)获取。安装钩子见 `windows/app/installer.nsh`：
 
 1. 升级前让旧的服务进程保存后退出，关闭托盘程序。
-2. 先以当前用户身份移出旧测试包新增的「FreeType 兼容」；失败时停止。随后弹出一次管理员授权，运行 `bin\FreeTypeServer.exe --register-tsf`：把 x64、x86 两份 DLL 和图标分别保存到 `%WINDIR%\System32\IME\FreeType\versions\<DLL SHA-256>`、`%WINDIR%\SysWOW64\IME\FreeType\versions\<DLL SHA-256>`，先在 `HKLM\SOFTWARE\FreeType` 的 64 位视图记下服务进程位置，再注册 COM 类和简体中文输入法配置，并清理旧兼容入口的机器登记。系统输入指示器最终登记到独立的品牌资源模块；覆盖安装保留已登记的品牌资源，首次安装则生成默认图标模块。两种架构注册成功后原子更新各目录的 `current.txt`。正在使用的旧 DLL 保留，不覆盖内存中的代码。已有 Program Files 安装也更新其版本指针，供运行中的应用完成交接；新启动的应用按 COM 登记加载系统副本。
+2. 弹出一次管理员授权，运行 `bin\FreeTypeServer.exe --register-tsf`：把 x64、x86 两份 DLL 和图标分别保存到 `%WINDIR%\System32\IME\FreeType\versions\<DLL SHA-256>`、`%WINDIR%\SysWOW64\IME\FreeType\versions\<DLL SHA-256>`，先在 `HKLM\SOFTWARE\FreeType` 的 64 位视图记下服务进程位置，再注册 COM 类和简体中文输入法配置。系统输入指示器最终登记到独立的品牌资源模块；覆盖安装保留已登记的品牌资源，首次安装则生成默认图标模块。两种架构注册成功后原子更新各目录的 `current.txt`。正在使用的旧 DLL 保留，不覆盖内存中的代码。已有 Program Files 安装也更新其版本指针，供运行中的应用完成交接；新启动的应用按 COM 登记加载系统副本。
 3. 把 FreeType 加进当前用户的输入法列表，写入开机启动项，启动托盘程序。
 
 安装器的文字跟随系统显示语言：简体中文、繁体中文或英文（其他语言用简体中文）。语言目录在 `windows/app/locales`，`catalog_gen.go` 由 `go tool mygo generate` 生成。

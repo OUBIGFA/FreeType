@@ -4,7 +4,6 @@
 //!   `%WINDIR%\System32\IME\FreeType`、`%WINDIR%\SysWOW64\IME\FreeType`，
 //!   注册 COM 类和 TSF 语言配置；服务进程的位置先写入 `HKLM\SOFTWARE\FreeType`。
 //!   部署方式参考清风 v0.121.0；普通 TSF 与游戏共用一个入口。
-//! - `--remove-legacy-user`：提权注册之前移出上次测试包增加的当前用户兼容入口。
 //! - `--unregister-tsf`（需要管理员）：注销并删掉上面的文件和注册表项。
 //! - `--enable` / `--disable`：把 FreeType 加进 / 移出当前用户的输入法列表。
 //!
@@ -29,7 +28,6 @@ use windows::Win32::System::Registry::{
 
 const DLL_NAME: &str = "freetype_tsf.dll";
 const ICON_NAME: &str = "freetype.ico";
-mod legacy;
 pub const REGISTRY_KEY: &str = r"SOFTWARE\FreeType";
 
 /// 提权调用拿不到退出码；只在操作成功后创建本次私有目录中的标记，不覆盖已有文件。
@@ -271,7 +269,6 @@ pub fn register_tsf(bin_dir: &Path) -> Result<(), String> {
         &bin_dir.join(ICON_NAME),
         previous_icon.as_deref(),
     )?;
-    legacy::unregister()?;
     // 两种架构全部可用后才通知现存组件切换；注册失败保留旧的发布指针。
     publish_component(&root64, &revision64)?;
     publish_component(&root86, &revision86)?;
@@ -288,8 +285,6 @@ pub fn register_tsf(bin_dir: &Path) -> Result<(), String> {
 }
 
 pub fn unregister_tsf() -> Result<(), String> {
-    // The installer has already removed the current user's legacy entry.
-    legacy::unregister()?;
     let mut errors = Vec::new();
     let x64 = installed_dll(false);
     let x86 = installed_dll(true);
@@ -422,14 +417,7 @@ pub fn tip_string() -> String {
 
 /// 加进 / 移出当前用户的输入法列表（input.dll 的 InstallLayoutOrTip）。
 pub fn enable_for_user(enable: bool) -> Result<(), String> {
-    remove_legacy_for_user()?;
     update_user_tips(&[tip_string()], enable)
-}
-
-/// Must run as the installing user before elevated removal of the layout keys:
-/// those keys are the ownership evidence needed to remove the duplicate entry.
-pub fn remove_legacy_for_user() -> Result<(), String> {
-    update_user_tips(&legacy::user_tips()?, false)
 }
 
 fn update_user_tips(tips: &[String], enable: bool) -> Result<(), String> {

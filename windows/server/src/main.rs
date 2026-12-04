@@ -225,9 +225,6 @@ mod app {
                 );
             }
             Some("--enable") => return report(setup::enable_for_user(true), "加入输入法列表"),
-            Some("--remove-legacy-user") => {
-                return report(setup::remove_legacy_for_user(), "移出旧兼容输入法项")
-            }
             Some("--disable") => return report(setup::enable_for_user(false), "移出输入法列表"),
             Some("--start-and-check") => {
                 return report(setup::start_and_check(), "启动并核对新版服务")

@@ -68,25 +68,6 @@ fn prediction_double_space_is_enabled_by_default_and_selects_highlight() {
 }
 
 #[test]
-fn legacy_predictions_keep_digits_without_replacing_committed_spaces() {
-    let mut host = predict_host("predict-imm");
-    configure(&mut host, |config| {
-        config.predict_next = true;
-        config.predict_digits = true;
-    });
-    assert!(host.handle(1, Request::LegacyInput).ok);
-    let frame = commit_today(&mut host);
-    assert!(frame.predict && !frame.predict_double_space);
-    assert!(!press(&mut host, 0x20).handled);
-    assert!(!press(&mut host, 0x20).handled);
-    let chosen = press(&mut host, '2' as u32);
-    assert_eq!(chosen.commit.as_deref(), Some("天气"));
-    assert!(!chosen.replace_space);
-    assert!(host.config().predict_double_space);
-    cleanup(&host);
-}
-
-#[test]
 fn legacy_prediction_shortcut_is_ignored_and_not_saved() {
     let mut host = predict_host("predict-legacy-shortcut");
     let path = host.data_dir().join("config.json");

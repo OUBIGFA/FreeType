@@ -165,10 +165,8 @@ impl Host {
                 let engine = self.engine_ref();
                 if let Some(client) = self.clients.get_mut(&id) {
                     let app = client.state.app.clone();
-                    let legacy_input = client.state.legacy_input;
                     client.pending = None;
                     client.state = ClientState::new(engine, &self.config, app);
-                    client.state.legacy_input = legacy_input;
                 }
                 Response::error("服务进程内部出错，已重置这个输入框")
             }
@@ -192,10 +190,6 @@ impl Host {
                     ..Response::ok()
                 }
             }
-            Request::LegacyInput => self.with_client(id, |state, env| {
-                state.legacy_input = true;
-                state.current(false, env)
-            }),
             Request::Key { key, before } => self.key(id, key, before),
             Request::PhysicalKey {
                 key,

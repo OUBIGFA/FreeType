@@ -355,37 +355,6 @@ fn auto_pair_puts_caret_inside() {
     cleanup(&host);
 }
 
-#[test]
-fn legacy_input_does_not_require_host_document_edits_or_change_saved_settings() {
-    let mut host = host("legacy-input-edits");
-    let request = serde_json::from_str::<Request>(r#"{"op":"legacy_input"}"#)
-        .expect("legacy adapter must declare that the game has no editable document");
-    assert!(host.handle(1, request).ok);
-    assert!(host.config().auto_pair);
-    let frame = press(&mut host, '(' as u32);
-    assert_eq!((frame.commit.as_deref(), frame.caret_back), (Some("（"), 0));
-    assert!(!frame.pair_enabled);
-    host.connect(2, "ordinary.exe".into());
-    let normal = host
-        .handle(
-            2,
-            Request::Key {
-                key: Key {
-                    keysym: '(' as u32,
-                    ..Default::default()
-                },
-                before: None,
-            },
-        )
-        .frame
-        .unwrap();
-    assert_eq!(
-        (normal.commit.as_deref(), normal.caret_back),
-        (Some("（）"), 1)
-    );
-    cleanup(&host);
-}
-
 /// 「连打两半时不重复右标点」默认关闭，开启后随成对标点一起告诉 DLL；关掉补全时不生效。
 #[test]
 fn absorbing_a_typed_closing_mark_follows_its_switch() {
