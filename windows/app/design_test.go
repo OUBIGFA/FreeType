@@ -43,10 +43,10 @@ func TestDarkSettingsSwitchKnobStaysVisible(t *testing.T) {
 				if knob.R != 255 || knob.G != 255 || knob.B != 255 {
 					t.Fatalf("圆钮应保持白色：启用=%v 颜色=%v", on, knob)
 				}
-				// 描边在圆钮内部；顶部中央要有可辨认的细边，再向内仍为白色。
+				// 细边只作轻淡的轮廓提示；顶部仍能辨认，内部保持白色。
 				edge := img.RGBAAt(int(knobX), int(r.Y+2))
-				if ratio := colorContrast(ui.RGB(knob.R, knob.G, knob.B), ui.RGB(edge.R, edge.G, edge.B)); ratio < 3 {
-					t.Fatalf("白色圆钮需有清楚的细边框：启用=%v 对比度=%.2f:1", on, ratio)
+				if ratio := colorContrast(ui.RGB(knob.R, knob.G, knob.B), ui.RGB(edge.R, edge.G, edge.B)); ratio < 1.15 || ratio > 2.5 {
+					t.Fatalf("圆钮边框需轻淡且可见：启用=%v 对比度=%.2f:1", on, ratio)
 				}
 				if inner := img.RGBAAt(int(knobX), int(r.Y+4)); inner != knob {
 					t.Fatalf("边框不能侵入白色圆钮内部：启用=%v 内部颜色=%v", on, inner)

@@ -31,6 +31,8 @@ const (
 	controlRadius float32 = 8
 	panelRadius   float32 = 16
 	rowInset      float32 = space5
+	// 圆钮轮廓使用半 DIP 描边，避免在亮底条上显得过重。
+	switchKnobBorderWidth float32 = 0.5
 	// subIndent 是每深一级子项的缩进。
 	subIndent float32 = space6
 
@@ -369,7 +371,7 @@ func settingsSwitch(c *ui.Context, value *bool) ui.Element {
 		target = 1
 	}
 	position := sw.Animate("knob", target, 140*time.Millisecond)
-	border := c.Theme().Border
+	border := c.Theme().Border.Mix(ui.RGB(255, 255, 255), 0.45)
 	inset := c.Theme().Space(0.5)
 	if c.Direction() == ui.RightToLeft {
 		position = 1 - position
@@ -377,7 +379,10 @@ func settingsSwitch(c *ui.Context, value *bool) ui.Element {
 	return sw.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		diameter := r.H - 2*inset
 		knob := ui.Rect{X: r.X + inset + position*(r.W-r.H), Y: r.Y + inset, W: diameter, H: diameter}
-		p.Stroke(knob, border, diameter/2, 1)
+		// Stroke 会对齐到至少一个物理像素；圆形路径保留半 DIP 的实际宽度。
+		var outline ui.Path
+		outline.Circle(knob.X+diameter/2, knob.Y+diameter/2, (diameter-switchKnobBorderWidth)/2)
+		p.StrokePath(&outline, switchKnobBorderWidth, border)
 	})
 }
 
