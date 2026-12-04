@@ -12,6 +12,66 @@ import (
 
 // 设计约定的回归测试，对应 docs/UI-DESIGN.md。只检查真实渲染出的位置和像素，不比对源码。
 
+func TestDarkSettingsSwitchKnobStaysVisible(t *testing.T) {
+	for _, active := range []bool{true, false} {
+		t.Run(fmt.Sprintf("active-%v", active), func(t *testing.T) {
+			on := true
+			view := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(settingsTheme(c))
+				switchRow(c, "可辨认的开关", "", &on)
+			}, 400, 100)
+			view.SetDark(true)
+			view.SetWindowActive(active)
+			view.Frame()
+			var r ui.Rect
+			for _, control := range view.AccessAll() {
+				if control.Name == "可辨认的开关" && control.Focusable {
+					r = control.Bounds
+				}
+			}
+			if r.W == 0 || r.H == 0 {
+				t.Fatal("缺少开关")
+			}
+			check := func() {
+				t.Helper()
+				knobX := r.X + r.W - r.H/2
+				if !on {
+					knobX = r.X + r.H/2
+				}
+				img := view.Image()
+				knob := img.RGBAAt(int(knobX), int(r.Y+r.H/2))
+				if knob.R != 255 || knob.G != 255 || knob.B != 255 {
+					t.Fatalf("圆钮应保持白色：启用=%v 颜色=%v", on, knob)
+				}
+				// 描边在圆钮内部；顶部中央要有可辨认的细边，再向内仍为白色。
+				edge := img.RGBAAt(int(knobX), int(r.Y+2))
+				if ratio := colorContrast(ui.RGB(knob.R, knob.G, knob.B), ui.RGB(edge.R, edge.G, edge.B)); ratio < 3 {
+					t.Fatalf("白色圆钮需有清楚的细边框：启用=%v 对比度=%.2f:1", on, ratio)
+				}
+				if inner := img.RGBAAt(int(knobX), int(r.Y+4)); inner != knob {
+					t.Fatalf("边框不能侵入白色圆钮内部：启用=%v 内部颜色=%v", on, inner)
+				}
+			}
+			check()
+			saveUIFrame(t, fmt.Sprintf("switch-dark-on-active-%v", active), view)
+			view.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			view.Advance(300 * time.Millisecond)
+			view.Frame()
+			if on {
+				t.Fatal("点击后开关应关闭")
+			}
+			check()
+			view.Key(0, ui.KeySpace)
+			view.Advance(300 * time.Millisecond)
+			view.Frame()
+			if !on {
+				t.Fatal("按空格后开关应重新启用")
+			}
+			check()
+		})
+	}
+}
+
 // visiblePixels 统计区域内与面板底色不同的像素：次要操作隐藏时应为 0。
 func visiblePixels(view *ui.Tester, r ui.Rect, background ui.Color) int {
 	img := view.Image()

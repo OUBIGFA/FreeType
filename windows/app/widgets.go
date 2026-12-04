@@ -74,7 +74,8 @@ func settingsTheme(c *ui.Context) *ui.Theme {
 	p := colors(c)
 	gray := ui.Hex("#27272a")
 	if theme.Dark {
-		gray = ui.Hex("#d4d4d8")
+		// 深色下用更亮的启用色，与未启用开关的灰色轨道拉开明暗差。
+		gray = ui.Hex("#f2f2f2")
 	}
 	result := theme.WithAccent(gray)
 	result.Focus = gray
@@ -82,7 +83,8 @@ func settingsTheme(c *ui.Context) *ui.Theme {
 	if theme.Dark {
 		result.Surface = ui.Hex("#2c2c30")
 		result.SurfaceHover = ui.Hex("#36363b")
-		result.SurfacePressed = ui.Hex("#404046")
+		// 分段按钮使用此色表示选中；保留浅色文字的可读性。
+		result.SurfacePressed = ui.Hex("#62626b")
 		result.Border = ui.Hex("#4a4a50")
 	} else {
 		result.Surface = ui.Hex("#f2f2f4")
@@ -136,7 +138,7 @@ func colors(c *ui.Context) palette {
 		return palette{
 			page: ui.Hex("#161618"), pageHover: ui.Hex("#222226"), card: ui.Hex("#222225"), cardHover: ui.Hex("#2a2a2e"),
 			border: ui.Hex("#36363b"), text: ui.Hex("#f2f2f2"), muted: ui.Hex("#a3a3a3"),
-			subtle: ui.Hex("#2c2c30"), chosen: ui.Hex("#2e2e33"),
+			subtle: ui.Hex("#2c2c30"), chosen: ui.Hex("#44444c"),
 		}
 	}
 	return palette{
@@ -355,6 +357,30 @@ func switchRow(c *ui.Context, title, desc string, value *bool) bool {
 	return switchLine(c, title, desc, value, false)
 }
 
+// settingsSwitch 保留 mygo 的白色圆钮与交互，深色下加细边框以区分亮色底条。
+// 描边画在圆钮内部，沿用原生位置动画，不改变尺寸。
+func settingsSwitch(c *ui.Context, value *bool) ui.Element {
+	sw := ui.Switch(c, value)
+	if !c.Theme().Dark || c.Preferences().HighContrast {
+		return sw
+	}
+	target := float32(0)
+	if *value {
+		target = 1
+	}
+	position := sw.Animate("knob", target, 140*time.Millisecond)
+	border := c.Theme().Border
+	inset := c.Theme().Space(0.5)
+	if c.Direction() == ui.RightToLeft {
+		position = 1 - position
+	}
+	return sw.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		diameter := r.H - 2*inset
+		knob := ui.Rect{X: r.X + inset + position*(r.W-r.H), Y: r.Y + inset, W: diameter, H: diameter}
+		p.Stroke(knob, border, diameter/2, 1)
+	})
+}
+
 // switchLine 不在开关旁另写「开 / 关」：开关本身的位置和强调色已经表示状态。
 func switchLine(c *ui.Context, title, desc string, value *bool, sub bool) bool {
 	changed := false
@@ -367,7 +393,7 @@ func switchLine(c *ui.Context, title, desc string, value *bool, sub bool) bool {
 			*value = !*value
 			changed = true
 		}
-		if ui.Switch(c, value).Label(title).Shrink(0).Changed() {
+		if settingsSwitch(c, value).Label(title).Shrink(0).Changed() {
 			changed = true
 		}
 	})

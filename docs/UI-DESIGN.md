@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | 页面底色（侧边栏和内容区） | `palette.page` | `#f5f5f7` | `#161618` |
 | 侧边栏悬停 | `palette.pageHover` | `#ececf0` | `#222226` |
-| 侧边栏选中 | `palette.chosen` | `#e6e6ea` | `#2e2e33` |
+| 侧边栏选中 | `palette.chosen` | `#e6e6ea` | `#44444c` |
 | 分组面板 | `palette.card` | `#ffffff` | `#222225` |
 | 面板内悬停（搜索结果等可点行） | `palette.cardHover` | `#f5f5f7` | `#2a2a2e` |
 | 分隔线、小框边 | `palette.border` | `#dedee2` | `#36363b` |
@@ -42,12 +42,14 @@
 | 次要文字 | `palette.muted` | `#6a6a6a` | `#a3a3a3` |
 | 键帽、标签底色 | `palette.subtle` | `#f2f2f4` | `#2c2c30` |
 | 控件面（按钮、输入框） | `Theme.Surface` | `#f2f2f4` | `#2c2c30` |
+| 分段按钮选中、控件按下 | `Theme.SurfacePressed` | `#dedee2` | `#62626b` |
 | 控件边框 | `Theme.Border` | `#cfcfd4` | `#4a4a50` |
-| 通用强调色、焦点环 | `Theme.Accent`、`Theme.Focus` | `#27272a` | `#d4d4d8` |
+| 通用强调色、焦点环 | `Theme.Accent`、`Theme.Focus` | `#27272a` | `#f2f2f2` |
 | 品牌图标、复选框勾选 | `brandPink` | `#ffb3fa` | `#ffb3fa` |
 | 品牌粉上的文字 | `inkOnPink` | `#18181b` | `#18181b` |
 
 - 通用强调色用于开关打开、主按钮（`ui.PrimaryButton`）、普通进度条和焦点环；文字颜色由 mygo 根据强调色选择。一个操作区最多一个主按钮。
+- 深色下开关关闭时为灰色底条，启用时为近白底条；圆钮始终保持白色，并在内部加 1 DIP 的 `Theme.Border` 细边框。分段按钮和侧边栏的选中底色使用更亮的灰色，与未选中和悬停状态区分。
 - 复选框勾选后使用品牌粉和深色勾号，未勾选时的悬停边框使用通用强调色。
 - 错误、成功沿用 mygo 主题的 `Danger`、`Success`，只用于文字和图标，不画彩色状态点。
 - 统计图只用粉色的深浅：最重要的数据用最深一级，其余依次变浅，再接 `muted`、`border` 灰（`statsAccent`、`statsShades`，色阶来自 `keyboardHeatColors`）；候选命中进度条沿用品牌粉。
