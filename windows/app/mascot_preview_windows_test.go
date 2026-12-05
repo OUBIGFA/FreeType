@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,11 +20,31 @@ import (
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
+var previewLoadingGate = make(chan struct{})
+var previewLoadingStarted = make(chan struct{})
+
+type delayedPreviewAssets struct {
+	fs.FS
+	once sync.Once
+}
+
+func (assets *delayedPreviewAssets) Open(name string) (fs.File, error) {
+	if name == "vendor/7paws.js" {
+		assets.once.Do(func() { close(previewLoadingStarted) })
+		<-previewLoadingGate
+	}
+	return assets.FS.Open(name)
+}
+
 func runMascotSettingsTestMain(tests *testing.M) {
 	if os.Getenv("APPDATA") != filepath.Dir(os.Getenv("WEBVIEW2_USER_DATA_FOLDER")) {
 		panic("mascot settings test requires isolated settings and browser data")
 	}
-	mygo.SetFrontend(mascot.WebFS())
+	assets := mascot.WebFS()
+	if os.Getenv("FREETYPE_TEST_PREVIEW_LOADING") != "" {
+		assets = &delayedPreviewAssets{FS: assets}
+	}
+	mygo.SetFrontend(assets)
 	mygo.App.OnWindowAllClosed(func() {})
 	code := 1
 	mygo.App.WhenReady(func() { go func() { code = tests.Run(); mygo.App.Quit() }() })
@@ -30,6 +52,79 @@ func runMascotSettingsTestMain(tests *testing.M) {
 		panic(err)
 	}
 	os.Exit(code)
+}
+
+func TestMascotPreviewBackgroundBeforeRendererLoads(t *testing.T) {
+	appearance := os.Getenv("FREETYPE_TEST_PREVIEW_LOADING")
+	if appearance == "" {
+		for _, theme := range []string{"light", "dark"} {
+			t.Run(theme, func(t *testing.T) {
+				child := exec.Command(os.Args[0], "-test.run=^TestMascotPreviewBackgroundBeforeRendererLoads$", "-test.v")
+				child.Env = append(os.Environ(), "FREETYPE_TEST_MASCOT_SETTINGS_CHILD=1", "FREETYPE_TEST_PREVIEW_LOADING="+theme)
+				desktoptest.Run(t, child)
+			})
+		}
+		return
+	}
+	var state *settings
+	var win *mygo.Window
+	mygo.RunOnMain(func() {
+		state, _ = newTestSettings()
+		state.mascotDataDir = filepath.Join(os.Getenv("APPDATA"), "mascot")
+		state.page = "mascot"
+		win = mygo.NewWindow(mygo.WindowOptions{Title: "Preview first frame", Width: 1000, Height: 780, Content: ui.View(func(c *ui.Context) {
+			if appearance == "dark" {
+				c.SetTheme(ui.DarkTheme())
+			} else {
+				c.SetTheme(ui.LightTheme())
+			}
+			state.view(c)
+		})})
+		state.apply = func(fn func()) { win.Update(fn) }
+		state.mascotPreviewWindow = win
+		win.Invalidate()
+	})
+	defer win.Destroy()
+	defer close(previewLoadingGate)
+	select {
+	case <-previewLoadingStarted:
+	case <-time.After(15 * time.Second):
+		t.Fatal("preview did not request the renderer")
+	}
+	var view *mygo.WebView
+	mygo.RunOnMain(func() { view = state.mascotPreview })
+	if view == nil {
+		t.Fatal("preview view missing")
+	}
+	want := ui.Hex("#f2f2f4")
+	if appearance == "dark" {
+		want = ui.Hex("#2c2c30")
+	}
+	for frame := 0; frame < 3; frame++ {
+		imageBytes, err := view.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		image, err := png.Decode(bytes.NewReader(imageBytes))
+		if err != nil {
+			t.Fatal(err)
+		}
+		red, green, blue, alpha := image.At(1, 1).RGBA()
+		if red != uint32(want.R)*257 || green != uint32(want.G)*257 || blue != uint32(want.B)*257 || alpha != 65535 {
+			t.Fatalf("%s loading frame %d has wrong background: %d,%d,%d,%d", appearance, frame, red, green, blue, alpha)
+		}
+		if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" && frame == 0 {
+			if err := os.WriteFile(filepath.Join(dir, "loading-"+appearance+".png"), imageBytes, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	mygo.RunOnMain(func() {
+		if state.mascotPreviewReady {
+			t.Error("fixture failed to keep the renderer blocked")
+		}
+	})
 }
 
 func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
@@ -187,8 +282,13 @@ func TestMascotLoadKeepsRealServiceResponsive(t *testing.T) {
 	var win *mygo.Window
 	ready := make(chan struct{})
 	mygo.RunOnMain(func() {
-		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mascot load test", URL: "/index.html?preview", Width: 660, Height: 480})
-		win.Page().OnDOMReady(func() { close(ready) })
+		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mascot load test", URL: "about:blank", BackgroundColor: "#f2f2f4", Width: 660, Height: 480})
+		win.Page().OnDOMReady(func() {
+			if win.Page().URL() == "mygo://localhost/preview.html" {
+				close(ready)
+			}
+		})
+		win.Page().LoadHTML(mascot.PreviewHTML("#f2f2f4"), "mygo://localhost/preview.html")
 	})
 	defer win.Destroy()
 	select {

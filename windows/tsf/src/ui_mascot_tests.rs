@@ -140,6 +140,34 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
     }
     client.call(&Request::Reset { commit: false }).unwrap();
     window.hide();
+    let measure_typing = |client: &mut crate::client::Client| {
+        let mut samples = Vec::new();
+        for index in 0..80 {
+            for letter in "nihao ".chars() {
+                let start = Instant::now();
+                let frame = client
+                    .call(&Request::Key {
+                        key: Key {
+                            keysym: letter as u32,
+                            modifiers: 0,
+                            test: false,
+                        },
+                        before: None,
+                    })
+                    .unwrap()
+                    .frame
+                    .unwrap();
+                samples.push(start.elapsed());
+                window.update(&frame, Some(rect(600 + (index % 8) * 15, 400, 2, 20)));
+                pump_for(Duration::from_millis(4));
+            }
+        }
+        client.call(&Request::Reset { commit: false }).unwrap();
+        window.hide();
+        samples.sort();
+        samples[(samples.len() - 1) * 95 / 100]
+    };
+    let baseline_p95 = measure_typing(&mut client);
     let mut command: Vec<u16> = format!(
         "\"{}\" --mascot --data-dir \"{}\" --parent-pid {}",
         PathBuf::from(executable).display(),
@@ -207,7 +235,7 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
     assert_eq!(actual, resident, "status hint moved the mascot");
     window.hide();
     let mut durations = Vec::new();
-    let mut anchor = None;
+    let mut last_frame = Frame::default();
     for (index, letter) in "nihao".chars().enumerate() {
         let before = Instant::now();
         let frame = client
@@ -238,11 +266,7 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
             "mascot changed candidate bounds or click regions"
         );
         assert_ne!(actual, resident, "mascot did not follow real candidate");
-        assert_eq!(
-            *anchor.get_or_insert(actual),
-            actual,
-            "typing moved the mascot"
-        );
+        last_frame = frame;
         let mut above = pet;
         loop {
             above = unsafe { GetWindow(above, GW_HWNDPREV) }.unwrap_or_default();
@@ -253,6 +277,22 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
         }
     }
     let expected = baseline.last().unwrap().0;
+    let scale = unsafe { GetDpiForWindow(window.hwnd()) }.max(96) as f64 / 96.0;
+    let target_x = expected.right - (148.0 * scale) as i32;
+    let target_y = expected.top - (actual.bottom - actual.top) + (68.0 * scale) as i32;
+    let started = Instant::now();
+    loop {
+        pump_for(Duration::from_millis(20));
+        unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+        if actual.left == target_x && actual.top == target_y {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "mascot did not reach the latest candidate position: {:?}",
+            actual
+        );
+    }
     assert!(
         actual.left < expected.right
             && actual.right > expected.left
@@ -260,14 +300,35 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
             && actual.bottom > expected.top,
         "fixture must exercise candidate and mascot overlap"
     );
+    let anchor = actual;
+    last_frame.lock_candidate_position = false;
+    window.update(&last_frame, Some(rect(720, 400, 2, 20)));
+    assert_eq!(candidate_geometry(&window).0.left, expected.left + 120);
+    pump_for(Duration::from_millis(100));
+    unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+    assert!(
+        actual.left > anchor.left && actual.left < anchor.left + 120,
+        "mascot must approach without jumping: {:?} -> {:?}",
+        anchor,
+        actual
+    );
+    let started = Instant::now();
+    loop {
+        pump_for(Duration::from_millis(20));
+        unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+        if actual.left == anchor.left + 120 {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "mascot stopped following a moving candidate"
+        );
+    }
+    let anchor = actual;
     window.hide();
     pump_for(Duration::from_millis(120));
     unsafe { GetWindowRect(pet, &mut actual).unwrap() };
-    assert_eq!(
-        actual,
-        anchor.unwrap(),
-        "mascot returned before the wait elapsed"
-    );
+    assert_eq!(actual, anchor, "mascot returned before the wait elapsed");
     pump_for(Duration::from_millis(500));
     unsafe {
         GetWindowRect(pet, &mut actual).unwrap();
@@ -275,6 +336,12 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
     assert_eq!(
         actual, resident,
         "mascot failed to return to resident position"
+    );
+    let following_p95 = measure_typing(&mut client);
+    println!("480 real-service keys, native candidates moving: off P95={baseline_p95:?}; smooth follow P95={following_p95:?}");
+    assert!(
+        following_p95 < (baseline_p95 * 3).max(Duration::from_millis(10)),
+        "smooth following delayed typing"
     );
     println!("real service + native candidate + mascot: per-key {:?}; candidate bounds and click regions unchanged",durations);
     client.call(&Request::Shutdown);

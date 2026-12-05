@@ -9,8 +9,8 @@ import (
 var mascotTranslations = map[string][2]string{
 	"7paws · 3D 小猫": {"7paws · 3D cat", "7paws · 3D 小貓"},
 	"选择已接入的形象":      {"Choose an available character", "選擇已接入的形象"},
-	"候选窗出现时固定落位；连续打字不移动；候选窗始终在上方":                 {"Stay where candidates first appear; candidates always stay above the mascot", "候選視窗出現時固定落位；連續打字不移動；候選視窗始終在上方"},
-	"以候选窗首次出现的四角为基准；允许重叠":                         {"Use a corner from the first appearance; overlap is allowed", "以候選視窗首次出現的四角為基準；允許重疊"},
+	"候选窗出现时跟随；位置变化时缓慢靠近；候选窗始终在上方":                 {"Follow candidates smoothly when they appear or move; candidates always stay above the mascot", "候選視窗出現時跟隨；位置變化時緩慢靠近；候選視窗始終在上方"},
+	"以候选窗四角为基准平滑跟随；允许重叠":                          {"Follow a candidate corner smoothly; overlap is allowed", "以候選視窗四角為基準平滑跟隨；允許重疊"},
 	"候选窗消失后等待再返回或隐藏；默认 1.5 秒；范围 0–60 秒":           {"Wait before returning or hiding; default 1.5 seconds; range 0–60 seconds", "候選視窗消失後等待再返回或隱藏；預設 1.5 秒；範圍 0–60 秒"},
 	"与候选窗的间距；拖动后另存位置偏移":                           {"Gap from candidates; dragging saves a separate offset", "與候選視窗的間距；拖動後另存位置偏移"},
 	"拖动候选窗旁的吉祥物后自动记住；常驻位置单独保存":                    {"Drag beside candidates to save the offset; resident position is saved separately", "拖動候選視窗旁的吉祥物後自動記住；常駐位置單獨儲存"},

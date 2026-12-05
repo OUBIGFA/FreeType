@@ -10,6 +10,16 @@ import (
 )
 
 var followHost *mascotHost
+
+const followMotionTimerID = 0x465450
+
+var followMotionCallback = syscall.NewCallback(func(hwnd uintptr, message uint32, timer uintptr, tick uint32) uintptr {
+	if followHost != nil && followHost.hwnd.Load() == hwnd && timer == followMotionTimerID {
+		followHost.advanceFollowMotion()
+	}
+	return 0
+})
+
 var candidateEvent = syscall.NewCallback(func(_ uintptr, event uint32, hwnd uintptr, object, child int32, thread, timestamp uint32) uintptr {
 	if followHost == nil || object != 0 || child != 0 {
 		return 0
@@ -55,6 +65,7 @@ func (h *mascotHost) startFollowing(stop <-chan struct{}) func() {
 		}
 	}()
 	return func() {
+		h.stopFollowMotion()
 		h.cancelFollowDelay()
 		for _, hook := range hooks {
 			user32.NewProc("UnhookWinEvent").Call(hook)
@@ -64,7 +75,7 @@ func (h *mascotHost) startFollowing(stop <-chan struct{}) func() {
 }
 
 func (h *mascotHost) applyPlacement() {
-	if h.win == nil || h.dragging.Load() || !h.rendererReady.Load() {
+	if h.win == nil || h.win.IsDestroyed() || h.dragging.Load() || !h.rendererReady.Load() {
 		return
 	}
 	settings := h.GetSettings()
@@ -76,13 +87,7 @@ func (h *mascotHost) applyPlacement() {
 	near := settings.Visible && settings.DisplayMode != "resident" && candidate != 0
 	if near {
 		h.cancelFollowDelay()
-		if !h.following.Load() {
-			cx, cy, cw, ch, _ := windowPhysicalRect(candidate)
-			sx, sy, sw, sh, _ := monitorWorkAreaForWindow(candidate)
-			h.followAnchor = PlacementRect{cx, cy, cw, ch}
-			h.followWork = PlacementRect{sx, sy, sw, sh}
-			h.followDPI = windowScaleFactor(candidate)
-		}
+		h.updateFollowAnchor(candidate)
 	} else if h.following.Load() && settings.Visible && settings.DisplayMode != "resident" {
 		if h.followHiddenAt.IsZero() {
 			h.followHiddenAt = time.Now()
@@ -103,14 +108,20 @@ func (h *mascotHost) applyPlacement() {
 		h.cancelFollowDelay()
 	}
 	show := settings.Visible && (settings.DisplayMode != "candidate" || near)
-	if near {
-		oldX, oldY, width, height, _ := windowPhysicalRect(h.hwnd.Load())
+	if near && candidate != 0 {
+		_, _, width, height, _ := windowPhysicalRect(h.hwnd.Load())
 		x, y := FollowPosition(h.followAnchor, h.followWork, width, height, settings, h.followDPI)
-		if x != oldX || y != oldY {
+		if !h.isVisible.Load() {
+			h.stopFollowMotion()
 			procSetWindowPos.Call(h.hwnd.Load(), 0, uintptr(x), uintptr(y), 0, 0, swpNoSize|swpNoActivate|0x0004)
+		} else {
+			h.setFollowTarget(x, y)
 		}
-	} else if h.following.Load() {
-		h.placeInitialWindow(settings)
+	} else {
+		h.stopFollowMotion()
+		if !near && h.following.Load() {
+			h.placeInitialWindow(settings)
+		}
 	}
 	h.following.Store(near)
 	if show != h.isVisible.Load() || show != h.win.IsVisible() {
@@ -127,6 +138,52 @@ func (h *mascotHost) applyPlacement() {
 	}
 }
 
+func (h *mascotHost) setFollowTarget(x, y int) {
+	currentX, currentY, _, _, _ := windowPhysicalRect(h.hwnd.Load())
+	if !h.followMoving {
+		h.followMotion = followMotion{x: float64(currentX), y: float64(currentY), targetX: float64(currentX), targetY: float64(currentY)}
+	}
+	if math.Hypot(float64(x)-h.followMotion.targetX, float64(y)-h.followMotion.targetY) < 2*h.followDPI {
+		return
+	}
+	h.followMotion.targetX, h.followMotion.targetY = float64(x), float64(y)
+	if !h.followMoving {
+		h.followLastFrame = time.Now()
+		if timer, _, _ := user32.NewProc("SetTimer").Call(h.hwnd.Load(), followMotionTimerID, uintptr(followFrameInterval.Milliseconds()), followMotionCallback); timer != 0 {
+			h.followMoving = true
+		} else {
+			h.RendererFailed("无法启动吉祥物跟随计时器")
+		}
+	}
+}
+
+func (h *mascotHost) advanceFollowMotion() {
+	if !h.followMoving {
+		return
+	}
+	if h.dragging.Load() || !h.isVisible.Load() || !hasCandidateContent(h.candidate.Load()) {
+		h.stopFollowMotion()
+		return
+	}
+	now := time.Now()
+	x, y, done := h.followMotion.advance(now.Sub(h.followLastFrame), h.followDPI)
+	h.followLastFrame = now
+	currentX, currentY, _, _, _ := windowPhysicalRect(h.hwnd.Load())
+	if currentX != x || currentY != y {
+		procSetWindowPos.Call(h.hwnd.Load(), 0, uintptr(x), uintptr(y), 0, 0, swpNoSize|swpNoActivate|0x0004)
+	}
+	if done {
+		h.stopFollowMotion()
+	}
+}
+
+func (h *mascotHost) stopFollowMotion() {
+	if h.followMoving {
+		user32.NewProc("KillTimer").Call(h.hwnd.Load(), followMotionTimerID)
+		h.followMoving = false
+	}
+}
+
 func (h *mascotHost) cancelFollowDelay() {
 	if h.followTimer != nil {
 		h.followTimer.Stop()
@@ -137,6 +194,9 @@ func (h *mascotHost) cancelFollowDelay() {
 }
 
 func (h *mascotHost) saveDraggedPosition(x, y int) error {
+	if candidate := h.candidate.Load(); h.following.Load() && hasCandidateContent(candidate) {
+		h.updateFollowAnchor(candidate)
+	}
 	_, err := UpdateSettings(h.dataDir, func(next *Settings) {
 		if !h.following.Load() {
 			next.X, next.Y = &x, &y
@@ -149,6 +209,14 @@ func (h *mascotHost) saveDraggedPosition(x, y int) error {
 		next.FollowOffsetX, next.FollowOffsetY = int(math.Round(float64(x-bx)/h.followDPI)), int(math.Round(float64(y-by)/h.followDPI))
 	})
 	return err
+}
+
+func (h *mascotHost) updateFollowAnchor(candidate uintptr) {
+	cx, cy, cw, ch, _ := windowPhysicalRect(candidate)
+	sx, sy, sw, sh, _ := monitorWorkAreaForWindow(candidate)
+	h.followAnchor = PlacementRect{cx, cy, cw, ch}
+	h.followWork = PlacementRect{sx, sy, sw, sh}
+	h.followDPI = windowScaleFactor(candidate)
 }
 
 var candidateContentProperty = syscall.StringToUTF16Ptr("FreeTypeCandidateContent")

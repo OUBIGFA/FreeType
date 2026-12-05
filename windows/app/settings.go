@@ -188,26 +188,27 @@ type settings struct {
 	dictionaryReport, phraseReport, commonReport importFeedback
 
 	// 吉祥物（7paws 独立模块，默认关闭）
-	mascotDataDir        string
-	mascotLoaded         bool
-	mascotPreview        *mygo.WebView
-	mascotPreviewWindow  *mygo.Window
-	mascotPreviewState   string
-	mascotPreviewVersion uint64
-	mascotPreviewError   string
-	mascotPreviewReady   bool
-	mascotSettings       mascot.Settings
-	mascotSavedSettings  mascot.Settings
-	mascotCats           []mascot.CustomCat
-	mascotStatus         mascot.RuntimeStatus
-	mascotMCPClient      string
-	mascotCoatCodeDraft  string
-	mascotCommandPath    string
-	confirmMascotDelete  bool
-	onMascotChanged      func(mascot.Settings)
-	onMascotRestartAdmin func() error
-	openMascotPhoto      func() (string, error)
-	copyText             func(string) error
+	mascotDataDir           string
+	mascotLoaded            bool
+	mascotPreview           *mygo.WebView
+	mascotPreviewWindow     *mygo.Window
+	mascotPreviewState      string
+	mascotPreviewBackground string
+	mascotPreviewVersion    uint64
+	mascotPreviewError      string
+	mascotPreviewReady      bool
+	mascotSettings          mascot.Settings
+	mascotSavedSettings     mascot.Settings
+	mascotCats              []mascot.CustomCat
+	mascotStatus            mascot.RuntimeStatus
+	mascotMCPClient         string
+	mascotCoatCodeDraft     string
+	mascotCommandPath       string
+	confirmMascotDelete     bool
+	onMascotChanged         func(mascot.Settings)
+	onMascotRestartAdmin    func() error
+	openMascotPhoto         func() (string, error)
+	copyText                func(string) error
 
 	// 下一帧弹出的提示。
 	notice string

@@ -3,8 +3,7 @@ const CAPTURE_BACKGROUNDS = {
   blue: "#0000ff",
   magenta: "#ff00ff",
 };
-const previewMode = new URLSearchParams(location.search).has("preview");
-if (previewMode) document.body.classList.add("preview");
+const previewMode = document.documentElement.classList.contains("preview");
 
 function callHost(method, ...args) {
   if (window.mygo && typeof window.mygo.call === "function") {
@@ -590,10 +589,7 @@ async function boot() {
   });
   if (!previewMode) await callHost("Ready");
   window.mascotPreview = {
-    update: (next, cats, background) => {
-      if (previewMode && background) document.body.style.setProperty("--preview-background", background);
-      applySettings(next, cats);
-    },
+    update: applySettings,
     action: (action) => {
       if (!scene) return;
       if (action === "sleep") scene.api.fastForwardToSleep();

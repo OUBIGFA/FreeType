@@ -296,6 +296,9 @@ type mascotHost struct {
 	followHiddenAt   time.Time
 	followDeadline   time.Time
 	followTimer      *time.Timer
+	followMotion     followMotion
+	followMoving     bool
+	followLastFrame  time.Time
 	placementChanged chan struct{}
 	rendererReady    atomic.Bool
 	rendererError    error
@@ -601,6 +604,7 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 			h.win.SetAlwaysOnTop(disk.AlwaysOnTop)
 		}
 		if math.Abs(disk.Scale-prev.Scale) > 0.0005 || disk.KeyboardLayout != prev.KeyboardLayout {
+			h.stopFollowMotion()
 			h.resizeAnchoredBottomCenter(disk.KeyboardLayout, disk.Scale)
 		}
 		if resetPos {
@@ -684,6 +688,7 @@ func (h *mascotHost) StartDrag() {
 	}
 	h.dragging.Store(true)
 	mygo.RunOnMain(func() {
+		h.stopFollowMotion()
 		procReleaseCapture.Call()
 		procSendMessageW.Call(hwnd, wmNCLButtonDown, htCaption, 0)
 		if x, y, _, _, ok := windowPhysicalRect(hwnd); ok {

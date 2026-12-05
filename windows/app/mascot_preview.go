@@ -17,6 +17,7 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 			s.mascotPreview.Destroy()
 			s.mascotPreview = nil
 			s.mascotPreviewState = ""
+			s.mascotPreviewBackground = ""
 			s.mascotPreviewReady = false
 			s.mascotPreviewError = ""
 		}
@@ -28,9 +29,11 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 	if !s.mascotLoaded {
 		s.loadMascot()
 	}
+	background := colors(c).subtle
+	backgroundCSS := fmt.Sprintf("#%02x%02x%02x", background.R, background.G, background.B)
 	if s.mascotPreview == nil && s.mascotPreviewError == "" {
 		view, err := s.mascotPreviewWindow.NewWebView(mygo.WebViewOptions{
-			URL: "/index.html?preview", ScrollToContainer: true,
+			URL: "about:blank", BackgroundColor: backgroundCSS, ScrollToContainer: true,
 			Page: mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		})
 		if err != nil {
@@ -38,7 +41,11 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 			return
 		}
 		s.mascotPreview = view
+		s.mascotPreviewBackground = backgroundCSS
 		view.Page().OnDOMReady(func() {
+			if view.Page().URL() != "mygo://localhost/preview.html" {
+				return
+			}
 			s.apply(func() {
 				if s.mascotPreview == view {
 					s.mascotPreviewReady = true
@@ -46,17 +53,24 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 				}
 			})
 		})
+		view.Page().LoadHTML(mascot.PreviewHTML(backgroundCSS), "mygo://localhost/preview.html")
+	}
+	if s.mascotPreview != nil && s.mascotPreviewBackground != backgroundCSS {
+		if err := s.mascotPreview.SetBackgroundColor(backgroundCSS); err != nil {
+			s.mascotPreviewError = "无法更新预览背景：" + err.Error()
+			return
+		}
+		s.mascotPreviewBackground = backgroundCSS
 	}
 	if s.mascotPreview == nil || !s.mascotPreviewReady {
 		return
 	}
-	background := colors(c).subtle
-	backgroundCSS := fmt.Sprintf("#%02x%02x%02x", background.R, background.G, background.B)
-	encoded, err := json.Marshal([]any{s.mascotSettings, s.mascotCats, backgroundCSS})
-	if err != nil || string(encoded) == s.mascotPreviewState {
+	encoded, err := json.Marshal([]any{s.mascotSettings, s.mascotCats})
+	stateKey := backgroundCSS + string(encoded)
+	if err != nil || stateKey == s.mascotPreviewState {
 		return
 	}
-	s.mascotPreviewState = string(encoded)
+	s.mascotPreviewState = stateKey
 	s.mascotPreviewError = ""
 	s.mascotPreviewVersion++
 	if s.mascotSettings.Appearance == "image" {
@@ -68,7 +82,7 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 		encoded, _ = json.Marshal([]any{struct {
 			mascot.Settings
 			ImageSource string `json:"imageSource"`
-		}{s.mascotSettings, source}, s.mascotCats, backgroundCSS})
+		}{s.mascotSettings, source}, s.mascotCats})
 	}
 	view, version := s.mascotPreview, s.mascotPreviewVersion
 	go func() {
@@ -76,6 +90,10 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 		defer cancel()
 		_, err := view.Page().EvalContext(ctx, fmt.Sprintf(`new Promise((resolve, reject) => {
 const started = Date.now(), version = %d;
+if ((window.mascotPreviewShellVersion || 0) < version) {
+  window.mascotPreviewShellVersion = version;
+  document.documentElement.style.setProperty('--preview-background', %q);
+}
 const apply = () => {
   if (window.mascotPreview) {
     if ((window.mascotPreviewVersion || 0) < version) {
@@ -85,7 +103,7 @@ const apply = () => {
     resolve(true);
   } else if (Date.now() - started > 15000) reject(new Error(document.querySelector('#error')?.textContent || '预览加载超时'));
   else setTimeout(apply, 40);
-}; apply(); })`, version, encoded))
+}; apply(); })`, version, backgroundCSS, encoded))
 		if err != nil && !view.IsDestroyed() {
 			s.apply(func() {
 				if s.mascotPreview == view && s.mascotPreviewVersion == version {

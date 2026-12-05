@@ -120,7 +120,14 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 	if err != nil || result != true {
 		t.Fatalf("first key on candidate reveal lost: %v %v", result, err)
 	}
+	if _, err := page.EvalContext(ctx, `window.originalMascotCanvas = document.querySelector('canvas')`); err != nil {
+		t.Fatal(err)
+	}
 	testFollowingWindow(t)
+	result, err = page.EvalContext(ctx, `document.querySelector('canvas') === window.originalMascotCanvas`)
+	if err != nil || result != true {
+		t.Fatalf("following must keep the renderer instead of refreshing it: %v %v", result, err)
+	}
 }
 
 func testFollowingWindow(t *testing.T) {
@@ -140,6 +147,20 @@ func testFollowingWindow(t *testing.T) {
 		t.Fatal("candidate fixture failed")
 	}
 	defer mygo.RunOnMain(func() { close(stop); cleanup(); procDestroyWindow.Call(candidate) })
+	await := func(label string, condition func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			matched := false
+			mygo.RunOnMain(func() { matched = condition() })
+			if matched {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal(label)
+	}
+	settled := func() bool { return testHost.following.Load() && !testHost.followMoving }
 	testHost.mu.Lock()
 	testHost.settings.DisplayMode = "candidate"
 	testHost.mu.Unlock()
@@ -157,12 +178,20 @@ func testFollowingWindow(t *testing.T) {
 		testHost.applyPlacement()
 	})
 	for _, mode := range []string{"resident", "candidate", "both"} {
-		testHost.mu.Lock()
-		testHost.settings.DisplayMode = mode
-		testHost.settings.Visible = true
-		testHost.settings.FollowDelayMS = 400
-		testHost.mu.Unlock()
-		mygo.RunOnMain(testHost.applyPlacement)
+		preferences := DefaultSettings()
+		preferences.Enabled = true
+		preferences.DisplayMode = mode
+		preferences.FollowDelayMS = 400
+		residentX, residentY := 200, 280
+		preferences.X, preferences.Y = &residentX, &residentY
+		if err := SaveSettings(testHost.dataDir, preferences); err != nil {
+			t.Fatal(err)
+		}
+		testHost.checkSettingsReload()
+		mygo.RunOnMain(func() {
+			testHost.placeInitialWindow(preferences)
+			testHost.applyPlacement()
+		})
 		if testHost.win.IsVisible() != (mode != "candidate") {
 			t.Fatalf("%s hidden candidate visibility", mode)
 		}
@@ -179,30 +208,68 @@ func testFollowingWindow(t *testing.T) {
 			t.Fatalf("mascot moved candidate: %d,%d,%d,%d", cx, cy, cw, ch)
 		}
 		if mode != "resident" {
+			await("mascot did not approach its first target", settled)
 			x, y, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
-			mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 620, 500, 360, 120, swpNoActivate) })
+			mygo.RunOnMain(func() {
+				procSetWindowPos.Call(candidate, hwndTopmost, 620, 500, 360, 120, swpNoActivate)
+				testHost.applyPlacement()
+				immediateX, immediateY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+				if immediateX != x || immediateY != y {
+					t.Error("a candidate event must only retarget, never jump the mascot")
+				}
+			})
 			time.Sleep(100 * time.Millisecond)
 			movedX, movedY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
-			if movedX != x || movedY != y {
-				t.Errorf("candidate resize/move changed mascot position: %d,%d -> %d,%d", x, y, movedX, movedY)
+			if movedX <= x || movedX >= x+80 || movedY != y {
+				t.Errorf("mascot must follow gradually: %d,%d -> %d,%d (target x=%d)", x, y, movedX, movedY, x+80)
 			}
+			mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 640, 500, 360, 120, swpNoActivate) })
+			await("mascot did not reach the latest target", func() bool {
+				actualX, actualY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+				return settled() && actualX == x+100 && actualY == y
+			})
+			x += 100
+			mygo.RunOnMain(func() {
+				procSetWindowPos.Call(candidate, hwndTopmost, 641, 500, 360, 120, swpNoActivate)
+				testHost.applyPlacement()
+				if testHost.followMoving {
+					t.Error("one-pixel candidate jitter must not restart movement")
+				}
+				procSetWindowPos.Call(candidate, hwndTopmost, 640, 500, 360, 120, swpNoActivate)
+				testHost.applyPlacement()
+			})
 			var dragError error
-			mygo.RunOnMain(func() { dragError = testHost.saveDraggedPosition(x+20, y-10) })
+			mygo.RunOnMain(func() {
+				procSetWindowPos.Call(testHost.hwnd.Load(), 0, uintptr(x+20), uintptr(y-10), 0, 0, swpNoSize|swpNoActivate|0x0004)
+				dragError = testHost.saveDraggedPosition(x+20, y-10)
+			})
 			if dragError != nil {
 				t.Fatal(dragError)
 			}
 			loaded := LoadSettings(testHost.dataDir)
 			if loaded.FollowOffsetX != int(math.Round(20/testHost.followDPI)) || loaded.FollowOffsetY != int(math.Round(-10/testHost.followDPI)) {
-				t.Fatalf("drag offset must use the frozen anchor: %d,%d; at=%d,%d anchor=%+v work=%+v dpi=%v settings=%+v", loaded.FollowOffsetX, loaded.FollowOffsetY, x, y, testHost.followAnchor, testHost.followWork, testHost.followDPI, testHost.GetSettings())
+				t.Fatalf("drag offset must use the latest anchor: %d,%d", loaded.FollowOffsetX, loaded.FollowOffsetY)
 			}
+			testHost.checkSettingsReload()
+			await("dragged position did not settle", settled)
+			mygo.RunOnMain(func() {
+				_, _, width, height, _ := windowPhysicalRect(testHost.hwnd.Load())
+				testHost.mu.Lock()
+				testHost.settings.FollowOffsetX = -width / 2
+				testHost.settings.FollowOffsetY = height / 2
+				testHost.mu.Unlock()
+				testHost.applyPlacement()
+			})
+			await("overlapping target did not settle", settled)
+		} else {
+			px, py, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+			mygo.RunOnMain(func() {
+				procSetWindowPos.Call(candidate, hwndTopmost, uintptr(px+10), uintptr(py+10), 300, 120, swpNoActivate)
+			})
 		}
 		px, py, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
-		mygo.RunOnMain(func() {
-			procSetWindowPos.Call(candidate, hwndTopmost, uintptr(px+10), uintptr(py+10), 300, 120, swpNoActivate)
-		})
-		time.Sleep(100 * time.Millisecond)
 		if !testHost.win.IsVisible() || !rectsOverlap(candidate, testHost.hwnd.Load()) {
-			t.Fatalf("%s: overlapping candidate must not move or hide the mascot", mode)
+			t.Fatalf("%s: overlapping candidate must not hide the mascot", mode)
 		}
 		mygo.RunOnMain(func() {
 			testHost.win.SetAlwaysOnTop(false)
@@ -220,13 +287,22 @@ func testFollowingWindow(t *testing.T) {
 				t.Error("mascot must wait after the candidate disappears")
 			}
 			mygo.RunOnMain(func() {
+				if testHost.followMoving {
+					t.Error("candidate disappearance must stop the movement timer during the wait")
+				}
+			})
+			mygo.RunOnMain(func() {
 				procSetWindowPos.Call(candidate, hwndTopmost, 600, 500, 300, 120, swpNoActivate)
 				procShowWindow.Call(candidate, swShowNoAct)
+				testHost.applyPlacement()
+				resumedX, resumedY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+				if resumedX != px || resumedY != py {
+					t.Error("resuming within the wait must begin from the current position")
+				}
 			})
 			time.Sleep(500 * time.Millisecond)
-			resumedX, resumedY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
-			if !testHost.following.Load() || !testHost.win.IsVisible() || resumedX != px || resumedY != py {
-				t.Error("resuming within the wait must cancel return and preserve position")
+			if !testHost.following.Load() || !testHost.win.IsVisible() {
+				t.Error("resuming within the wait must cancel return")
 			}
 			mygo.RunOnMain(func() { procShowWindow.Call(candidate, 0) })
 		}
@@ -237,6 +313,11 @@ func testFollowingWindow(t *testing.T) {
 		if testHost.following.Load() || testHost.win.IsVisible() != (mode != "candidate") {
 			t.Fatalf("%s did not react to candidate hide", mode)
 		}
+		mygo.RunOnMain(func() {
+			if testHost.followMoving {
+				t.Error("hidden/resident mascot retained the movement timer")
+			}
+		})
 		mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 600, 500, 300, 120, swpNoActivate) })
 	}
 	mygo.RunOnMain(func() { procShowWindow.Call(candidate, swShowNoAct) })
@@ -260,6 +341,7 @@ func testFollowingWindow(t *testing.T) {
 	}
 	preferences := testHost.GetSettings()
 	preferences.Enabled = true
+	preferences.DisplayMode = "candidate"
 	preferences.FollowCorner = "bottom-right"
 	preferences.FollowOffsetX, preferences.FollowOffsetY = 0, 0
 	if err := SaveSettings(testHost.dataDir, preferences); err != nil {
@@ -278,11 +360,16 @@ func testFollowingWindow(t *testing.T) {
 	if !testHost.following.Load() {
 		t.Fatal("screen-edge candidate did not start following")
 	}
+	await("screen-edge target did not settle", settled)
 	var draggedX, draggedY int
 	var dragError error
 	mygo.RunOnMain(func() {
 		x, y, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
 		draggedX, draggedY = x-80, y-40
+		testHost.dragging.Store(true)
+		testHost.stopFollowMotion()
+		cx, cy, cw, ch, _ := windowPhysicalRect(candidate)
+		procSetWindowPos.Call(candidate, hwndTopmost, uintptr(cx-200), uintptr(cy-100), uintptr(cw), uintptr(ch), swpNoActivate)
 		procSetWindowPos.Call(testHost.hwnd.Load(), 0, uintptr(draggedX), uintptr(draggedY), 0, 0, swpNoSize|swpNoActivate|0x0004)
 		dragError = testHost.saveDraggedPosition(draggedX, draggedY)
 	})
@@ -291,7 +378,14 @@ func testFollowingWindow(t *testing.T) {
 	}
 	testHost.checkSettingsReload()
 	var restoredX, restoredY int
-	mygo.RunOnMain(func() { restoredX, restoredY, _, _, _ = windowPhysicalRect(testHost.hwnd.Load()) })
+	mygo.RunOnMain(func() {
+		testHost.dragging.Store(false)
+		testHost.applyPlacement()
+		restoredX, restoredY, _, _, _ = windowPhysicalRect(testHost.hwnd.Load())
+		if testHost.followMoving {
+			t.Error("dragging while candidates move must not leave a stale target")
+		}
+	})
 	if restoredX != draggedX || restoredY != draggedY {
 		t.Fatalf("screen-edge drag did not survive reload: %d,%d -> %d,%d", draggedX, draggedY, restoredX, restoredY)
 	}
