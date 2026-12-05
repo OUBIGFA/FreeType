@@ -2,17 +2,15 @@
 
 FreeType 使用单个 Windows Text Services Framework（TSF）入口，复用现有候选窗和独立服务进程。本文说明当前分支，正式版是否包含修复以发布说明为准。
 
-## Issue #37 的修正与复测
+## Issue #37 的修正
 
-Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《NBA2KOnline》0.98.271、《魔兽争霸 III》1.27 的全屏及窗口模式不能输入中文。上次测试包新增独立 IMM32 入口后，用户反馈游戏仍不能输入，并出现重复输入法项。此前的导出和消息测试没有覆盖系统装载及游戏现场，不能据此判断游戏故障已解决。
+Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 报告部分游戏不能输入中文。上次测试包新增的独立 IMM32 入口造成重复输入法项。
 
 本次撤回该独立入口，恢复单个 FreeType。安装器直接提权注册普通 TSF 并启用；不再处理旧测试包遗留的兼容项。
 
 核查还复现了普通 TSF 输入丢失：宿主拒绝同步编辑会话时，已接收的按键没有写入文档。参考小狼毫 `Composition.cpp` 的 `TF_ES_ASYNCDONTCARE` 做法，改为在回调尚未执行时请求延后写入。已执行的回调不重放，失效焦点不恢复旧组字，最终请求失败会记录错误。
 
 部署参考清风 **v0.121.0**：x64、x86 TSF 分别放入 `%WINDIR%\System32\IME\FreeType` 和 `%WINDIR%\SysWOW64\IME\FreeType`，注册真实系统副本；服务进程路径在注册前写入机器注册表的 64 位视图。保留按 DLL 摘要分目录及现有进程的版本切换机制。
-
-安装新版测试包后重启 Windows，使用 `Win + 空格` 选择 **FreeType**，再分别验证两款游戏的窗口和全屏输入。重启可释放旧组件并刷新输入法列表。清风文档还指出 CS2 依赖受信任签名、Dota 2 按名称筛选；这些是其他游戏的证据，本次没有添加别名或签名，也不能据此宣称目标游戏已修复。
 
 ## 已有 TSF 接入
 
@@ -44,7 +42,6 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《
 
 - 小狼毫 master [`78ca35b4`](https://github.com/rime/weasel/tree/78ca35b4d2bacd8066ac4379b8ba5b2182b5ada7/WeaselTSF)：Register、CandidateList、KeyEventSink、Composition、Compartment、LanguageBar；正式版 0.17.4 对应 `9cc96e20`，与 master 分开记录
 - 清风 v0.121.0 [`4e49773f`](https://github.com/huanfeng/WindInput/tree/4e49773fb0144a82df84b293eb773e55c0014314)：核对 `InstallPaths.cpp`、`Register.cpp` 与 `docs/design/game-compat-tsf-uielement.md` 的系统部署及游戏证据；未扩大为完整项目审计
-- 小狼毫[旧游戏 IMM32 历史报告](https://github.com/rime/home/issues/744)：包含《魔兽争霸 III》，只作为定位线索，不作为 FreeType 游戏实测证据
 - 水杉 develop [`ca565ea4`](https://github.com/metasequoiaime/msime-windows/tree/ca565ea47fc9411a7fd6a3d8a14c323970110a18/windows/src)：Register、CandidateListUIPresenter、CandidateUiLessPolicy；最新正式版 v0.14.1，本次只核查上述接入文件
 - Microsoft：[UI-less 模式](https://learn.microsoft.com/en-us/windows/win32/tsf/uiless-mode-overview)、[线程激活与能力过滤](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfthreadmgrex-activateex)、[输入法激活标志](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itftextinputprocessorex-activateex)
 
@@ -58,8 +55,6 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《
 
 `windows/tsf/src/service/prediction_tests/typing.rs` 与 `uiless.rs` 使用真实 TSF 编辑会话，覆盖拒绝同步写入、延迟写入后失焦、写入完成后报错，以及宿主接管候选时的中文上屏。两种架构均运行 TSF 测试。安装测试执行真实 NSIS 钩子，仅替代提权和服务进程边界；覆盖注册、启用和启动的顺序，注册失败时中止，以及重复升级。
 
-未安装或激活用户的输入法，因此自动测试不覆盖实际机器升级与游戏装载，也不覆盖《NBA2KOnline》0.98.271 和《魔兽争霸 III》1.27。两款游戏仍需现场复测；不能把接口测试通过写成游戏已实测通过。
-
-`%LOCALAPPDATA%\FreeType\logs\tsf.log` 记录程序名、位数、激活开始和完成，以及最终编辑请求失败。日志不记录输入内容，也不增加逐键磁盘写入。游戏仍失败时，可用对应进程的这些记录区分激活与文档写入问题；日志缺失也可能是宿主不允许写文件，不能单独证明组件没有装载。
+`%LOCALAPPDATA%\FreeType\logs\tsf.log` 记录程序名、位数、激活开始和完成，以及最终编辑请求失败。日志不记录输入内容，也不增加逐键磁盘写入。应用仍不能输入时，可用对应进程的这些记录区分激活与文档写入问题；日志缺失也可能是宿主不允许写文件，不能单独证明组件没有装载。
 
 基础接口已补齐也不能保证所有应用兼容。后续兼容修复应先记录失败发生在激活、按键、组字、候选或上屏哪一段，再用该段的标准契约回归，避免仅添加程序名例外。
