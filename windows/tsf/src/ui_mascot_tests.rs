@@ -10,7 +10,8 @@ use windows::Win32::System::Threading::{
     PROCESS_INFORMATION, STARTUPINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, FindWindowW, IsWindowVisible, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    DispatchMessageW, FindWindowW, GetPropW, GetWindow, IsWindowVisible, PeekMessageW,
+    TranslateMessage, GW_HWNDPREV, MSG, PM_REMOVE,
 };
 
 struct Child(HANDLE);
@@ -39,6 +40,29 @@ fn pump_for(duration: Duration) {
 }
 
 #[test]
+fn mascot_presence_distinguishes_candidates_from_caret_and_hints() {
+    let _desktop = PrivateDesktop::new();
+    let window =
+        CandidateWindow::new(HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0)).unwrap();
+    let caret = Some(rect(400, 300, 2, 20));
+    let mut frame = Frame::default();
+    window.update(&frame, caret);
+    assert!(!window.visible(), "a caret alone is not a candidate window");
+    frame.hint = Some("中".into());
+    window.update(&frame, caret);
+    assert!(window.visible());
+    assert!(unsafe { GetPropW(window.hwnd(), CANDIDATE_CONTENT_PROPERTY) }.is_invalid());
+    frame.hint = None;
+    frame.candidates = vec!["你".into()];
+    window.update(&frame, caret);
+    assert!(window.visible());
+    assert!(!unsafe { GetPropW(window.hwnd(), CANDIDATE_CONTENT_PROPERTY) }.is_invalid());
+    frame.hint = Some("英".into());
+    window.update(&frame, caret);
+    assert!(unsafe { GetPropW(window.hwnd(), CANDIDATE_CONTENT_PROPERTY) }.is_invalid());
+}
+
+#[test]
 fn mascot_follows_real_service_candidates_without_moving_layout() {
     let Some(executable) = std::env::var_os("FREETYPE_TEST_MASCOT_EXE") else {
         return;
@@ -59,7 +83,7 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
         "ni\t你\t1000\nhao\t好\t1000\nni hao\t你好\t1000\n",
     )
     .unwrap();
-    std::fs::write(pet_data.join("settings.json"), r#"{"enabled":true,"visible":true,"displayMode":"both","followCorner":"top-right","scale":0.3,"purrPet":false,"purrSleep":false}"#).unwrap();
+    std::fs::write(pet_data.join("settings.json"), r#"{"enabled":true,"visible":true,"displayMode":"both","followCorner":"top-right","followDelayMs":500,"followOffsetX":-160,"followOffsetY":80,"scale":0.3,"purrPet":false,"purrSleep":false}"#).unwrap();
     let instance = format!("mascot-geometry-{}", std::process::id());
     let mut server = std::process::Command::new(server_exe)
         .env("FREETYPE_INSTANCE", &instance)
@@ -166,7 +190,24 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
     unsafe {
         GetWindowRect(pet, &mut resident).unwrap();
     }
+    window.update(&Frame::default(), Some(rect(200, 200, 2, 20)));
+    pump_for(Duration::from_millis(100));
+    let mut actual = RECT::default();
+    unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+    assert_eq!(actual, resident, "caret alone moved the mascot");
+    window.update(
+        &Frame {
+            hint: Some("中".into()),
+            ..Default::default()
+        },
+        Some(rect(200, 200, 2, 20)),
+    );
+    pump_for(Duration::from_millis(100));
+    unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+    assert_eq!(actual, resident, "status hint moved the mascot");
+    window.hide();
     let mut durations = Vec::new();
+    let mut anchor = None;
     for (index, letter) in "nihao".chars().enumerate() {
         let before = Instant::now();
         let frame = client
@@ -183,29 +224,51 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
             .unwrap();
         durations.push(before.elapsed());
         window.update(&frame, Some(rect(600, 400, 2, 20)));
-        pump_for(Duration::from_millis(80));
+        let shown = Instant::now();
+        loop {
+            pump_for(Duration::from_millis(20));
+            unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+            if actual != resident || shown.elapsed() > Duration::from_secs(2) {
+                break;
+            }
+        }
         assert_eq!(
             candidate_geometry(&window),
             baseline[index],
             "mascot changed candidate bounds or click regions"
         );
-        let mut actual = RECT::default();
-        unsafe {
-            GetWindowRect(pet, &mut actual).unwrap();
-        }
         assert_ne!(actual, resident, "mascot did not follow real candidate");
-        let expected = baseline[index].0;
-        assert!(
-            actual.right <= expected.left
-                || actual.left >= expected.right
-                || actual.bottom <= expected.top
-                || actual.top >= expected.bottom,
-            "mascot overlaps candidate"
+        assert_eq!(
+            *anchor.get_or_insert(actual),
+            actual,
+            "typing moved the mascot"
         );
+        let mut above = pet;
+        loop {
+            above = unsafe { GetWindow(above, GW_HWNDPREV) }.unwrap_or_default();
+            assert!(!above.is_invalid(), "candidate must stay above the mascot");
+            if above == window.hwnd() {
+                break;
+            }
+        }
     }
+    let expected = baseline.last().unwrap().0;
+    assert!(
+        actual.left < expected.right
+            && actual.right > expected.left
+            && actual.top < expected.bottom
+            && actual.bottom > expected.top,
+        "fixture must exercise candidate and mascot overlap"
+    );
     window.hide();
     pump_for(Duration::from_millis(120));
-    let mut actual = RECT::default();
+    unsafe { GetWindowRect(pet, &mut actual).unwrap() };
+    assert_eq!(
+        actual,
+        anchor.unwrap(),
+        "mascot returned before the wait elapsed"
+    );
+    pump_for(Duration::from_millis(500));
     unsafe {
         GetWindowRect(pet, &mut actual).unwrap();
     }

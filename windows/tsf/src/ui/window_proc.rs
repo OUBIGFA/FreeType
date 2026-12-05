@@ -490,6 +490,10 @@ pub(super) unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_NCDESTROY => unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::RemovePropW(
+                hwnd,
+                CANDIDATE_CONTENT_PROPERTY,
+            );
             if OUTSIDE
                 .with(Cell::get)
                 .is_some_and(|(_, owner)| owner == hwnd)

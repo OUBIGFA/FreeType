@@ -62,6 +62,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const CLASS_NAME: PCWSTR = w!("FreeTypeCandidateWindow");
+const CANDIDATE_CONTENT_PROPERTY: PCWSTR = w!("FreeTypeCandidateContent");
 const EDITOR_CLASS: PCWSTR = w!("FreeTypeSentenceEditor");
 const MENU_CLASS: PCWSTR = w!("FreeTypeCandidateMenu");
 const HINT_TIMER: usize = 1;
@@ -305,6 +306,7 @@ pub struct CandidateWindow {
     hwnd: HWND,
     instance: HINSTANCE,
     alive: Rc<Cell<bool>>,
+    candidate_content: Cell<bool>,
     // 辅助区拥有独立窗口与排版；不能把其尺寸加入候选窗的几何计算。
     editor: RefCell<Option<EditorWindow>>,
 }
@@ -333,6 +335,7 @@ impl CandidateWindow {
             hwnd,
             instance,
             alive,
+            candidate_content: Cell::new(false),
             editor: RefCell::new(None),
         })
     }

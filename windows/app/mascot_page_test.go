@@ -34,6 +34,14 @@ func TestMascotPageDefaultsOffAndPersistsSettings(t *testing.T) {
 	if !tt.HasText("启用吉祥物") || !tt.HasText("奶牛猫") || !tt.HasText("银渐层") {
 		t.Fatalf("吉祥物页面缺少核心控件：%q", tt.Texts())
 	}
+	for _, appearance := range mascotAppearanceChoices() {
+		if appearance.ID == "image" {
+			t.Error("自定义图片入口应暂时隐藏")
+		}
+	}
+	if tt.HasText("选择图片") || tt.HasText("自定义图片") {
+		t.Error("页面不应展示自定义图片入口")
+	}
 	saveUIFrame(t, "mascot-default-off", tt)
 
 	// 开启吉祥物并持久化
@@ -60,7 +68,7 @@ func TestMascotSharedModesAndNavigation(t *testing.T) {
 	s.mascotSettings.DisplayMode = "candidate"
 	tt := ui.NewTester(s.view, 1000, 1600)
 	tt.Frame()
-	for _, text := range []string{"实时预览", "显示模式", "候选窗方位", "初始距离", "重置跟随位置"} {
+	for _, text := range []string{"实时预览", "显示模式", "候选窗方位", "初始距离", "消失后等待（秒）", "重置跟随位置"} {
 		if !tt.HasText(text) {
 			t.Errorf("missing %s", text)
 		}
@@ -69,12 +77,42 @@ func TestMascotSharedModesAndNavigation(t *testing.T) {
 	next.DisplayMode = "both"
 	next.FollowCorner = "bottom-left"
 	next.FollowDistance = 30
+	next.FollowDelayMS = 2300
 	next.OutlineWidth = 2.4
 	s.saveMascotSettings(next)
 	loaded := mascot.LoadSettings(s.mascotDataDir)
-	if loaded.DisplayMode != "both" || loaded.FollowCorner != "bottom-left" || loaded.FollowDistance != 30 || loaded.OutlineWidth != 2.4 {
+	if loaded.DisplayMode != "both" || loaded.FollowCorner != "bottom-left" || loaded.FollowDistance != 30 || loaded.FollowDelayMS != 2300 || loaded.OutlineWidth != 2.4 {
 		t.Fatalf("settings did not persist: %+v", loaded)
 	}
+}
+
+func TestMascotHiddenAppearanceCanReturnToBuiltin(t *testing.T) {
+	state, _ := newTestSettings()
+	state.mascotDataDir = t.TempDir()
+	state.loadMascot()
+	state.page = "mascot"
+	state.mascotSettings.Appearance = "image"
+	state.mascotSettings.ImageFile = "saved.png"
+	view := ui.NewTester(state.view, 1000, 1400)
+	view.Frame()
+	for _, control := range view.AccessAll() {
+		if control.Name == "形象" && control.Focusable {
+			bounds := control.Bounds
+			view.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+			if view.HasText("自定义图片") || view.HasText("选择图片") {
+				t.Fatal("hidden appearance is still offered")
+			}
+			if err := view.Click("7paws · 3D 小猫"); err != nil {
+				t.Fatal(err)
+			}
+			view.Frame()
+			if state.mascotSettings.Appearance != "7paws" || state.mascotSettings.ImageFile != "saved.png" {
+				t.Fatal("selecting the builtin must work and retain the existing image data")
+			}
+			return
+		}
+	}
+	t.Fatal("appearance selector missing")
 }
 
 func TestMascotBackupRoundTripIncludesImageAndCats(t *testing.T) {

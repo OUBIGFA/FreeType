@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,9 @@ import (
 )
 
 func runMascotSettingsTestMain(tests *testing.M) {
+	if os.Getenv("APPDATA") != filepath.Dir(os.Getenv("WEBVIEW2_USER_DATA_FOLDER")) {
+		panic("mascot settings test requires isolated settings and browser data")
+	}
 	mygo.SetFrontend(mascot.WebFS())
 	mygo.App.OnWindowAllClosed(func() {})
 	code := 1
@@ -36,11 +41,19 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	}
 	var state *settings
 	var win *mygo.Window
+	dark := false
 	mygo.RunOnMain(func() {
 		state, _ = newTestSettings()
 		state.mascotDataDir = filepath.Join(os.Getenv("APPDATA"), "mascot")
 		state.page = "mascot"
-		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mascot preview test", Width: 1000, Height: 780, Content: ui.View(state.view)})
+		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mascot preview test", Width: 1000, Height: 780, Content: ui.View(func(c *ui.Context) {
+			if dark {
+				c.SetTheme(ui.DarkTheme())
+			} else {
+				c.SetTheme(ui.LightTheme())
+			}
+			state.view(c)
+		})})
 		state.apply = func(fn func()) { win.Update(fn) }
 		state.mascotPreviewWindow = win
 		win.Invalidate()
@@ -68,6 +81,37 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	if err != nil || result != true {
 		t.Fatalf("preview: %v %v", result, err)
 	}
+	result, err = view.Page().EvalContext(ctx, `getComputedStyle(document.body).backgroundColor`)
+	if err != nil || result != "rgb(242, 242, 244)" {
+		t.Fatalf("preview must have an opaque background: %v %v", result, err)
+	}
+	imageBytes, err := view.CapturePage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewImage, err := png.Decode(bytes.NewReader(imageBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	red, green, blue, alpha := previewImage.At(1, 1).RGBA()
+	if red != 242*257 || green != 242*257 || blue != 244*257 || alpha != 65535 {
+		t.Fatalf("preview capture background = %d,%d,%d,%d", red, green, blue, alpha)
+	}
+	mygo.RunOnMain(func() { win.Update(func() { dark = true }) })
+	result, err = view.Page().EvalContext(ctx, `new Promise(resolve => { const check = () => getComputedStyle(document.body).backgroundColor === 'rgb(44, 44, 48)' ? resolve(true) : setTimeout(check,30); check(); })`)
+	if err != nil || result != true {
+		t.Fatalf("preview background did not follow the dark theme: %v %v", result, err)
+	}
+	if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" {
+		imageBytes, err := view.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "preview-dark.png"), imageBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mygo.RunOnMain(func() { win.Update(func() { dark = false }) })
 	mygo.RunOnMain(func() {
 		win.Update(func() { next := state.mascotSettings; next.OutlineWidth = 4; state.saveMascotSettings(next) })
 	})

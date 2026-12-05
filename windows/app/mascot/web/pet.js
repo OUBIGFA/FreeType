@@ -590,7 +590,10 @@ async function boot() {
   });
   if (!previewMode) await callHost("Ready");
   window.mascotPreview = {
-    update: applySettings,
+    update: (next, cats, background) => {
+      if (previewMode && background) document.body.style.setProperty("--preview-background", background);
+      applySettings(next, cats);
+    },
     action: (action) => {
       if (!scene) return;
       if (action === "sleep") scene.api.fastForwardToSleep();

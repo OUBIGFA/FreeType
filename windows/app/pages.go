@@ -30,8 +30,8 @@ var pages = []struct {
 }
 
 func (s *settings) view(c *ui.Context) {
-	s.syncMascotPreview()
 	c.SetTheme(settingsTheme(c))
+	s.syncMascotPreview(c)
 	if s.notice != "" {
 		c.Toast(s.notice)
 		s.notice = ""

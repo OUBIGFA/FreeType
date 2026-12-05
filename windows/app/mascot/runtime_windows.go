@@ -290,6 +290,12 @@ type mascotHost struct {
 	dragging         atomic.Bool
 	candidate        atomic.Uintptr
 	following        atomic.Bool
+	followAnchor     PlacementRect
+	followWork       PlacementRect
+	followDPI        float64
+	followHiddenAt   time.Time
+	followDeadline   time.Time
+	followTimer      *time.Timer
 	placementChanged chan struct{}
 	rendererReady    atomic.Bool
 	rendererError    error
@@ -598,7 +604,9 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 			h.resizeAnchoredBottomCenter(disk.KeyboardLayout, disk.Scale)
 		}
 		if resetPos {
-			h.placeBottomRight(disk.KeyboardLayout, disk.Scale)
+			if !h.following.Load() {
+				h.placeBottomRight(disk.KeyboardLayout, disk.Scale)
+			}
 		}
 		if disk.ClickThroughLocked != prev.ClickThroughLocked {
 			h.applyInputRegionsLocked()
@@ -678,13 +686,12 @@ func (h *mascotHost) StartDrag() {
 	mygo.RunOnMain(func() {
 		procReleaseCapture.Call()
 		procSendMessageW.Call(hwnd, wmNCLButtonDown, htCaption, 0)
-	})
-	if x, y, _, _, ok := windowPhysicalRect(hwnd); ok {
-		err := h.saveDraggedPosition(x, y)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+		if x, y, _, _, ok := windowPhysicalRect(hwnd); ok {
+			if err := h.saveDraggedPosition(x, y); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
 		}
-	}
+	})
 	h.checkSettingsReload()
 	h.dragging.Store(false)
 	mygo.RunOnMain(h.applyPlacement)

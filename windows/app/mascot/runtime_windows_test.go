@@ -3,6 +3,7 @@ package mascot
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,16 +11,18 @@ import (
 	"syscall"
 	"testing"
 	"time"
-	"unicode/utf16"
 	"unsafe"
 
 	"github.com/egoist/mygo"
-	"golang.org/x/sys/windows"
+	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
 )
 
 func TestMain(m *testing.M) {
 	if os.Getenv("FREETYPE_TEST_MASCOT_CHILD") != "1" {
 		os.Exit(m.Run())
+	}
+	if os.Getenv("APPDATA") != filepath.Dir(os.Getenv("WEBVIEW2_USER_DATA_FOLDER")) {
+		panic("mascot test requires isolated settings and browser data")
 	}
 	configureWebView2Environment()
 	initEvents()
@@ -48,66 +51,9 @@ var testHost *mascotHost
 
 func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 	if os.Getenv("FREETYPE_TEST_MASCOT_CHILD") != "1" {
-		ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
-		defer cancel()
-		child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMascotRealRendererOnPrivateDesktop$", "-test.v")
-		data := t.TempDir()
-		child.Env = append(os.Environ(), "FREETYPE_TEST_MASCOT_CHILD=1", "APPDATA="+data, "LOCALAPPDATA="+data, "WEBVIEW2_USER_DATA_FOLDER="+filepath.Join(data, "webview"))
-		name := syscall.StringToUTF16Ptr(fmt.Sprintf("FreeType-mascot-test-%d", os.Getpid()))
-		desktop, _, err := user32.NewProc("CreateDesktopW").Call(uintptr(unsafe.Pointer(name)), 0, 0, 0, 0x1ff, 0)
-		if desktop == 0 {
-			t.Fatal(err)
-		}
-		defer user32.NewProc("CloseDesktop").Call(desktop)
-		logFile, err := os.Create(filepath.Join(data, "child.log"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer logFile.Close()
-		if err := windows.SetHandleInformation(windows.Handle(logFile.Fd()), windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
-			t.Fatal(err)
-		}
-		startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{})), Desktop: name, Flags: windows.STARTF_USESTDHANDLES, StdOutput: windows.Handle(logFile.Fd()), StdErr: windows.Handle(logFile.Fd())}
-		var process windows.ProcessInformation
-		environment, err := windows.UTF16FromString(strings.Join(child.Env, "\x00") + "\x00")
-		if err != nil {
-			environment = utf16.Encode([]rune(strings.Join(child.Env, "\x00") + "\x00\x00"))
-		}
-		command := syscall.StringToUTF16Ptr(syscall.EscapeArg(os.Args[0]) + " -test.run=^TestMascotRealRendererOnPrivateDesktop$ -test.v")
-		job, err := windows.CreateJobObject(nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer windows.CloseHandle(job)
-		limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-		if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-			t.Fatal(err)
-		}
-		if err := windows.CreateProcess(nil, command, nil, nil, true, windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_SUSPENDED, &environment[0], nil, &startup, &process); err != nil {
-			t.Fatal(err)
-		}
-		if err := windows.AssignProcessToJobObject(job, process.Process); err != nil {
-			windows.TerminateProcess(process.Process, 1)
-			t.Fatal(err)
-		}
-		windows.ResumeThread(process.Thread)
-		defer windows.CloseHandle(process.Process)
-		defer windows.CloseHandle(process.Thread)
-		result, err := windows.WaitForSingleObject(process.Process, 75000)
-		if result != windows.WAIT_OBJECT_0 {
-			windows.TerminateProcess(process.Process, 1)
-			t.Fatalf("private mascot timed out: %v", err)
-		}
-		var exit uint32
-		windows.GetExitCodeProcess(process.Process, &exit)
-		out, _ := os.ReadFile(logFile.Name())
-		if exit != 0 {
-			t.Fatalf("private mascot exit %d\n%s", exit, out)
-		}
-		windows.TerminateJobObject(job, 0)
-		time.Sleep(500 * time.Millisecond)
-		t.Logf("%s", out)
+		child := exec.Command(os.Args[0], "-test.run=^TestMascotRealRendererOnPrivateDesktop$", "-test.v")
+		child.Env = append(os.Environ(), "FREETYPE_TEST_MASCOT_CHILD=1")
+		desktoptest.Run(t, child)
 		return
 	}
 	page := testHost.win.Page()
@@ -194,10 +140,27 @@ func testFollowingWindow(t *testing.T) {
 		t.Fatal("candidate fixture failed")
 	}
 	defer mygo.RunOnMain(func() { close(stop); cleanup(); procDestroyWindow.Call(candidate) })
+	testHost.mu.Lock()
+	testHost.settings.DisplayMode = "candidate"
+	testHost.mu.Unlock()
+	mygo.RunOnMain(func() {
+		testHost.applyPlacement()
+		procShowWindow.Call(candidate, swShowNoAct)
+	})
+	time.Sleep(150 * time.Millisecond)
+	if testHost.win.IsVisible() || testHost.following.Load() {
+		t.Error("a caret/status hint without candidate content must not trigger following")
+	}
+	mygo.RunOnMain(func() {
+		procShowWindow.Call(candidate, 0)
+		user32.NewProc("SetPropW").Call(candidate, uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("FreeTypeCandidateContent"))), 1)
+		testHost.applyPlacement()
+	})
 	for _, mode := range []string{"resident", "candidate", "both"} {
 		testHost.mu.Lock()
 		testHost.settings.DisplayMode = mode
 		testHost.settings.Visible = true
+		testHost.settings.FollowDelayMS = 400
 		testHost.mu.Unlock()
 		mygo.RunOnMain(testHost.applyPlacement)
 		if testHost.win.IsVisible() != (mode != "candidate") {
@@ -216,19 +179,57 @@ func testFollowingWindow(t *testing.T) {
 			t.Fatalf("mascot moved candidate: %d,%d,%d,%d", cx, cy, cw, ch)
 		}
 		if mode != "resident" {
-			x, y, width, height, _ := windowPhysicalRect(testHost.hwnd.Load())
-			if x < cx+cw && x+width > cx && y < cy+ch && y+height > cy {
-				t.Fatal("mascot overlaps candidate")
+			x, y, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+			mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 620, 500, 360, 120, swpNoActivate) })
+			time.Sleep(100 * time.Millisecond)
+			movedX, movedY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+			if movedX != x || movedY != y {
+				t.Errorf("candidate resize/move changed mascot position: %d,%d -> %d,%d", x, y, movedX, movedY)
 			}
-			if err := testHost.saveDraggedPosition(x+20, y-10); err != nil {
-				t.Fatal(err)
+			var dragError error
+			mygo.RunOnMain(func() { dragError = testHost.saveDraggedPosition(x+20, y-10) })
+			if dragError != nil {
+				t.Fatal(dragError)
 			}
 			loaded := LoadSettings(testHost.dataDir)
-			if loaded.FollowOffsetX == 0 && loaded.FollowOffsetY == 0 {
-				t.Fatal("follow offset was not persisted")
+			if loaded.FollowOffsetX != int(math.Round(20/testHost.followDPI)) || loaded.FollowOffsetY != int(math.Round(-10/testHost.followDPI)) {
+				t.Fatalf("drag offset must use the frozen anchor: %d,%d; at=%d,%d anchor=%+v work=%+v dpi=%v settings=%+v", loaded.FollowOffsetX, loaded.FollowOffsetY, x, y, testHost.followAnchor, testHost.followWork, testHost.followDPI, testHost.GetSettings())
 			}
 		}
+		px, py, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+		mygo.RunOnMain(func() {
+			procSetWindowPos.Call(candidate, hwndTopmost, uintptr(px+10), uintptr(py+10), 300, 120, swpNoActivate)
+		})
+		time.Sleep(100 * time.Millisecond)
+		if !testHost.win.IsVisible() || !rectsOverlap(candidate, testHost.hwnd.Load()) {
+			t.Fatalf("%s: overlapping candidate must not move or hide the mascot", mode)
+		}
+		mygo.RunOnMain(func() {
+			testHost.win.SetAlwaysOnTop(false)
+			testHost.win.SetAlwaysOnTop(true)
+			testHost.win.ShowInactive()
+			reassertTopmost(testHost.hwnd.Load())
+			if !windowPrecedes(candidate, testHost.hwnd.Load()) {
+				t.Error("candidate must remain above mascot during show and topmost changes")
+			}
+		})
 		mygo.RunOnMain(func() { procShowWindow.Call(candidate, 0) })
+		if mode != "resident" {
+			time.Sleep(100 * time.Millisecond)
+			if !testHost.following.Load() || !testHost.win.IsVisible() {
+				t.Error("mascot must wait after the candidate disappears")
+			}
+			mygo.RunOnMain(func() {
+				procSetWindowPos.Call(candidate, hwndTopmost, 600, 500, 300, 120, swpNoActivate)
+				procShowWindow.Call(candidate, swShowNoAct)
+			})
+			time.Sleep(500 * time.Millisecond)
+			resumedX, resumedY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+			if !testHost.following.Load() || !testHost.win.IsVisible() || resumedX != px || resumedY != py {
+				t.Error("resuming within the wait must cancel return and preserve position")
+			}
+			mygo.RunOnMain(func() { procShowWindow.Call(candidate, 0) })
+		}
 		deadline = time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) && (testHost.following.Load() || testHost.win.IsVisible() != (mode != "candidate")) {
 			time.Sleep(20 * time.Millisecond)
@@ -236,5 +237,62 @@ func testFollowingWindow(t *testing.T) {
 		if testHost.following.Load() || testHost.win.IsVisible() != (mode != "candidate") {
 			t.Fatalf("%s did not react to candidate hide", mode)
 		}
+		mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 600, 500, 300, 120, swpNoActivate) })
+	}
+	mygo.RunOnMain(func() { procShowWindow.Call(candidate, swShowNoAct) })
+	deadline := time.Now().Add(2 * time.Second)
+	for !testHost.following.Load() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !testHost.following.Load() {
+		t.Fatal("next input did not start a new follow session")
+	}
+	mygo.RunOnMain(func() {
+		procShowWindow.Call(candidate, 0)
+		testHost.applyPlacement()
+		testHost.mu.Lock()
+		testHost.settings.FollowDelayMS = 0
+		testHost.mu.Unlock()
+		testHost.applyPlacement()
+	})
+	if testHost.following.Load() {
+		t.Fatal("changing the wait to zero must apply to the current wait")
+	}
+	preferences := testHost.GetSettings()
+	preferences.Enabled = true
+	preferences.FollowCorner = "bottom-right"
+	preferences.FollowOffsetX, preferences.FollowOffsetY = 0, 0
+	if err := SaveSettings(testHost.dataDir, preferences); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+	mygo.RunOnMain(func() {
+		x, y, width, height, _ := monitorWorkAreaForWindow(candidate)
+		procSetWindowPos.Call(candidate, hwndTopmost, uintptr(x+width-140), uintptr(y+height-100), 120, 80, swpNoActivate)
+		procShowWindow.Call(candidate, swShowNoAct)
+	})
+	deadline = time.Now().Add(2 * time.Second)
+	for !testHost.following.Load() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !testHost.following.Load() {
+		t.Fatal("screen-edge candidate did not start following")
+	}
+	var draggedX, draggedY int
+	var dragError error
+	mygo.RunOnMain(func() {
+		x, y, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+		draggedX, draggedY = x-80, y-40
+		procSetWindowPos.Call(testHost.hwnd.Load(), 0, uintptr(draggedX), uintptr(draggedY), 0, 0, swpNoSize|swpNoActivate|0x0004)
+		dragError = testHost.saveDraggedPosition(draggedX, draggedY)
+	})
+	if dragError != nil {
+		t.Fatal(dragError)
+	}
+	testHost.checkSettingsReload()
+	var restoredX, restoredY int
+	mygo.RunOnMain(func() { restoredX, restoredY, _, _, _ = windowPhysicalRect(testHost.hwnd.Load()) })
+	if restoredX != draggedX || restoredY != draggedY {
+		t.Fatalf("screen-edge drag did not survive reload: %d,%d -> %d,%d", draggedX, draggedY, restoredX, restoredY)
 	}
 }

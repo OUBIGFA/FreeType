@@ -85,6 +85,10 @@ body {
   100% { opacity: 0; transform: translate(-50%, -150%) scale(0.98); }
 }
 
+body.preview {
+  background: var(--preview-background, var(--paper));
+}
+
 body.preview #stage {
   left: 50%;
   top: 50%;

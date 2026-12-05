@@ -7,10 +7,11 @@ import (
 )
 
 var mascotTranslations = map[string][2]string{
-	"自定义图片": {"Custom image", "自訂圖片"}, "7paws · 3D 小猫": {"7paws · 3D cat", "7paws · 3D 小貓"},
-	"选择项目内置形象或本地图片":                               {"Choose a built-in character or a local image", "選擇專案內建形象或本機圖片"},
-	"随候选窗显示时不移动或遮挡候选窗":                            {"Follows without moving or covering the candidate window", "跟隨顯示時不移動或遮擋候選視窗"},
-	"以候选窗四角为基准；屏幕空间不足时自动避让":                       {"Choose a corner; keep clear of candidates at screen edges", "以候選視窗四角為基準；螢幕空間不足時自動避讓"},
+	"7paws · 3D 小猫": {"7paws · 3D cat", "7paws · 3D 小貓"},
+	"选择已接入的形象":      {"Choose an available character", "選擇已接入的形象"},
+	"候选窗出现时固定落位；连续打字不移动；候选窗始终在上方":                 {"Stay where candidates first appear; candidates always stay above the mascot", "候選視窗出現時固定落位；連續打字不移動；候選視窗始終在上方"},
+	"以候选窗首次出现的四角为基准；允许重叠":                         {"Use a corner from the first appearance; overlap is allowed", "以候選視窗首次出現的四角為基準；允許重疊"},
+	"候选窗消失后等待再返回或隐藏；默认 1.5 秒；范围 0–60 秒":           {"Wait before returning or hiding; default 1.5 seconds; range 0–60 seconds", "候選視窗消失後等待再返回或隱藏；預設 1.5 秒；範圍 0–60 秒"},
 	"与候选窗的间距；拖动后另存位置偏移":                           {"Gap from candidates; dragging saves a separate offset", "與候選視窗的間距；拖動後另存位置偏移"},
 	"拖动候选窗旁的吉祥物后自动记住；常驻位置单独保存":                    {"Drag beside candidates to save the offset; resident position is saved separately", "拖動候選視窗旁的吉祥物後自動記住；常駐位置單獨儲存"},
 	"开启后在桌面显示 3D 小猫，关闭后立即退出进程并释放全部资源":             {"Off by default; disabling exits the desktop mascot", "預設關閉；關閉後退出桌面吉祥物並釋放資源"},
@@ -44,8 +45,10 @@ var mascotTranslations = map[string][2]string{
 	"用于吉祥物设置、托盘快捷项和提醒朗读":                          {"Mascot settings, tray shortcuts and reminder speech", "用於吉祥物設定、系統匣快捷項與提醒朗讀"},
 	"内置无依赖 stdio MCP 服务；关闭后工具调用会返回明确提示":           {"Allow local AI clients to read and edit cats", "允許本機 AI 用戶端讀取與編輯貓"},
 	"选择常用 AI 工具并一键复制 stdio MCP 配置":                {"Choose an AI client and copy its MCP configuration", "選擇 AI 工具並複製 MCP 設定"},
-	"形象": {"Appearance", "形象"}, "选择图片": {"Choose image", "選擇圖片"},
-	"显示模式": {"Display mode", "顯示模式"}, "常驻桌面": {"Resident", "常駐桌面"},
+	"形象":       {"Appearance", "形象"},
+	"选择形象":     {"Choose a character", "選擇形象"},
+	"消失后等待（秒）": {"Wait after hiding (seconds)", "消失後等待（秒）"},
+	"显示模式":     {"Display mode", "顯示模式"}, "常驻桌面": {"Resident", "常駐桌面"},
 	"随候选窗出现": {"With candidate window", "隨候選視窗出現"}, "随候选窗出现＋常驻": {"Candidate and resident", "隨候選視窗出現＋常駐"},
 	"候选窗方位": {"Candidate corner", "候選視窗方位"}, "初始距离": {"Initial gap", "初始距離"},
 	"跟随位置": {"Follow position", "跟隨位置"}, "重置跟随位置": {"Reset follow position", "重設跟隨位置"},

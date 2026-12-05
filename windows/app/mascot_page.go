@@ -50,7 +50,9 @@ var (
 func mascotAppearanceChoices() []choice {
 	result := make([]choice, 0, len(mascot.Appearances))
 	for _, appearance := range mascot.Appearances {
-		result = append(result, choice{appearance.ID, appearance.Name})
+		if !appearance.Hidden {
+			result = append(result, choice{appearance.ID, appearance.Name})
+		}
 	}
 	return result
 }
@@ -151,29 +153,16 @@ func (s *settings) mascotPage(c *ui.Context) {
 		next := s.mascotSettings
 		changed := false
 		s.settingRow(c, "mascot/形象", func() {
-			if choose(c, s.mascotText("形象"), s.mascotChoices(mascotAppearanceChoices()), &next.Appearance, 180) {
-				changed = true
+			appearances := s.mascotChoices(mascotAppearanceChoices())
+			selected := ""
+			for _, appearance := range appearances {
+				if appearance.ID == next.Appearance {
+					selected = appearance.Name
+				}
 			}
-			if next.Appearance == "image" && ui.Button(c, s.mascotText("选择图片")).Clicked() && s.openMascotPhoto != nil {
-				path, err := s.openMascotPhoto()
-				if err == nil && path != "" {
-					s.background(func() func() {
-						name, err := mascot.ImportImage(s.mascotDir(), path)
-						return func() {
-							if err != nil {
-								s.notice = err.Error()
-								return
-							}
-							current := s.mascotSettings
-							current.Appearance = "image"
-							current.ImageFile = name
-							s.saveMascotSettings(current)
-						}
-					})
-				}
-				if err != nil {
-					s.notice = err.Error()
-				}
+			if ui.Select(c, &selected, names(appearances)).Label(s.mascotText("形象")).Placeholder(s.mascotText("选择形象")).Width(180).MaxWidthPercent(100).Shrink(1).Changed() {
+				next.Appearance = idOf(appearances, selected)
+				changed = true
 			}
 		})
 		s.settingRow(c, "mascot/显示模式", func() {
@@ -181,7 +170,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 				changed = true
 			}
 		})
-		if next.DisplayMode != "resident" || s.showSetting("mascot/候选窗方位") || s.showSetting("mascot/初始距离") || s.showSetting("mascot/跟随位置") {
+		if next.DisplayMode != "resident" || s.showSetting("mascot/候选窗方位") || s.showSetting("mascot/初始距离") || s.showSetting("mascot/跟随位置") || s.showSetting("mascot/消失后等待") {
 			s.settingSubRow(c, "mascot/候选窗方位", func() {
 				if choose(c, s.mascotText("候选窗方位"), s.mascotChoices([]choice{{"top-left", "左上角"}, {"top-right", "右上角"}, {"bottom-left", "左下角"}, {"bottom-right", "右下角"}}), &next.FollowCorner, 160) {
 					next.FollowOffsetX, next.FollowOffsetY = 0, 0
@@ -199,6 +188,13 @@ func (s *settings) mascotPage(c *ui.Context) {
 				if ui.Button(c, s.mascotText("重置跟随位置")).Clicked() {
 					s.resetMascotPosition(true)
 					next = s.mascotSettings
+				}
+			})
+			s.settingSubRow(c, "mascot/消失后等待", func() {
+				delay := float64(next.FollowDelayMS) / 1000
+				if ui.NumberInput(c, &delay, 0, 60, 0.1).Label(s.mascotText("消失后等待（秒）")).Width(120).Changed() {
+					next.FollowDelayMS = int(math.Round(delay * 1000))
+					changed = true
 				}
 			})
 		}

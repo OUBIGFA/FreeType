@@ -11,7 +11,7 @@ import (
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
-func (s *settings) syncMascotPreview() {
+func (s *settings) syncMascotPreview(c *ui.Context) {
 	if s.page != "mascot" || s.settingQuery != "" {
 		if s.mascotPreview != nil {
 			s.mascotPreview.Destroy()
@@ -30,7 +30,7 @@ func (s *settings) syncMascotPreview() {
 	}
 	if s.mascotPreview == nil && s.mascotPreviewError == "" {
 		view, err := s.mascotPreviewWindow.NewWebView(mygo.WebViewOptions{
-			URL: "/index.html?preview", Transparent: true, ScrollToContainer: true,
+			URL: "/index.html?preview", ScrollToContainer: true,
 			Page: mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		})
 		if err != nil {
@@ -50,7 +50,9 @@ func (s *settings) syncMascotPreview() {
 	if s.mascotPreview == nil || !s.mascotPreviewReady {
 		return
 	}
-	encoded, err := json.Marshal([]any{s.mascotSettings, s.mascotCats})
+	background := colors(c).subtle
+	backgroundCSS := fmt.Sprintf("#%02x%02x%02x", background.R, background.G, background.B)
+	encoded, err := json.Marshal([]any{s.mascotSettings, s.mascotCats, backgroundCSS})
 	if err != nil || string(encoded) == s.mascotPreviewState {
 		return
 	}
@@ -66,7 +68,7 @@ func (s *settings) syncMascotPreview() {
 		encoded, _ = json.Marshal([]any{struct {
 			mascot.Settings
 			ImageSource string `json:"imageSource"`
-		}{s.mascotSettings, source}, s.mascotCats})
+		}{s.mascotSettings, source}, s.mascotCats, backgroundCSS})
 	}
 	view, version := s.mascotPreview, s.mascotPreviewVersion
 	go func() {
@@ -106,7 +108,7 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 					}
 				}
 			})
-			ui.Box(c).FillWidth().Height(mascotPreviewHeight).Clip().Children(func() {
+			ui.Box(c).FillWidth().Height(mascotPreviewHeight).Background(colors(c).subtle).Radius(controlRadius).Clip().Children(func() {
 				if s.mascotPreview != nil && s.mascotPreviewError == "" {
 					ui.WebView(c, s.mascotPreview).Fill()
 				} else {

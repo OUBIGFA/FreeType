@@ -1,5 +1,8 @@
 //! 候选窗的显示、定位和整句编辑区的上下摆放。
 use super::*;
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::UI::Accessibility::NotifyWinEvent;
+use windows::Win32::UI::WindowsAndMessaging::{SetPropW, EVENT_OBJECT_STATECHANGE};
 
 impl CandidateWindow {
     pub fn update(&self, frame: &Frame, caret: Option<RECT>) {
@@ -178,6 +181,17 @@ impl CandidateWindow {
             let gap = (4.0 * scale) as i32;
             let (w, h) = (layout.width, layout.height);
             let hint = view.hint.is_some();
+            let content_changed = self.candidate_content.get() != !hint;
+            if content_changed {
+                match SetPropW(
+                    self.hwnd,
+                    CANDIDATE_CONTENT_PROPERTY,
+                    Some(HANDLE(usize::from(!hint) as *mut _)),
+                ) {
+                    Ok(()) => self.candidate_content.set(!hint),
+                    Err(error) => crate::log::write("更新候选窗显示标记失败", &error.to_string()),
+                }
+            }
             let (mut x, mut y) = if hint {
                 hint_origin(&view.hint_position, caret, w, h, gap)
             } else {
@@ -223,6 +237,9 @@ impl CandidateWindow {
                 SetTimer(Some(self.hwnd), HINT_TIMER, HINT_MS, None);
             } else {
                 let _ = KillTimer(Some(self.hwnd), HINT_TIMER);
+            }
+            if content_changed {
+                NotifyWinEvent(EVENT_OBJECT_STATECHANGE, self.hwnd, 0, 0);
             }
         }
     }

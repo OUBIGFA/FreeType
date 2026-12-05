@@ -13,11 +13,25 @@ var defSubclass = subclassDLL.NewProc("DefSubclassProc")
 var removeSubclass = subclassDLL.NewProc("RemoveWindowSubclass")
 var noActivateCallback uintptr
 
+type windowPosition struct {
+	hwnd, after         uintptr
+	x, y, width, height int32
+	flags               uint32
+}
+
 func init() { noActivateCallback = syscall.NewCallback(noActivateMessage) }
 
 func noActivateMessage(hwnd uintptr, message uint32, wp, lp, id, data uintptr) uintptr {
 	if message == 0x0021 {
 		return 3
+	}
+	if message == 0x0046 && data != 0 && lp != 0 {
+		position := *(**windowPosition)(unsafe.Pointer(&lp))
+		if position.flags&0x0004 == 0 && position.after != ^uintptr(1) && (position.after == hwndTopmost || isTopmost(hwnd)) {
+			if candidate := visibleCandidateWindow(false); candidate != 0 {
+				position.after = candidate
+			}
+		}
 	}
 	if message == 0x0082 {
 		removeSubclass.Call(hwnd, noActivateCallback, id)
@@ -34,7 +48,7 @@ var noActivateChildren = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 func preventActivation(hwnd uintptr) {
 	style, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
 	user32.NewProc("SetWindowLongPtrW").Call(hwnd, gwlExStyle, style|0x08000000)
-	setSubclass.Call(hwnd, noActivateCallback, 1, 0)
+	setSubclass.Call(hwnd, noActivateCallback, 1, 1)
 	user32.NewProc("EnumChildWindows").Call(hwnd, noActivateChildren, 0)
 }
 

@@ -34,7 +34,7 @@ func Run(t *testing.T, command *exec.Cmd) {
 		t.Fatal(err)
 	}
 	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{})), Desktop: name, Flags: windows.STARTF_USESTDHANDLES, StdOutput: windows.Handle(log.Fd()), StdErr: windows.Handle(log.Fd())}
-	environment := utf16.Encode([]rune(strings.Join(command.Env, "\x00") + "\x00\x00"))
+	environment := utf16.Encode([]rune(strings.Join(command.Environ(), "\x00") + "\x00\x00"))
 	arguments := make([]string, len(command.Args))
 	for index, argument := range command.Args {
 		arguments[index] = windows.EscapeArg(argument)

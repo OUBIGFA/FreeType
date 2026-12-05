@@ -15,11 +15,12 @@ import (
 
 type Appearance struct {
 	ID, Name string
+	Hidden   bool
 }
 
 var Appearances = []Appearance{
 	{ID: "7paws", Name: "7paws · 3D 小猫"},
-	{ID: "image", Name: "自定义图片"},
+	{ID: "image", Name: "自定义图片", Hidden: true},
 }
 
 func ImportImage(dataDir, source string) (string, error) {

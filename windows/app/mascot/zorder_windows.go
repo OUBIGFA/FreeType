@@ -186,6 +186,10 @@ func windowIsAbove(candidate, target uintptr) bool {
 	if isIgnoredShellWindow(candidate) || !rectsOverlap(candidate, target) {
 		return false
 	}
+	return windowPrecedes(candidate, target)
+}
+
+func windowPrecedes(candidate, target uintptr) bool {
 	enumOrderMu.Lock()
 	defer enumOrderMu.Unlock()
 	enumOrderState = orderCheck{candidate: candidate, target: target}

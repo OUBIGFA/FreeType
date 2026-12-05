@@ -23,7 +23,7 @@ func TestFollowPositionCornersOffsetsAndScreenEdges(t *testing.T) {
 	}
 	candidate = PlacementRect{1800, 940, 120, 140}
 	x, y = FollowPosition(candidate, work, 200, 150, settings, 1)
-	if x < 0 || x+200 > 1920 || y < 0 || y+150 > 1080 || y+150 > candidate.Y {
-		t.Fatalf("clamp must avoid candidate: %d,%d", x, y)
+	if x != 1720 || y != 930 {
+		t.Fatalf("screen clamp must allow overlap: %d,%d", x, y)
 	}
 }

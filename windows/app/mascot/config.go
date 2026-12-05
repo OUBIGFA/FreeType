@@ -101,6 +101,7 @@ type Settings struct {
 	DisplayMode             string  `json:"displayMode"`
 	FollowCorner            string  `json:"followCorner"`
 	FollowDistance          int     `json:"followDistance"`
+	FollowDelayMS           int     `json:"followDelayMs"`
 	FollowOffsetX           int     `json:"followOffsetX"`
 	FollowOffsetY           int     `json:"followOffsetY"`
 	Visible                 bool    `json:"visible"`
@@ -141,6 +142,7 @@ func DefaultSettings() Settings {
 		DisplayMode:             "resident",
 		FollowCorner:            "top-right",
 		FollowDistance:          12,
+		FollowDelayMS:           1500,
 		Visible:                 true,
 		X:                       nil,
 		Y:                       nil,
@@ -191,6 +193,7 @@ func (s Settings) Sanitized() Settings {
 		s.FollowCorner = "top-right"
 	}
 	s.FollowDistance = clampInt(s.FollowDistance, 0, 240)
+	s.FollowDelayMS = clampInt(s.FollowDelayMS, 0, 60000)
 	s.FollowOffsetX = clampInt(s.FollowOffsetX, -4096, 4096)
 	s.FollowOffsetY = clampInt(s.FollowOffsetY, -4096, 4096)
 	if math.IsNaN(s.Scale) || math.IsInf(s.Scale, 0) {

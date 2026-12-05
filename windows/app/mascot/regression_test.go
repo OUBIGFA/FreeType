@@ -2,9 +2,30 @@ package mascot
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
+
+func TestFollowDelayMigrationAndBounds(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(SettingsPath(dir), []byte(`{"enabled":true,"displayMode":"both"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings := LoadSettings(dir)
+	if settings.FollowDelayMS != 1500 {
+		t.Fatalf("old settings must gain the default wait: %d", settings.FollowDelayMS)
+	}
+	for _, value := range []int{-1, 0, 2700, 60000, 60001} {
+		settings.FollowDelayMS = value
+		if err := SaveSettings(dir, settings); err != nil {
+			t.Fatal(err)
+		}
+		if loaded := LoadSettings(dir); loaded.FollowDelayMS != max(0, min(60000, value)) {
+			t.Errorf("wait did not survive sanitization and save: %d -> %d", value, loaded.FollowDelayMS)
+		}
+	}
+}
 
 func TestMissingCatIDsCreateSeparateCats(t *testing.T) {
 	dir := t.TempDir()
