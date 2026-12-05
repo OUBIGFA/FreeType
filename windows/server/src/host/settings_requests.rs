@@ -48,16 +48,17 @@ impl Host {
         if self.dictionaries.as_ref() == Some(&store.dictionaries_signature()) {
             return;
         }
+        let current = self.current_extra_words();
         if !self.tasks.has_main_loop() {
-            let (signature, prepared) = prepared_dictionaries(&store);
-            self.install_dictionaries(signature, prepared);
+            let (signature, prepared, unchanged) = rebuilt_dictionaries(&store, current);
+            self.install_dictionaries(signature, prepared, unchanged);
             return;
         }
         self.tasks.submit(
             Box::new(move || {
-                let (signature, prepared) = prepared_dictionaries(&store);
+                let (signature, prepared, unchanged) = rebuilt_dictionaries(&store, current);
                 Step::Apply(Box::new(move |host: &mut Host| {
-                    host.install_dictionaries(signature, prepared);
+                    host.install_dictionaries(signature, prepared, unchanged);
                     Response::ok()
                 }))
             }),
@@ -65,28 +66,44 @@ impl Host {
         );
     }
 
-    /// 引擎线程：换上后台建好的导入词库并刷新各输入框的候选；内容没变就不换，
-    /// 免得白白清掉查询缓存。换下的旧索引交给后台线程释放。
+    /// 引擎线程上取现在用的导入词表（只增加引用计数），交给后台线程比较内容。
+    fn current_extra_words(&self) -> Option<SharedWords> {
+        self.engine
+            .as_deref()
+            .map(|engine| engine.lexicon().extra_words_shared())
+    }
+
+    /// 引擎线程：换上后台建好的导入词库并刷新各输入框的候选。`unchanged` 是后台核对过
+    /// 内容相同的那份词表；其间没换过就不换，免得白白清掉查询缓存。引擎线程只比较指针，
+    /// 换下的旧索引和重复建好的索引都交给后台线程释放，不在这里析构几十万条数据。
     pub(super) fn install_dictionaries(
         &mut self,
         signature: crate::store::DictionariesSignature,
         prepared: ExtraWords,
+        unchanged: Option<SharedWords>,
     ) {
         let Some(engine) = self.engine.as_deref() else {
             return;
         };
         self.dictionaries = Some(signature);
-        if engine.lexicon().has_extra_words(&prepared) {
-            return;
-        }
-        let previous = engine.lexicon().install_extra_words(prepared);
+        let same = unchanged
+            .as_ref()
+            .is_some_and(|words| engine.lexicon().is_current_extra_words(words));
+        let retired = if same {
+            prepared
+        } else {
+            engine.lexicon().install_extra_words(prepared)
+        };
         self.tasks.submit(
             Box::new(move || {
-                drop(previous);
+                drop((retired, unchanged));
                 Step::Done
             }),
             None,
         );
+        if same {
+            return;
+        }
         for client in self.clients.values_mut() {
             client.pending = None;
             client.state.session.refresh_candidates();
@@ -99,6 +116,7 @@ impl Host {
     /// 直接调用 [`Host::handle`] 时由 [`Host::run_inline`] 就地执行同一份工作。
     pub(super) fn dictionary_job(&self, request: &Request) -> Option<Job> {
         let store = Store::new(self.store.dir().to_path_buf());
+        let current = self.current_extra_words();
         let change: Box<dyn FnOnce(&Store) -> Response + Send> = match request.clone() {
             Request::ImportDictionary { path, name } => {
                 let lexicon = PathBuf::from(&self.lexicon_in_use);
@@ -148,9 +166,9 @@ impl Host {
             if !response.ok {
                 return Step::Reply(response);
             }
-            let (signature, prepared) = prepared_dictionaries(&store);
+            let (signature, prepared, unchanged) = rebuilt_dictionaries(&store, current);
             Step::Apply(Box::new(move |host: &mut Host| {
-                host.install_dictionaries(signature, prepared);
+                host.install_dictionaries(signature, prepared, unchanged);
                 host.after_edit(response, true, true, false)
             }))
         }))
@@ -329,6 +347,24 @@ impl Host {
             ..result.map_or_else(Response::error, |()| Response::ok())
         }
     }
+}
+
+/// 现在用的导入词表（共享引用）。
+type SharedWords = std::sync::Arc<Vec<(String, String, f64)>>;
+
+/// 后台线程：读入并建好导入词库；内容与 `current` 相同时把它一并交回，
+/// 引擎线程据此只比较指针，不再逐条比较几十万条词。
+fn rebuilt_dictionaries(
+    store: &Store,
+    current: Option<SharedWords>,
+) -> (
+    crate::store::DictionariesSignature,
+    ExtraWords,
+    Option<SharedWords>,
+) {
+    let (signature, prepared) = prepared_dictionaries(store);
+    let unchanged = current.filter(|words| prepared.same_words(words));
+    (signature, prepared, unchanged)
 }
 
 /// 全部启用的导入词库，建好索引，连同读文件前的目录签名；只读文件，可在后台线程调用。

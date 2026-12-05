@@ -506,7 +506,7 @@ pub struct UserLexicon {
     /// 全部自定义词按文件里的顺序（编码、词，词保留转义），给工具栏的「常用语」列表用。
     phrases: RwLock<Vec<(String, String)>>,
     /// 导入的词库（比如水杉格式的批量文件）：只读，整份替换，不写回用户词库，也不提前排。
-    extra: RwLock<Vec<(String, String, f64)>>,
+    extra: RwLock<Arc<Vec<(String, String, f64)>>>,
     // 导入词库只在导入/删除时重建，不能随每次选词学习重建几十万条数据。
     extra_snapshot: RwLock<Arc<MemoryLexicon>>,
     snapshot: RwLock<Arc<MemoryLexicon>>,

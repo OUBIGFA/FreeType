@@ -546,3 +546,52 @@ fn dictionary_changes_run_beside_typing_and_answer_after_the_swap() {
     assert_eq!(typing(&mut host, "yunjiu").candidates[0], "韵酒");
     cleanup(&host);
 }
+
+#[test]
+fn unchanged_dictionary_content_keeps_the_installed_index() {
+    let mut host = host("dictionary-unchanged");
+    let path = host.data_dir().join("source.txt");
+    std::fs::create_dir_all(host.data_dir()).unwrap();
+    std::fs::write(&path, "韵酒\tyun jiu\t10000\n").unwrap();
+    let response = host.handle(
+        1,
+        Request::ImportDictionary {
+            path: path.display().to_string(),
+            name: "甲".into(),
+        },
+    );
+    assert!(response.ok, "{:?}", response.error);
+    let generation = |host: &Host| host.engine_ref().unwrap().lexicon().generation();
+    let installed = generation(&host);
+    let update = |host: &mut Host, enabled: bool, description: &str| {
+        let response = host.handle(
+            1,
+            Request::UpdateDictionary {
+                name: "甲".into(),
+                new_name: "甲".into(),
+                enabled,
+                description: description.into(),
+            },
+        );
+        assert!(response.ok, "{:?}", response.error);
+    };
+    // 只改说明：目录签名变了，词条没变。后台比较内容后不换索引，查询缓存保留。
+    update(&mut host, true, "只改说明");
+    assert_eq!(generation(&host), installed);
+    assert!(host
+        .engine_ref()
+        .unwrap()
+        .input("yunjiu")
+        .iter()
+        .any(|c| c.text == "韵酒"));
+    // 停用后词条真的变了，必须换上新索引。
+    update(&mut host, false, "只改说明");
+    assert!(generation(&host) > installed);
+    assert!(!host
+        .engine_ref()
+        .unwrap()
+        .input("yunjiu")
+        .iter()
+        .any(|c| c.text == "韵酒"));
+    cleanup(&host);
+}

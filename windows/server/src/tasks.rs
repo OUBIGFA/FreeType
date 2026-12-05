@@ -51,17 +51,18 @@ pub(crate) struct Tasks {
     worker: OnceCell<JoinHandle<()>>,
     pending: Arc<Pending>,
     /// 主循环收 [`Apply`] 的通道；没有主循环（单元测试）时为空，只能在引擎线程内联执行。
-    apply: Option<Sender<Apply>>,
+    /// 后台线程每次交回结果时才读取，晚于第一次提交设置的通道也能生效。
+    apply: Arc<Mutex<Option<Sender<Apply>>>>,
 }
 
 impl Tasks {
     pub fn set_apply_channel(&mut self, apply: Sender<Apply>) {
-        self.apply = Some(apply);
+        *self.apply.lock().unwrap() = Some(apply);
     }
 
     /// 有主循环接收 [`Apply`]：后台结果能交回引擎线程。
     pub fn has_main_loop(&self) -> bool {
-        self.apply.is_some()
+        self.apply.lock().unwrap().is_some()
     }
 
     pub fn submit(&self, job: Job, reply: Option<Sender<Response>>) {
@@ -71,7 +72,7 @@ impl Tasks {
             let (pending, apply) = (self.pending.clone(), self.apply.clone());
             let worker = std::thread::Builder::new()
                 .name("freetype-tasks".into())
-                .spawn(move || run(rx, &pending, apply))
+                .spawn(move || run(rx, &pending, &apply))
                 .expect("无法启动后台任务线程");
             let _ = self.worker.set(worker);
             tx
@@ -118,7 +119,7 @@ fn set_applying(pending: &Pending, applying: bool) {
     pending.state.lock().unwrap().1 = applying;
 }
 
-fn run(queue: Receiver<Queued>, pending: &Pending, apply: Option<Sender<Apply>>) {
+fn run(queue: Receiver<Queued>, pending: &Pending, apply: &Mutex<Option<Sender<Apply>>>) {
     crate::background_thread();
     for Queued { job, reply } in queue {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
@@ -129,7 +130,8 @@ fn run(queue: Receiver<Queued>, pending: &Pending, apply: Option<Sender<Apply>>)
             Step::Apply(work) => {
                 let (done, wait) = mpsc::channel();
                 set_applying(pending, true);
-                let sent = apply.as_ref().is_some_and(|apply| {
+                let apply = apply.lock().unwrap().clone();
+                let sent = apply.is_some_and(|apply| {
                     apply
                         .send(Box::new(move |host: &mut Host| {
                             let _ = done.send(work(host));

@@ -211,6 +211,8 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
             ("import_dictionary", {"path": str(dictionary), "name": "large"}),
             ("update_dictionary", {"name": "large", "new_name": "large", "enabled": False, "description": ""}),
             ("update_dictionary", {"name": "large", "new_name": "large", "enabled": True, "description": ""}),
+            # Only the description changes: the rebuilt words match and the index stays.
+            ("update_dictionary", {"name": "large", "new_name": "large", "enabled": True, "description": "same words"}),
             ("remove_dictionary", {"name": "large"}),
         ]:
             done, answer = threading.Event(), {}

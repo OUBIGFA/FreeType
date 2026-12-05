@@ -13,7 +13,7 @@ pub(crate) fn user_dict_text(words: &[(String, String, f64)]) -> String {
 /// 建好，再在引擎线程用 [`UserLexicon::install_extra_words`] 换上。
 #[derive(Default)]
 pub struct ExtraWords {
-    words: Vec<(String, String, f64)>,
+    words: Arc<Vec<(String, String, f64)>>,
     snapshot: Arc<MemoryLexicon>,
 }
 
@@ -38,9 +38,14 @@ impl ExtraWords {
         // 第一次模糊匹配也不能把导入词库的索引构建推给按键线程。
         snapshot.prepare_fuzzy();
         Self {
-            words,
+            words: Arc::new(words),
             snapshot: Arc::new(snapshot),
         }
+    }
+
+    /// 词表是否与 `words` 相同。几十万条要比较几毫秒，在建索引的后台线程调用。
+    pub fn same_words(&self, words: &[(String, String, f64)]) -> bool {
+        *self.words == words
     }
 
     pub fn len(&self) -> usize {
@@ -61,7 +66,7 @@ impl UserLexicon {
             codes: RwLock::new(Vec::new()),
             learned_codes: RwLock::new(Vec::new()),
             phrases: RwLock::new(Vec::new()),
-            extra: RwLock::new(Vec::new()),
+            extra: RwLock::new(Arc::new(Vec::new())),
             extra_snapshot: RwLock::new(Arc::new(MemoryLexicon::new())),
             snapshot: RwLock::new(Arc::new(MemoryLexicon::new())),
             generation: std::sync::atomic::AtomicU64::new(0),
@@ -402,7 +407,7 @@ impl UserLexicon {
     pub fn set_extra_words(&self, words: Vec<(String, String, f64)>) -> usize {
         let words = valid_extra_words(words);
         let count = words.len();
-        if self.extra.read().is_ok_and(|existing| *existing == words) {
+        if self.extra.read().is_ok_and(|existing| **existing == words) {
             return count;
         }
         self.install_extra_words(ExtraWords::build(words));
@@ -428,15 +433,23 @@ impl UserLexicon {
         ExtraWords { words, snapshot }
     }
 
-    /// 现在用的导入词库是否和这份一样（不复制词表）。
-    pub fn has_extra_words(&self, prepared: &ExtraWords) -> bool {
+    /// 现在用的导入词表（共享，不复制）：交给后台线程与新建的词表比较。
+    pub fn extra_words_shared(&self) -> Arc<Vec<(String, String, f64)>> {
+        self.extra.read().map(|w| w.clone()).unwrap_or_default()
+    }
+
+    /// `words` 是否仍是现在用的那份导入词表；只比较指针，可在引擎线程调用。
+    pub fn is_current_extra_words(&self, words: &Arc<Vec<(String, String, f64)>>) -> bool {
         self.extra
             .read()
-            .is_ok_and(|existing| *existing == prepared.words)
+            .is_ok_and(|current| Arc::ptr_eq(&current, words))
     }
 
     pub fn extra_words(&self) -> Vec<(String, String, f64)> {
-        self.extra.read().map(|w| w.clone()).unwrap_or_default()
+        self.extra
+            .read()
+            .map(|w| w.as_ref().clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn rebuild(&self) {
