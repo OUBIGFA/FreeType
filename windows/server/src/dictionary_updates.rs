@@ -120,7 +120,8 @@ pub fn check_package(dir: &Path, version: &str, full: bool) -> Result<(), String
     Ok(())
 }
 
-fn file_sha256(path: &Path) -> Result<String, String> {
+/// 按 1 MiB 分块计算 SHA-256，几百 MB 的文件也不整份读进内存。
+pub(crate) fn file_sha256(path: &Path) -> Result<String, String> {
     use std::io::Read;
     use windows::Win32::Security::Cryptography::{
         BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash, BCryptHashData, BCRYPT_HASH_HANDLE,

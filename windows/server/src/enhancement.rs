@@ -531,18 +531,14 @@ struct Installed {
     bytes: u64,
 }
 
+/// 分块校验：模型随后按只读映射载入，校验时不能再整份读进私有内存。
 fn file_digest(path: &Path, size: u64) -> Result<String, String> {
-    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() != size
         || size > 1024 * 1024 * 1024
     {
         return Err("模型大小不正确".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let mut hash = [0u8; 32];
-    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &bytes, &mut hash).ok() }
-        .map_err(|e| e.to_string())?;
-    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
+    crate::dictionary_updates::file_sha256(path)
 }
 fn installed(dir: &Path, i: usize) -> Result<Native, String> {
     let root = dir.join("enhancement");
