@@ -4,8 +4,9 @@ try {
     if ([string]::IsNullOrWhiteSpace($env:FREETYPE_INSTALL_DIR)) {
         throw 'The installation directory is missing.'
     }
-    # CIM can list an elevated process while leaving ExecutablePath empty. Query only
-    # its image name, then resolve junctions for both the installed and running files.
+    # List candidates by name without WMI: a slow WMI service must not exceed the installer's
+    # timeout. Elevated processes hide their modules, so query only the image name, then
+    # resolve junctions for both the installed and running files.
     # NSIS runs this in its plugin directory, which contains a native System.dll.
     # Give the compiler the framework assembly's full path to avoid that name collision.
     Add-Type -ReferencedAssemblies ([ComponentModel.Win32Exception].Assembly.Location) -TypeDefinition @'
@@ -74,12 +75,12 @@ public static class FreeTypeInstallFiles {
 
     function Get-InstallationProcesses {
         if ($FinalPaths.Count -eq 0) { return }
-        foreach ($Entry in @(Get-CimInstance Win32_Process -Filter "Name='FreeType.exe' OR Name='FreeTypeServer.exe'")) {
-            $Image = [FreeTypeInstallFiles]::ProcessPath($Entry.ProcessId)
+        foreach ($Entry in @(Get-Process -Name 'FreeType', 'FreeTypeServer' -ErrorAction SilentlyContinue)) {
+            $Image = [FreeTypeInstallFiles]::ProcessPath($Entry.Id)
             if (-not $Image) { continue }
             $Final = [FreeTypeInstallFiles]::FinalPath($Image)
             if ($FinalPaths.ContainsKey($Final)) {
-                [pscustomobject]@{ ProcessId = $Entry.ProcessId; Path = $FinalPaths[$Final]; FinalPath = $Final }
+                [pscustomobject]@{ ProcessId = $Entry.Id; Path = $FinalPaths[$Final]; FinalPath = $Final }
             }
         }
     }

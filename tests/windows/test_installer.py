@@ -191,11 +191,11 @@ class InstallerPreparationTests(unittest.TestCase):
         self.assertTrue(ready.exists())
         query = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-             "(Get-CimInstance Win32_Process -Filter ('ProcessId=' + $env:FT_TEST_PID)).ExecutablePath"],
+             "(Get-Process -Id $env:FT_TEST_PID).Path"],
             env={**os.environ, "FT_TEST_PID": str(server.pid)},
             check=True, capture_output=True, timeout=10,
         )
-        self.assertFalse(query.stdout.strip(), "The fixture must reproduce the unavailable CIM path")
+        self.assertFalse(query.stdout.strip(), "The fixture must hide its modules from ordinary process queries")
         self.run_preparation(install_dir=self.installation_alias())
         self.assertEqual(server.poll(), 0, "The service must exit normally after saving, without forced termination")
         self.assertEqual((self.target / "bin" / "stop-requested.txt").read_text(), "requested")
@@ -301,7 +301,24 @@ class InstallerPreparationTests(unittest.TestCase):
         self.assertFalse((self.target / "after-install.txt").exists())
         self.assertEqual(pending.read_text(encoding="utf-8"), "pending")
 
-    def run_install_migration(self, expected_code, expected_calls, *, environment=None, repeat=1):
+    def wait_for_launched_app(self, executable, timeout=15):
+        # A successful install starts the app without waiting. Let that process report and
+        # exit before the next upgrade checks whether the executable can be replaced.
+        marker = executable.with_name("after-install.txt")
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if marker.exists():
+                    with executable.open("r+b"):
+                        break
+            except PermissionError:
+                pass
+            if time.monotonic() > deadline:
+                self.fail(f"{executable.name} did not report and exit after the install")
+            time.sleep(0.05)
+        marker.unlink()
+
+    def run_install(self, expected_code, expected_calls, *, environment=None, repeat=1):
         import winreg
 
         server = self.target / "bin/FreeTypeServer.exe"
@@ -325,7 +342,7 @@ class InstallerPreparationTests(unittest.TestCase):
         script = self.directory / "install.nsi"
         script.write_text(
             'Unicode true\nRequestExecutionLevel user\nSilentInstall silent\n'
-            f'Name "FreeType install migration test"\nOutFile "{installer}"\nInstallDir "{self.target}"\n'
+            f'Name "FreeType install test"\nOutFile "{installer}"\nInstallDir "{self.target}"\n'
             '!include "MUI2.nsh"\n'
             '!insertmacro MUI_LANGUAGE "SimpChinese"\n'
             '!insertmacro MUI_LANGUAGE "TradChinese"\n'
@@ -342,6 +359,8 @@ class InstallerPreparationTests(unittest.TestCase):
                                         env={**os.environ, **(environment or {})})
                 self.assertEqual(result.returncode, expected_code, result.stdout + result.stderr)
                 self.assertEqual(pending.exists(), expected_code != 0)
+                if expected_code == 0:
+                    self.wait_for_launched_app(self.target / "FreeType.exe")
             self.assertEqual((server.parent / "setup-calls.txt").read_text().splitlines(), expected_calls * repeat)
         finally:
             try:
@@ -350,10 +369,10 @@ class InstallerPreparationTests(unittest.TestCase):
                 pass
 
     def test_upgrade_registers_before_enabling_and_enables_only_after_success(self):
-        self.run_install_migration(0, ["--register-tsf", "--enable", "--start-and-check"], repeat=2)
+        self.run_install(0, ["--register-tsf", "--enable", "--start-and-check"], repeat=2)
 
     def test_registration_failure_keeps_pending_update_and_does_not_enable_or_start(self):
-        self.run_install_migration(3, ["--register-tsf"], environment={"FREETYPE_TEST_REGISTER_EXIT": "23"})
+        self.run_install(3, ["--register-tsf"], environment={"FREETYPE_TEST_REGISTER_EXIT": "23"})
 
     def run_uninstall(self, expected_code, expected_calls, *, cancelled=False, stale_marker=False, environment=None):
         import winreg
