@@ -56,7 +56,7 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 确认：0.2.9 在《
 
 `windows/tsf/tests/dll.rs` 直接载入真实 DLL，在不初始化 COM 的私有桌面线程激活和停用；仅替代系统注册边界。另保留真实 RichEdit 的 TSF 输入测试。真实服务进程的逐键和后台词库操作测试位于 `tests/windows/test_input_performance.py`。
 
-`windows/tsf/src/service/prediction_tests/typing.rs` 与 `uiless.rs` 使用真实 TSF 编辑会话，覆盖拒绝同步写入、延迟写入后失焦、写入完成后报错，以及宿主接管候选时的中文上屏。两种架构均运行 TSF 测试。安装测试执行真实 NSIS 钩子，仅替代提权和服务进程边界；覆盖清理顺序、失败中止与重复升级。临时注册表键测试核对精确清理、重复清理及其他输入法保留。
+`windows/tsf/src/service/prediction_tests/typing.rs` 与 `uiless.rs` 使用真实 TSF 编辑会话，覆盖拒绝同步写入、延迟写入后失焦、写入完成后报错，以及宿主接管候选时的中文上屏。两种架构均运行 TSF 测试。安装测试执行真实 NSIS 钩子，仅替代提权和服务进程边界；覆盖注册、启用和启动的顺序，注册失败时中止，以及重复升级。
 
 未安装或激活用户的输入法，因此自动测试不覆盖实际机器升级与游戏装载，也不覆盖《NBA2KOnline》0.98.271 和《魔兽争霸 III》1.27。两款游戏仍需现场复测；不能把接口测试通过写成游戏已实测通过。
 

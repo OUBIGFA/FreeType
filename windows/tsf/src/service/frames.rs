@@ -419,7 +419,7 @@ pub(super) fn apply(
             result
         })
     };
-    let mut deferred = !sync;
+    let mut queued = !sync;
     let mut result = if sync {
         submit(TF_ES_SYNC | TF_ES_READWRITE, false)
     } else {
@@ -429,10 +429,10 @@ pub(super) fn apply(
     // synchronous lock, so allow TSF to schedule it instead of dropping the key.
     // As in pair::commit_prepared, a callback that already ran must never replay.
     if sync && result.is_err() && !entered.get() {
-        deferred = true;
+        queued = true;
         result = submit(TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, true);
     }
-    if !deferred && state.borrow().generation == generation {
+    if !queued && state.borrow().generation == generation {
         show_window(state, &shared);
     }
     if let Err(error) = result {

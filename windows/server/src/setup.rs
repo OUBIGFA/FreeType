@@ -417,13 +417,6 @@ pub fn tip_string() -> String {
 
 /// 加进 / 移出当前用户的输入法列表（input.dll 的 InstallLayoutOrTip）。
 pub fn enable_for_user(enable: bool) -> Result<(), String> {
-    update_user_tips(&[tip_string()], enable)
-}
-
-fn update_user_tips(tips: &[String], enable: bool) -> Result<(), String> {
-    if tips.is_empty() {
-        return Ok(());
-    }
     const ILOT_UNINSTALL: u32 = 0x0000_0001;
     unsafe {
         let module = LoadLibraryW(&HSTRING::from("input.dll"))
@@ -432,7 +425,7 @@ fn update_user_tips(tips: &[String], enable: bool) -> Result<(), String> {
             Some(f) => {
                 let f: extern "system" fn(PCWSTR, u32) -> i32 = std::mem::transmute(f);
                 let flags = if enable { 0 } else { ILOT_UNINSTALL };
-                let tip = HSTRING::from(tips.join(";"));
+                let tip = HSTRING::from(tip_string());
                 if f(PCWSTR(tip.as_ptr()), flags) != 0 {
                     Ok(())
                 } else {
