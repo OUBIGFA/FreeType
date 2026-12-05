@@ -24,7 +24,7 @@ body {
 
 #stage {
   position: absolute;
-  inset: 0;
+  inset: var(--outline-padding, 0px);
 }
 
 #stage canvas,

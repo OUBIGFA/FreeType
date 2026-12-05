@@ -68,7 +68,7 @@ func TestMascotSharedModesAndNavigation(t *testing.T) {
 	s.mascotSettings.DisplayMode = "candidate"
 	tt := ui.NewTester(s.view, 1000, 1600)
 	tt.Frame()
-	for _, text := range []string{"实时预览", "显示模式", "候选窗方位", "初始距离", "消失后等待（秒）", "重置跟随位置"} {
+	for _, text := range []string{"实时预览", "显示模式", "候选窗方位", "候选窗尾部", "初始距离", "消失后等待（秒）", "重置跟随位置"} {
 		if !tt.HasText(text) {
 			t.Errorf("missing %s", text)
 		}
@@ -83,6 +83,15 @@ func TestMascotSharedModesAndNavigation(t *testing.T) {
 	loaded := mascot.LoadSettings(s.mascotDataDir)
 	if loaded.DisplayMode != "both" || loaded.FollowCorner != "bottom-left" || loaded.FollowDistance != 30 || loaded.FollowDelayMS != 2300 || loaded.OutlineWidth != 2.4 {
 		t.Fatalf("settings did not persist: %+v", loaded)
+	}
+	x, y := 190, 280
+	loaded.X, loaded.Y = &x, &y
+	loaded.FollowOffsetX, loaded.FollowOffsetY = 40, -20
+	s.saveMascotSettings(loaded)
+	s.resetMascotPosition(true)
+	loaded = mascot.LoadSettings(s.mascotDataDir)
+	if loaded.FollowCorner != "tail" || loaded.FollowDistance != 0 || loaded.FollowOffsetX != 0 || loaded.FollowOffsetY != 0 || loaded.X == nil || *loaded.X != x || loaded.Y == nil || *loaded.Y != y || loaded.FollowDelayMS != 2300 {
+		t.Fatal("reset must restore the tail default while preserving resident position and delay")
 	}
 }
 

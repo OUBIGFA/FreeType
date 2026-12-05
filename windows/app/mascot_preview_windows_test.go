@@ -214,6 +214,26 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	if err != nil || result != true {
 		t.Fatalf("live outline: %v %v", result, err)
 	}
+	mygo.RunOnMain(func() {
+		win.Update(func() {
+			next := state.mascotSettings
+			next.Scale = 1.5
+			next.OutlineWidth = 6
+			state.saveMascotSettings(next)
+		})
+	})
+	result, err = view.Page().EvalContext(ctx, `new Promise(resolve=>{ const check=()=>{ const stage=document.querySelector('#stage').getBoundingClientRect(); if(getComputedStyle(document.querySelector('canvas')).filter.includes('6px') && innerHeight===296) resolve(stage.left>=8 && stage.top>=8 && innerWidth-stage.right>=8 && innerHeight-stage.bottom>=8 && Math.abs(stage.height-280)<0.01); else setTimeout(check,20); }; check(); })`)
+	if err != nil || result != true {
+		t.Fatalf("preview must expand for outline padding without cropping: %v %v", result, err)
+	}
+	mygo.RunOnMain(func() {
+		win.Update(func() {
+			next := state.mascotSettings
+			next.Scale = 0.6
+			next.OutlineWidth = 4
+			state.saveMascotSettings(next)
+		})
+	})
 	mygo.RunOnMain(func() { win.Update(func() { state.locateSetting(setting("mascot/显示按键字母")) }) })
 	result, err = view.Page().EvalContext(ctx, `new Promise(resolve=>setTimeout(()=>resolve(!document.hidden && document.querySelector('canvas').getBoundingClientRect().height>0),100))`)
 	if err != nil || result != true {

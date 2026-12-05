@@ -1,8 +1,14 @@
 package mascot
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"math"
 	"os"
 	"os/exec"
@@ -128,6 +134,119 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 	if err != nil || result != true {
 		t.Fatalf("following must keep the renderer instead of refreshing it: %v %v", result, err)
 	}
+	testOutlineDisplayArea(t)
+}
+
+func testOutlineDisplayArea(t *testing.T) {
+	t.Helper()
+	fixture := image.NewNRGBA(image.Rect(0, 0, 132, 96))
+	draw.Draw(fixture, fixture.Bounds(), &image.Uniform{C: color.Black}, image.Point{}, draw.Src)
+	file, err := os.Create(filepath.Join(t.TempDir(), "opaque.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, fixture); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	name, err := ImportImage(testHost.dataDir, file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := DefaultSettings()
+	settings.Enabled, settings.PurrPet = true, false
+	settings.Appearance, settings.ImageFile = "image", name
+	settings.Scale, settings.OutlineWidth = 0.2, 0
+	if err := SaveSettings(testHost.dataDir, settings); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result, err := testHost.win.Page().EvalContext(ctx, `new Promise(resolve => { const check = () => document.querySelector('#stage img')?.naturalWidth ? resolve(true) : setTimeout(check,20); check(); })`)
+	if err != nil || result != true {
+		t.Fatalf("opaque appearance did not load: %v %v", result, err)
+	}
+	x, y, width, height, _ := windowPhysicalRect(testHost.hwnd.Load())
+	settings.OutlineWidth = 6
+	if err := SaveSettings(testHost.dataDir, settings); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+	result, err = testHost.win.Page().EvalContext(ctx, `new Promise(resolve => { const check = () => getComputedStyle(document.querySelector('#stage img')).filter.includes('6px') ? resolve(true) : setTimeout(check,20); check(); })`)
+	if err != nil || result != true {
+		t.Fatalf("outline did not apply: %v %v", result, err)
+	}
+	nextX, nextY, nextWidth, nextHeight, _ := windowPhysicalRect(testHost.hwnd.Load())
+	if nextWidth <= width || nextHeight <= height {
+		t.Fatalf("outline must enlarge the display area: %dx%d -> %dx%d", width, height, nextWidth, nextHeight)
+	}
+	if nextX+(nextWidth-width)/2 != x || nextY+(nextHeight-height)/2 != y {
+		t.Errorf("outline padding moved the character: %d,%d -> %d,%d", x, y, nextX, nextY)
+	}
+	imageBytes, err := testHost.win.CapturePage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultImage, err := png.Decode(bytes.NewReader(imageBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := resultImage.Bounds()
+	var painted image.Rectangle
+	blackPixels := 0
+	for row := 0; row < bounds.Dy(); row++ {
+		for column := 0; column < bounds.Dx(); column++ {
+			red, green, blue, alpha := resultImage.At(column, row).RGBA()
+			if alpha > 0 {
+				painted = painted.Union(image.Rect(column, row, column+1, row+1))
+			}
+			if alpha == 65535 && red == 0 && green == 0 && blue == 0 {
+				blackPixels++
+			}
+		}
+	}
+	if painted.Dx() != 144 || painted.Dy() != 108 || blackPixels != 132*96 {
+		t.Errorf("outline was cropped or character scaled: bounds=%v black pixels=%d", painted, blackPixels)
+	}
+	for _, point := range []image.Point{{0, bounds.Dy() / 2}, {bounds.Dx() - 1, bounds.Dy() / 2}, {bounds.Dx() / 2, 0}, {bounds.Dx() / 2, bounds.Dy() - 1}} {
+		_, _, _, alpha := resultImage.At(point.X, point.Y).RGBA()
+		if alpha != 0 {
+			t.Errorf("outline touches the clipping boundary at %v", point)
+		}
+	}
+	if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "outline-padding.png"), imageBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var saveError error
+	mygo.RunOnMain(func() { saveError = testHost.saveDraggedPosition(nextX, nextY) })
+	if saveError != nil {
+		t.Fatal(saveError)
+	}
+	settings = LoadSettings(testHost.dataDir)
+	if settings.X == nil || *settings.X != x || settings.Y == nil || *settings.Y != y {
+		t.Fatal("saved resident position must refer to the character, not outline padding")
+	}
+	mygo.RunOnMain(func() {
+		testHost.placeInitialWindow(settings)
+		restoredX, restoredY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+		if restoredX != nextX || restoredY != nextY {
+			t.Error("restoring a saved resident position moved the outlined character")
+		}
+	})
+	settings.OutlineWidth = 0
+	if err := SaveSettings(testHost.dataDir, settings); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+	mygo.RunOnMain(func() {
+		restoredX, restoredY, restoredWidth, restoredHeight, _ := windowPhysicalRect(testHost.hwnd.Load())
+		if restoredX != x || restoredY != y || restoredWidth != width || restoredHeight != height {
+			t.Error("removing the outline must release its padding without moving the character")
+		}
+	})
 }
 
 func testFollowingWindow(t *testing.T) {
@@ -181,6 +300,8 @@ func testFollowingWindow(t *testing.T) {
 		preferences := DefaultSettings()
 		preferences.Enabled = true
 		preferences.DisplayMode = mode
+		preferences.FollowCorner = "top-right"
+		preferences.FollowDistance = 12
 		preferences.FollowDelayMS = 400
 		residentX, residentY := 200, 280
 		preferences.X, preferences.Y = &residentX, &residentY
@@ -195,7 +316,16 @@ func testFollowingWindow(t *testing.T) {
 		if testHost.win.IsVisible() != (mode != "candidate") {
 			t.Fatalf("%s hidden candidate visibility", mode)
 		}
-		mygo.RunOnMain(func() { procShowWindow.Call(candidate, swShowNoAct) })
+		mygo.RunOnMain(func() {
+			procShowWindow.Call(candidate, swShowNoAct)
+			testHost.applyPlacement()
+			if mode != "resident" {
+				actualX, actualY, _, height, _ := windowPhysicalRect(testHost.hwnd.Load())
+				if testHost.followMoving || actualX != 912 || actualY != 500-height-12 {
+					t.Errorf("%s: first candidate appearance must place immediately: %d,%d moving=%v", mode, actualX, actualY, testHost.followMoving)
+				}
+			}
+		})
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) && (testHost.following.Load() != (mode != "resident") || !testHost.win.IsVisible()) {
 			time.Sleep(20 * time.Millisecond)
@@ -388,5 +518,66 @@ func testFollowingWindow(t *testing.T) {
 	})
 	if restoredX != draggedX || restoredY != draggedY {
 		t.Fatalf("screen-edge drag did not survive reload: %d,%d -> %d,%d", draggedX, draggedY, restoredX, restoredY)
+	}
+	for _, layout := range []string{"65", "98", "104"} {
+		mygo.RunOnMain(func() {
+			procShowWindow.Call(candidate, 0)
+			testHost.applyPlacement()
+		})
+		preferences := DefaultSettings()
+		preferences.Enabled, preferences.PurrPet = true, false
+		preferences.DisplayMode, preferences.KeyboardLayout = "both", layout
+		preferences.FollowDelayMS = 0
+		if err := SaveSettings(testHost.dataDir, preferences); err != nil {
+			t.Fatal(err)
+		}
+		testHost.checkSettingsReload()
+		mygo.RunOnMain(func() {
+			procSetWindowPos.Call(candidate, hwndTopmost, 600, 500, 380, 74, swpNoActivate)
+			procShowWindow.Call(candidate, swShowNoAct)
+			testHost.applyPlacement()
+			if testHost.followMoving {
+				t.Error("new tail placement must be immediate")
+			}
+		})
+		width, height := WindowDimensions(layout, preferences.Scale)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		result, err := testHost.win.Page().EvalContext(ctx, fmt.Sprintf(`new Promise(resolve => { const check=()=>{ const canvas=document.querySelector('canvas'); if(canvas?.width===%d && canvas?.height===%d) setTimeout(()=>resolve(true),180); else setTimeout(check,20); }; check(); })`, width, height))
+		cancel()
+		if err != nil || result != true {
+			t.Fatalf("layout %s failed to render: %v %v", layout, result, err)
+		}
+		pixels, err := testHost.win.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		picture, err := png.Decode(bytes.NewReader(pixels))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var visible image.Rectangle
+		for row := 0; row < picture.Bounds().Dy(); row++ {
+			for column := 0; column < picture.Bounds().Dx(); column++ {
+				_, _, _, alpha := picture.At(column, row).RGBA()
+				if alpha > 32*257 {
+					visible = visible.Union(image.Rect(column, row, column+1, row+1))
+				}
+			}
+		}
+		x, y, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+		protrusion, overlap := x+visible.Max.X-980, y+visible.Max.Y-500
+		t.Logf("tail layout %s: visible bounds %v; right protrusion %d px; vertical overlap %d px", layout, visible, protrusion, overlap)
+		if protrusion < 20 || protrusion > 75 || overlap < 0 || overlap > 28 {
+			t.Errorf("layout %s does not sit just above the candidate tail", layout)
+		}
+		if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" {
+			if err := os.WriteFile(filepath.Join(dir, "tail-"+layout+".png"), pixels, 0644); err != nil {
+				t.Fatal(err)
+			}
+			geometry, _ := json.Marshal(map[string]any{"pet": []int{x, y, picture.Bounds().Dx(), picture.Bounds().Dy()}, "candidate": []int{600, 500, 380, 74}})
+			if err := os.WriteFile(filepath.Join(dir, "tail-"+layout+".json"), geometry, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

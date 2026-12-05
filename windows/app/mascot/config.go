@@ -140,8 +140,8 @@ func DefaultSettings() Settings {
 		Autostart:               true,
 		Appearance:              "7paws",
 		DisplayMode:             "resident",
-		FollowCorner:            "top-right",
-		FollowDistance:          12,
+		FollowCorner:            "tail",
+		FollowDistance:          0,
 		FollowDelayMS:           1500,
 		Visible:                 true,
 		X:                       nil,
@@ -188,9 +188,9 @@ func (s Settings) Sanitized() Settings {
 		s.DisplayMode = "resident"
 	}
 	switch s.FollowCorner {
-	case "top-left", "top-right", "bottom-left", "bottom-right":
+	case "tail", "top-left", "top-right", "bottom-left", "bottom-right":
 	default:
-		s.FollowCorner = "top-right"
+		s.FollowCorner = "tail"
 	}
 	s.FollowDistance = clampInt(s.FollowDistance, 0, 240)
 	s.FollowDelayMS = clampInt(s.FollowDelayMS, 0, 60000)
@@ -263,6 +263,19 @@ func WindowDimensions(layout string, scale float64) (int, int) {
 	clamped := math.Max(MinScale, math.Min(MaxScale, scale))
 	w, h := BaseDimensions(layout)
 	return int(math.Round(w * clamped)), int(math.Round(h * clamped))
+}
+
+func OutlinePadding(width float64) int {
+	if width <= 0 {
+		return 0
+	}
+	return int(math.Ceil(width)) + 2
+}
+
+func DisplayDimensions(settings Settings) (int, int) {
+	width, height := WindowDimensions(settings.KeyboardLayout, settings.Scale)
+	padding := OutlinePadding(settings.OutlineWidth)
+	return width + 2*padding, height + 2*padding
 }
 
 // DefaultDataDir returns %APPDATA%\FreeType\mascot (or FREETYPE_MASCOT_DIR when set for tests).

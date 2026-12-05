@@ -206,7 +206,9 @@ func RunProcess(opts RunOptions) error {
 				return settings.Visible
 			},
 			func() (int, int, int, int, bool) {
-				return windowPhysicalRect(host.hwnd.Load())
+				x, y, width, height, ok := windowPhysicalRect(host.hwnd.Load())
+				padding := int(math.Round(float64(OutlinePadding(host.GetSettings().OutlineWidth)) * windowScaleFactor(host.hwnd.Load())))
+				return x + padding, y + padding, width - 2*padding, height - 2*padding, ok
 			},
 		)
 
@@ -339,7 +341,7 @@ func (h *mascotHost) createMainWindow() {
 	s := h.settings
 	h.mu.Unlock()
 
-	w, ht := WindowDimensions(s.KeyboardLayout, s.Scale)
+	w, ht := DisplayDimensions(s)
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:             "FreeType 吉祥物",
 		URL:               "/index.html",
@@ -370,29 +372,30 @@ func (h *mascotHost) placeInitialWindow(s Settings) {
 	if h.win == nil {
 		return
 	}
-	w, ht := WindowDimensions(s.KeyboardLayout, s.Scale)
+	w, ht := DisplayDimensions(s)
 	sf := windowScaleFactor(h.hwnd.Load())
 	if sf <= 0 {
 		sf = 1.0
 	}
 	if s.X != nil && s.Y != nil {
-		procSetWindowPos.Call(h.hwnd.Load(), 0, uintptr(*s.X), uintptr(*s.Y), 0, 0, swpNoSize|swpNoActivate|0x0004)
+		padding := int(math.Round(float64(OutlinePadding(s.OutlineWidth)) * sf))
+		procSetWindowPos.Call(h.hwnd.Load(), 0, uintptr(*s.X-padding), uintptr(*s.Y-padding), 0, 0, swpNoSize|swpNoActivate|0x0004)
 		mx, my, mw, mh, _ := monitorWorkAreaForWindow(h.hwnd.Load())
 		pw := int(math.Round(float64(w) * sf))
 		ph := int(math.Round(float64(ht) * sf))
-		cx := clampInt(*s.X, mx, max(mx, mx+mw-pw))
-		cy := clampInt(*s.Y, my, max(my, my+mh-ph))
+		cx := clampInt(*s.X-padding, mx, max(mx, mx+mw-pw))
+		cy := clampInt(*s.Y-padding, my, max(my, my+mh-ph))
 		h.win.SetPosition(int(math.Round(float64(cx)/sf)), int(math.Round(float64(cy)/sf)))
 		return
 	}
-	h.placeBottomRight(s.KeyboardLayout, s.Scale)
+	h.placeBottomRight(s)
 }
 
-func (h *mascotHost) placeBottomRight(layout string, scale float64) {
+func (h *mascotHost) placeBottomRight(settings Settings) {
 	if h.win == nil {
 		return
 	}
-	w, ht := WindowDimensions(layout, scale)
+	w, ht := DisplayDimensions(settings)
 	sf := windowScaleFactor(h.hwnd.Load())
 	if sf <= 0 {
 		sf = 1.0
@@ -407,11 +410,11 @@ func (h *mascotHost) placeBottomRight(layout string, scale float64) {
 	h.win.SetPosition(int(math.Round(float64(px)/sf)), int(math.Round(float64(py)/sf)))
 }
 
-func (h *mascotHost) resizeAnchoredBottomCenter(layout string, scale float64) {
+func (h *mascotHost) resizeAnchoredBottomCenter(previous, next Settings) {
 	if h.win == nil {
 		return
 	}
-	newW, newH := WindowDimensions(layout, scale)
+	newW, newH := DisplayDimensions(next)
 	hwnd := h.hwnd.Load()
 	oldX, oldY, oldW, oldH, hasOld := windowPhysicalRect(hwnd)
 	sf := windowScaleFactor(hwnd)
@@ -423,7 +426,8 @@ func (h *mascotHost) resizeAnchoredBottomCenter(layout string, scale float64) {
 		newPW := int(math.Round(float64(newW) * sf))
 		newPH := int(math.Round(float64(newH) * sf))
 		newX := oldX + (oldW-newPW)/2
-		newY := oldY + oldH - newPH
+		paddingChange := int(math.Round(float64(OutlinePadding(next.OutlineWidth)-OutlinePadding(previous.OutlineWidth)) * sf))
+		newY := oldY + oldH - newPH + paddingChange
 		if ax, ay, aw, ah, ok := monitorWorkAreaForWindow(hwnd); ok {
 			newX = clampInt(newX, ax, max(ax, ax+aw-newPW))
 			newY = clampInt(newY, ay, max(ay, ay+ah-newPH))
@@ -441,6 +445,7 @@ func (h *mascotHost) applyInputRegionsLocked() {
 	locked := h.settings.ClickThroughLocked
 	regions := append([][4]float64(nil), h.hitRegions...)
 	w, ht := WindowDimensions(h.settings.KeyboardLayout, h.settings.Scale)
+	padding := OutlinePadding(h.settings.OutlineWidth)
 	h.mu.Unlock()
 
 	if locked && !IsAltPressed() {
@@ -450,8 +455,8 @@ func (h *mascotHost) applyInputRegionsLocked() {
 	rects := make([]mygo.Rectangle, 0, len(regions))
 	for _, r := range regions {
 		rects = append(rects, mygo.Rectangle{
-			X:      int(math.Floor(r[0] * float64(w))),
-			Y:      int(math.Floor(r[1] * float64(ht))),
+			X:      padding + int(math.Floor(r[0]*float64(w))),
+			Y:      padding + int(math.Floor(r[1]*float64(ht))),
 			Width:  max(1, int(math.Ceil(r[2]*float64(w)))),
 			Height: max(1, int(math.Ceil(r[3]*float64(ht)))),
 		})
@@ -603,13 +608,13 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 		if disk.AlwaysOnTop != prev.AlwaysOnTop {
 			h.win.SetAlwaysOnTop(disk.AlwaysOnTop)
 		}
-		if math.Abs(disk.Scale-prev.Scale) > 0.0005 || disk.KeyboardLayout != prev.KeyboardLayout {
+		if math.Abs(disk.Scale-prev.Scale) > 0.0005 || disk.KeyboardLayout != prev.KeyboardLayout || OutlinePadding(disk.OutlineWidth) != OutlinePadding(prev.OutlineWidth) {
 			h.stopFollowMotion()
-			h.resizeAnchoredBottomCenter(disk.KeyboardLayout, disk.Scale)
+			h.resizeAnchoredBottomCenter(prev, disk)
 		}
 		if resetPos {
 			if !h.following.Load() {
-				h.placeBottomRight(disk.KeyboardLayout, disk.Scale)
+				h.placeBottomRight(disk)
 			}
 		}
 		if disk.ClickThroughLocked != prev.ClickThroughLocked {

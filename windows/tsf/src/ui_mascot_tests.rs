@@ -83,7 +83,7 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
         "ni\t你\t1000\nhao\t好\t1000\nni hao\t你好\t1000\n",
     )
     .unwrap();
-    std::fs::write(pet_data.join("settings.json"), r#"{"enabled":true,"visible":true,"displayMode":"both","followCorner":"top-right","followDelayMs":500,"followOffsetX":-160,"followOffsetY":80,"scale":0.3,"purrPet":false,"purrSleep":false}"#).unwrap();
+    std::fs::write(pet_data.join("settings.json"), r#"{"enabled":true,"visible":true,"displayMode":"both","followDelayMs":500,"scale":0.6,"purrPet":false,"purrSleep":false}"#).unwrap();
     let instance = format!("mascot-geometry-{}", std::process::id());
     let mut server = std::process::Command::new(server_exe)
         .env("FREETYPE_INSTANCE", &instance)
@@ -266,6 +266,25 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
             "mascot changed candidate bounds or click regions"
         );
         assert_ne!(actual, resident, "mascot did not follow real candidate");
+        if index == 0 {
+            let padding = (3.0 * unsafe { GetDpiForWindow(window.hwnd()) }.max(96) as f64 / 96.0)
+                .round() as i32;
+            let candidate = baseline[index].0;
+            assert_eq!(
+                actual.left,
+                candidate.right
+                    - ((actual.right - actual.left - 2 * padding) as f64 * 0.625).round() as i32
+                    - padding,
+                "resident-to-candidate transition must place immediately"
+            );
+            assert_eq!(
+                actual.top,
+                candidate.top
+                    - ((actual.bottom - actual.top - 2 * padding) as f64 * 0.8).round() as i32
+                    - padding,
+                "resident-to-candidate transition must not glide vertically"
+            );
+        }
         last_frame = frame;
         let mut above = pet;
         loop {
@@ -278,8 +297,13 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
     }
     let expected = baseline.last().unwrap().0;
     let scale = unsafe { GetDpiForWindow(window.hwnd()) }.max(96) as f64 / 96.0;
-    let target_x = expected.right - (148.0 * scale) as i32;
-    let target_y = expected.top - (actual.bottom - actual.top) + (68.0 * scale) as i32;
+    let padding = (3.0 * scale).round() as i32;
+    let target_x = expected.right
+        - ((actual.right - actual.left - 2 * padding) as f64 * 0.625).round() as i32
+        - padding;
+    let target_y = expected.top
+        - ((actual.bottom - actual.top - 2 * padding) as f64 * 0.8).round() as i32
+        - padding;
     let started = Instant::now();
     loop {
         pump_for(Duration::from_millis(20));

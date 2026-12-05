@@ -111,7 +111,7 @@ func (h *mascotHost) applyPlacement() {
 	if near && candidate != 0 {
 		_, _, width, height, _ := windowPhysicalRect(h.hwnd.Load())
 		x, y := FollowPosition(h.followAnchor, h.followWork, width, height, settings, h.followDPI)
-		if !h.isVisible.Load() {
+		if !h.isVisible.Load() || !h.following.Load() {
 			h.stopFollowMotion()
 			procSetWindowPos.Call(h.hwnd.Load(), 0, uintptr(x), uintptr(y), 0, 0, swpNoSize|swpNoActivate|0x0004)
 		} else {
@@ -199,7 +199,9 @@ func (h *mascotHost) saveDraggedPosition(x, y int) error {
 	}
 	_, err := UpdateSettings(h.dataDir, func(next *Settings) {
 		if !h.following.Load() {
-			next.X, next.Y = &x, &y
+			padding := int(math.Round(float64(OutlinePadding(next.OutlineWidth)) * windowScaleFactor(h.hwnd.Load())))
+			contentX, contentY := x+padding, y+padding
+			next.X, next.Y = &contentX, &contentY
 			return
 		}
 		_, _, width, height, _ := windowPhysicalRect(h.hwnd.Load())

@@ -583,7 +583,7 @@ async function boot() {
   onHost("cat-cats", (payload) => {
     if (Array.isArray(payload)) applySettings(settings, payload);
   });
-  window.addEventListener("resize", () => { sizePreview(); scene?.refreshHitRegions(); });
+  window.addEventListener("resize", () => { sizeStage(); scene?.refreshHitRegions(); });
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) { reminder.stop(); scene?.destroy(); }
   });
@@ -611,18 +611,25 @@ async function boot() {
   };
 }
 
-function sizePreview() {
-  if (!previewMode) return;
+function sizeStage() {
+  const outline = settings.outlineWidth ?? 1;
+  const padding = outline > 0 ? Math.ceil(outline) + 2 : 0;
+  document.documentElement.style.setProperty("--outline-padding", `${padding}px`);
   const sizes = {"65": [660, 480], "98": [650, 520], "104": [740, 520]};
   const [width, height] = sizes[settings.keyboardLayout] || sizes["65"];
+  if (!previewMode) {
+    stage.style.width = `${Math.round(width * settings.scale)}px`;
+    stage.style.height = `${Math.round(height * settings.scale)}px`;
+    return;
+  }
   const basis = Math.max(0.75, settings.scale);
-  const fit = Math.min(innerWidth / (width * basis), innerHeight / (height * basis));
+  const fit = Math.min(Math.max(1, innerWidth - 2 * padding) / (width * basis), Math.max(1, innerHeight - 2 * padding) / (height * basis));
   stage.style.width = `${width * settings.scale * fit}px`;
   stage.style.height = `${height * settings.scale * fit}px`;
 }
 
 function createScene() {
-  sizePreview();
+  sizeStage();
   if (!previewMode && (!presented || settings.visible === false)) return;
   const create = appearanceFactories[settings.appearance || "7paws"];
   if (!create) throw new Error("Unknown mascot appearance");
@@ -637,7 +644,7 @@ function applySettings(next, cats) {
   settings = { ...settings, ...next };
   customCats = cats;
   applyStreamBackdrop();
-  sizePreview();
+  sizeStage();
   if (scene) scene.applySettings(sceneSettings(), customCats);
   if (!previewMode && (!presented || settings.visible === false)) {
     scene?.setPaused(true);

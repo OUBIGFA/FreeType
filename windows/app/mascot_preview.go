@@ -126,7 +126,7 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 					}
 				}
 			})
-			ui.Box(c).FillWidth().Height(mascotPreviewHeight).Background(colors(c).subtle).Radius(controlRadius).Clip().Children(func() {
+			ui.Box(c).FillWidth().Height(mascotPreviewHeight + float32(2*mascot.OutlinePadding(s.mascotSettings.OutlineWidth))).Background(colors(c).subtle).Radius(controlRadius).Clip().Children(func() {
 				if s.mascotPreview != nil && s.mascotPreviewError == "" {
 					ui.WebView(c, s.mascotPreview).Fill()
 				} else {

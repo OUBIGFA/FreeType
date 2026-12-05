@@ -111,6 +111,8 @@ func (s *settings) activeCustomCatIndex() int {
 func (s *settings) resetMascotPosition(follow bool) {
 	updated, err := mascot.UpdateSettings(s.mascotDir(), func(next *mascot.Settings) {
 		if follow {
+			defaults := mascot.DefaultSettings()
+			next.FollowCorner, next.FollowDistance = defaults.FollowCorner, defaults.FollowDistance
 			next.FollowOffsetX, next.FollowOffsetY = 0, 0
 		} else {
 			next.X, next.Y = nil, nil
@@ -172,7 +174,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 		})
 		if next.DisplayMode != "resident" || s.showSetting("mascot/候选窗方位") || s.showSetting("mascot/初始距离") || s.showSetting("mascot/跟随位置") || s.showSetting("mascot/消失后等待") {
 			s.settingSubRow(c, "mascot/候选窗方位", func() {
-				if choose(c, s.mascotText("候选窗方位"), s.mascotChoices([]choice{{"top-left", "左上角"}, {"top-right", "右上角"}, {"bottom-left", "左下角"}, {"bottom-right", "右下角"}}), &next.FollowCorner, 160) {
+				if choose(c, s.mascotText("候选窗方位"), s.mascotChoices([]choice{{"tail", "候选窗尾部"}, {"top-left", "左上角"}, {"top-right", "右上角"}, {"bottom-left", "左下角"}, {"bottom-right", "右下角"}}), &next.FollowCorner, 160) {
 					next.FollowOffsetX, next.FollowOffsetY = 0, 0
 					changed = true
 				}
