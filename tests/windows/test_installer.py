@@ -184,7 +184,8 @@ class InstallerPreparationTests(unittest.TestCase):
     def test_limited_query_server_is_stopped_without_reading_its_modules(self):
         server = self.start(self.target / "bin" / "FreeTypeServer.exe", "--limited-query")
         ready = self.target / "bin" / "limited-ready.txt"
-        deadline = time.monotonic() + 5
+        # Only a hang guard: a freshly written fixture can wait on antivirus or a busy machine.
+        deadline = time.monotonic() + 30
         while not ready.exists() and time.monotonic() < deadline:
             self.assertIsNone(server.poll(), "The restricted fixture exited before becoming ready")
             time.sleep(0.02)

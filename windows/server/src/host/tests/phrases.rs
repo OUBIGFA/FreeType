@@ -538,10 +538,12 @@ fn dictionary_changes_run_beside_typing_and_answer_after_the_swap() {
     assert!(imported.try_recv().is_err(), "导入不应在引擎线程里完成");
     release.send(()).unwrap();
     // 建好的索引交回引擎线程交换后才应答，应答以后就能打出来。
-    let apply = apply_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    // 时限只防卡死：后台线程处于后台优先级，机器满载时可能等上十几秒才轮到，不测速度。
+    let hang_guard = Duration::from_secs(120);
+    let apply = apply_rx.recv_timeout(hang_guard).unwrap();
     assert!(imported.try_recv().is_err());
     apply(&mut host);
-    assert!(imported.recv_timeout(Duration::from_secs(10)).unwrap().ok);
+    assert!(imported.recv_timeout(hang_guard).unwrap().ok);
     assert!(host.handle(1, Request::Reset { commit: false }).ok);
     assert_eq!(typing(&mut host, "yunjiu").candidates[0], "韵酒");
     cleanup(&host);
