@@ -37,6 +37,12 @@ fn main() {
         .replace("@FILETYPE@", file_type);
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("freetype-version.rc");
     fs::write(&output, resource).unwrap();
+    if package == "freetype-tsf" && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // rustc 生成的 cdylib 导出表不能给 DllGetClassObject 等 COM 入口标 PRIVATE，
+        // MSVC 因此对每个入口报 LNK4104。这些入口只经 GetProcAddress / regsvr32 调用，
+        // 不需要导入库，警告不影响产物；只忽略这一条，其他链接警告照常报告。
+        println!("cargo:rustc-cdylib-link-arg=/IGNORE:4104");
+    }
     let result = if package == "freetype-tsf" {
         embed_resource::compile_for_cdylib(output, embed_resource::NONE)
     } else {
