@@ -25,11 +25,24 @@ var pages = []struct {
 	{"learned", "学到的词", &icons.learned},
 	{"stats", "输入统计", &icons.stats},
 	{"sync", "数据与同步", &icons.sync},
-	{"mascot", "吉祥物", &icons.mascot},
+	{"mascot", "宠物", &icons.mascot},
 	{"about", "关于", &icons.about},
 }
 
 func (s *settings) view(c *ui.Context) {
+	// The saved preference is shared with the candidate window; accessibility
+	// colours keep priority over the optional light/dark override.
+	if s.onTheme != nil {
+		s.onTheme(s.config.ThemeMode)
+	}
+	if !c.Preferences().HighContrast {
+		switch s.config.ThemeMode {
+		case "light":
+			c.SetTheme(ui.LightTheme().WithPreferences(c.Preferences()))
+		case "dark":
+			c.SetTheme(ui.DarkTheme().WithPreferences(c.Preferences()))
+		}
+	}
 	c.SetTheme(settingsTheme(c))
 	s.syncMascotPreview(c)
 	if s.notice != "" {
@@ -344,6 +357,18 @@ func (s *settings) candidatesPage(c *ui.Context) {
 	colorChanged := false
 	s.candidatePreview(c)
 	section(c, "外观", func() {
+		s.settingRow(c, "candidates/主题", func() {
+			mode := 0
+			if s.config.ThemeMode == "light" {
+				mode = 1
+			} else if s.config.ThemeMode == "dark" {
+				mode = 2
+			}
+			if ui.Segmented(c, &mode, "跟随系统", "浅色", "深色").Label("主题").Changed() {
+				s.config.ThemeMode = [...]string{"system", "light", "dark"}[mode]
+				changed = true
+			}
+		})
 		s.settingRow(c, "candidates/字体", func() {
 			family := s.config.FontFamily
 			ui.Column(c).Children(func() {

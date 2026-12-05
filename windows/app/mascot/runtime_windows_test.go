@@ -2,9 +2,7 @@ package mascot
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -13,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -27,25 +24,16 @@ func TestMain(m *testing.M) {
 	if os.Getenv("FREETYPE_TEST_MASCOT_CHILD") != "1" {
 		os.Exit(m.Run())
 	}
-	if os.Getenv("APPDATA") != filepath.Dir(os.Getenv("WEBVIEW2_USER_DATA_FOLDER")) {
-		panic("mascot test requires isolated settings and browser data")
-	}
-	configureWebView2Environment()
-	initEvents()
-	mygo.SetFrontend(WebFS())
 	testHost = newMascotHost(os.Getenv("APPDATA"))
-	mygo.BindAs("Mascot", testHost)
 	mygo.App.OnWindowAllClosed(func() {})
 	code := 1
 	mygo.App.WhenReady(func() {
 		testHost.createMainWindow()
-		testHost.win.Page().OnDOMReady(func() {
-			go func() {
-				code = m.Run()
-				mygo.RunOnMain(func() { testHost.win.Destroy() })
-				mygo.App.Quit()
-			}()
-		})
+		go func() {
+			code = m.Run()
+			mygo.RunOnMain(func() { testHost.native.Destroy(); testHost.win.Destroy() })
+			mygo.App.Quit()
+		}()
 	})
 	if err := mygo.App.Run(); err != nil {
 		panic(err)
@@ -55,6 +43,20 @@ func TestMain(m *testing.M) {
 
 var testHost *mascotHost
 
+func waitNative(t *testing.T, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		ok := false
+		mygo.RunOnMain(func() { ok = ready() })
+		if ok {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("native mascot did not reach the expected state")
+}
+
 func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 	if os.Getenv("FREETYPE_TEST_MASCOT_CHILD") != "1" {
 		child := exec.Command(os.Args[0], "-test.run=^TestMascotRealRendererOnPrivateDesktop$", "-test.v")
@@ -62,79 +64,134 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 		desktoptest.Run(t, child)
 		return
 	}
-	page := testHost.win.Page()
-	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
-	defer cancel()
-	result, err := page.EvalContext(ctx, `new Promise((resolve, reject) => { const started = Date.now(); const wait = () => { if (window.mascotPreview) resolve(true); else if (Date.now() - started > 15000) reject(new Error(document.querySelector('#error')?.textContent || 'renderer did not start')); else setTimeout(wait, 50); }; wait(); })`)
-	if err != nil || result != true {
-		t.Fatalf("renderer readiness: %v %v", result, err)
-	}
-	if err := evCatInput.Emit(testHost.win, CatInput{Kind: "keyDown", Code: "KeyA"}); err != nil {
-		t.Fatal(err)
-	}
-	defer evCatInput.Emit(testHost.win, CatInput{Kind: "keyUp", Code: "KeyA"})
-	result, err = page.EvalContext(ctx, `new Promise(resolve => { const start = performance.now(); const inspect = () => { const chip = document.querySelector('.chip'); if (!chip) { if (performance.now()-start > 500) resolve('missing chip'); else setTimeout(inspect, 16); return; } const style = getComputedStyle(chip), rect = chip.getBoundingClientRect(); resolve(chip.textContent === 'A' && style.position === 'fixed' && style.animationName === 'chipRise' && rect.top >= 0 && rect.bottom <= innerHeight ? 'ok' : JSON.stringify({text:chip.textContent,position:style.position,animation:style.animationName,top:rect.top,bottom:rect.bottom,height:innerHeight})); }; inspect(); })`)
-	if err != nil || result != "ok" {
-		t.Fatalf("visible floating key: %v %v", result, err)
-	}
+	waitNative(t, func() bool { return testHost.native.Frames > 0 })
+	testNativePetKeepsKeyboardFocus(t)
+	testHost.deliverInput(CatInput{Kind: "keyDown", Code: "KeyA"})
+	waitNative(t, func() bool {
+		return len(testHost.native.Scene.labels) > 0 && testHost.native.Scene.labels[0].text == "A" && testHost.native.Scene.now-testHost.native.Scene.labels[0].born > 100
+	})
 	if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" {
-		png, err := testHost.win.CapturePage()
+		data, err := testHost.win.CapturePage()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "typing.png"), png, 0o644); err != nil {
+		if err = os.WriteFile(filepath.Join(dir, "typing.png"), data, 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	checks := []struct{ name, script string }{
-		{"labels off", `window.mascotPreview.update({showKeyLabels:false}, []); document.querySelectorAll('.chip').length === 0`},
-		{"outline off", `window.mascotPreview.update({outlineWidth:0}, []); getComputedStyle(document.querySelector('canvas')).filter === 'none'`},
-		{"outline thick", `window.mascotPreview.update({outlineWidth:4}, []); getComputedStyle(document.querySelector('canvas')).filter.includes('4px')`},
-		{"sleep Z", `window.mascotPreview.action('sleep'); new Promise(resolve => setTimeout(() => resolve(getComputedStyle(document.querySelector('.zzz')).display === 'block' && getComputedStyle(document.querySelector('.zzz span')).animationName === 'zzzFloat'), 200))`},
-		{"privacy", `window.mascotPreview.update({privacyMode:true,showKeyLabels:true}, []); window.mascotPreview.action('typing'); new Promise(resolve => setTimeout(() => resolve(document.querySelectorAll('.chip').length === 0), 200))`},
-		{"green screen", `window.mascotPreview.update({streamGreenScreen:true,captureBackground:'blue',opacity:0.3}, []); getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 255)' && document.querySelector('#stage').style.opacity === '1'`},
-		{"hidden pauses renderer", `window.mascotPreview.update({visible:false}, []); !!document.querySelector('canvas')`},
-		{"show recreates renderer", `window.mascotPreview.update({visible:true}, []); !!document.querySelector('canvas')`},
+	testHost.deliverInput(CatInput{Kind: "keyUp", Code: "KeyA"})
+	mygo.RunOnMain(func() {
+		settings := testHost.GetSettings()
+		settings.PrivacyMode = true
+		testHost.native.Apply(settings, nil)
+		testHost.native.Action("typing", time.Now())
+		testHost.win.Invalidate()
+	})
+	if _, err := testHost.win.CapturePage(); err != nil {
+		t.Fatal(err)
 	}
-	for _, check := range checks {
-		split := strings.LastIndex(check.script, "; ")
-		result, err := page.EvalContext(ctx, "(() => {"+check.script[:split+2]+"return "+check.script[split+2:]+";})()")
-		if err != nil || result != true {
-			t.Errorf("%s: %v %v", check.name, result, err)
+	mygo.RunOnMain(func() {
+		if len(testHost.native.Scene.labels) != 0 {
+			t.Error("privacy mode exposed a key label")
 		}
-	}
+		testHost.native.Action("sleep", time.Now())
+		testHost.win.Invalidate()
+	})
+	waitNative(t, func() bool { return testHost.native.Scene.State() == "sleeping" })
+	mygo.RunOnMain(func() { testHost.native.Action("wake", time.Now()); testHost.win.Invalidate() })
+	var previous []byte
 	for _, layout := range []string{"65", "98", "104"} {
 		for _, coat := range BuiltinCoats {
-			result, err := page.EvalContext(ctx, fmt.Sprintf(`(() => { window.mascotPreview.update({keyboardLayout:%q,coat:%q,streamGreenScreen:false}, []); return document.querySelector('canvas').width > 0; })()`, layout, coat.ID))
-			if err != nil || result != true {
-				t.Fatalf("%s/%s: %v %v", layout, coat.ID, result, err)
+			mygo.RunOnMain(func() {
+				settings := DefaultSettings()
+				settings.KeyboardLayout = layout
+				settings.Coat = coat.ID
+				testHost.native.Apply(settings, nil)
+				testHost.win.Invalidate()
+			})
+			frame, err := testHost.win.CapturePage()
+			if err != nil {
+				t.Fatal(err)
 			}
+			if len(frame) < 500 || bytes.Equal(frame, previous) {
+				t.Fatalf("%s/%s did not change the displayed coat", layout, coat.ID)
+			}
+			previous = frame
 		}
 	}
-	resultNative, _, _ := procSendMessageW.Call(testHost.hwnd.Load(), 0x0021, 0, 1)
-	if resultNative != 3 {
-		t.Errorf("mouse activation = %d, want MA_NOACTIVATE", resultNative)
+	result, _, _ := procSendMessageW.Call(testHost.hwnd.Load(), 0x0021, 0, 1)
+	if result != 3 {
+		t.Errorf("mouse activation = %d, want MA_NOACTIVATE", result)
 	}
-	_, err = page.EvalContext(ctx, `window.mascotPreview.update({privacyMode:false,showKeyLabels:true,visible:true}, [])`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = evCatVisibility.Emit(testHost.win, false)
-	_ = evCatInput.Emit(testHost.win, CatInput{Kind: "keyDown", Code: "KeyB"})
-	_ = evCatVisibility.Emit(testHost.win, true)
-	result, err = page.EvalContext(ctx, `new Promise(resolve=>setTimeout(()=>resolve([...document.querySelectorAll('.chip')].some(chip=>chip.textContent==='B')),250))`)
-	if err != nil || result != true {
-		t.Fatalf("first key on candidate reveal lost: %v %v", result, err)
-	}
-	if _, err := page.EvalContext(ctx, `window.originalMascotCanvas = document.querySelector('canvas')`); err != nil {
-		t.Fatal(err)
-	}
+	mygo.RunOnMain(func() {
+		testHost.native.Apply(DefaultSettings(), nil)
+		testHost.native.SetVisible(false, time.Now())
+		testHost.native.Input(CatInput{Kind: "keyDown", Code: "KeyB"}, time.Now())
+		testHost.native.SetVisible(true, time.Now())
+		testHost.win.Invalidate()
+	})
+	waitNative(t, func() bool {
+		for _, label := range testHost.native.Scene.labels {
+			if label.text == "B" {
+				return true
+			}
+		}
+		return false
+	})
+	original := testHost.native
 	testFollowingWindow(t)
-	result, err = page.EvalContext(ctx, `document.querySelector('canvas') === window.originalMascotCanvas`)
-	if err != nil || result != true {
-		t.Fatalf("following must keep the renderer instead of refreshing it: %v %v", result, err)
+	if original != testHost.native {
+		t.Fatal("candidate following rebuilt the renderer")
 	}
 	testOutlineDisplayArea(t)
+	resources := desktoptest.ProcessResources(t, uint32(os.Getpid()))
+	if resources.Processes != 1 {
+		t.Errorf("native mascot must not launch browser subprocesses; got %d processes", resources.Processes)
+	}
+}
+
+func testNativePetKeepsKeyboardFocus(t *testing.T) {
+	t.Helper()
+	var edit, child, position, before, after uintptr
+	mygo.RunOnMain(func() {
+		class, _ := syscall.UTF16PtrFromString("EDIT")
+		edit, _, _ = procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(class)), 0, 0x90000000, 20, 20, 180, 80, 0, 0, 0, 0)
+		if edit == 0 {
+			t.Error("could not create private focus fixture")
+			return
+		}
+		user32.NewProc("SetFocus").Call(edit)
+		before, _, _ = user32.NewProc("GetFocus").Call()
+		surfaceClass, _ := syscall.UTF16PtrFromString("MyGoSurface")
+		child, _, _ = user32.NewProc("FindWindowExW").Call(testHost.hwnd.Load(), 0, uintptr(unsafe.Pointer(surfaceClass)), 0)
+		var className [128]uint16
+		procGetClassNameW.Call(child, uintptr(unsafe.Pointer(&className[0])), 128)
+		t.Logf("native input child: %s", syscall.UTF16ToString(className[:]))
+		view := testHost.native
+		r := view.Scene.regions[0]
+		x := int(float64(view.content.X) + float64(view.content.W)*(r[0]+r[2]/2))
+		y := int(float64(view.content.Y) + float64(view.content.H)*(r[1]+r[3]/2))
+		position = uintptr(uint16(x)) | uintptr(uint16(y))<<16
+		testHost.win.SetInputRegion(nil)
+		procSendMessageW.Call(child, 0x0201, 1, position)
+		after, _, _ = user32.NewProc("GetFocus").Call()
+	})
+	defer mygo.RunOnMain(func() {
+		procSendMessageW.Call(child, 0x0202, 0, position)
+		procDestroyWindow.Call(edit)
+		testHost.applyInputRegionsLocked()
+	})
+	if _, err := testHost.win.CapturePage(); err != nil {
+		t.Fatal(err)
+	}
+	mygo.RunOnMain(func() {
+		if !testHost.native.Scene.pet {
+			t.Error("native head press did not start petting")
+		}
+	})
+	if before != edit || after != edit {
+		t.Errorf("petting stole keyboard focus: %x -> %x (editor %x)", before, after, edit)
+	}
 }
 
 func testOutlineDisplayArea(t *testing.T) {
@@ -161,21 +218,15 @@ func testOutlineDisplayArea(t *testing.T) {
 		t.Fatal(err)
 	}
 	testHost.checkSettingsReload()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	result, err := testHost.win.Page().EvalContext(ctx, `new Promise(resolve => { const check = () => document.querySelector('#stage img')?.naturalWidth ? resolve(true) : setTimeout(check,20); check(); })`)
-	if err != nil || result != true {
-		t.Fatalf("opaque appearance did not load: %v %v", result, err)
-	}
+	waitNative(t, func() bool { return testHost.native.imageSource != nil && testHost.native.Frames > 0 })
 	x, y, width, height, _ := windowPhysicalRect(testHost.hwnd.Load())
 	settings.OutlineWidth = 6
 	if err := SaveSettings(testHost.dataDir, settings); err != nil {
 		t.Fatal(err)
 	}
 	testHost.checkSettingsReload()
-	result, err = testHost.win.Page().EvalContext(ctx, `new Promise(resolve => { const check = () => getComputedStyle(document.querySelector('#stage img')).filter.includes('6px') ? resolve(true) : setTimeout(check,20); check(); })`)
-	if err != nil || result != true {
-		t.Fatalf("outline did not apply: %v %v", result, err)
+	if _, err := testHost.win.CapturePage(); err != nil {
+		t.Fatal(err)
 	}
 	nextX, nextY, nextWidth, nextHeight, _ := windowPhysicalRect(testHost.hwnd.Load())
 	if nextWidth <= width || nextHeight <= height {
@@ -541,12 +592,9 @@ func testFollowingWindow(t *testing.T) {
 			}
 		})
 		width, height := WindowDimensions(layout, preferences.Scale)
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		result, err := testHost.win.Page().EvalContext(ctx, fmt.Sprintf(`new Promise(resolve => { const check=()=>{ const canvas=document.querySelector('canvas'); if(canvas?.width===%d && canvas?.height===%d) setTimeout(()=>resolve(true),180); else setTimeout(check,20); }; check(); })`, width, height))
-		cancel()
-		if err != nil || result != true {
-			t.Fatalf("layout %s failed to render: %v %v", layout, result, err)
-		}
+		waitNative(t, func() bool {
+			return int(testHost.native.content.W) == width && int(testHost.native.content.H) == height
+		})
 		pixels, err := testHost.win.CapturePage()
 		if err != nil {
 			t.Fatal(err)

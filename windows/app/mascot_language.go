@@ -7,17 +7,17 @@ import (
 )
 
 var mascotTranslations = map[string][2]string{
-	"7paws · 3D 小猫": {"7paws · 3D cat", "7paws · 3D 小貓"},
-	"选择已接入的形象":      {"Choose an available character", "選擇已接入的形象"},
+	"哈基米":      {"Hakimi", "哈基米"},
+	"选择已接入的形象": {"Choose an available character", "選擇已接入的形象"},
 	"从常驻切到候选窗时直接到位；候选窗移动时平缓跟随；候选窗始终在上方":           {"Place immediately when leaving the resident position; follow candidate movement smoothly; candidates stay above", "從常駐切到候選視窗時直接到位；候選視窗移動時平緩跟隨；候選視窗始終在上方"},
 	"默认贴在候选窗右端上方并略微突出；也可选择四角":                     {"Default: above the right end with a small overhang; four corners are also available", "預設貼在候選視窗右端上方並略微突出；也可選擇四角"},
 	"候选窗消失后等待再返回或隐藏；默认 1.5 秒；范围 0–60 秒":           {"Wait before returning or hiding; default 1.5 seconds; range 0–60 seconds", "候選視窗消失後等待再返回或隱藏；預設 1.5 秒；範圍 0–60 秒"},
 	"与候选窗的间距；拖动后另存位置偏移":                           {"Gap from candidates; dragging saves a separate offset", "與候選視窗的間距；拖動後另存位置偏移"},
 	"拖动后自动记住；重置可恢复尾部默认位置；常驻位置单独保存":                {"Dragging saves the offset; reset restores the default tail position; resident position is saved separately", "拖動後自動記住；重設可恢復尾部預設位置；常駐位置單獨儲存"},
-	"开启后在桌面显示 3D 小猫，关闭后立即退出进程并释放全部资源":             {"Off by default; disabling exits the desktop mascot", "預設關閉；關閉後退出桌面吉祥物並釋放資源"},
-	"登录后随 FreeType 显示小猫；须先启用吉祥物":                  {"Show at login with FreeType; enable the mascot first", "登入後隨 FreeType 顯示；須先啟用吉祥物"},
-	"临时隐藏或显示小猫窗口":                                 {"Temporarily hide or show the mascot", "暫時隱藏或顯示吉祥物"},
-	"把小猫重新放回屏幕右下角":                                {"Return to the lower-right desktop corner", "把吉祥物放回螢幕右下角"},
+	"开启后在桌面显示 3D 小猫，关闭后立即退出进程并释放全部资源":             {"Off by default; disabling exits the desktop pet", "預設關閉；關閉後退出桌面寵物並釋放資源"},
+	"登录后随 FreeType 显示小猫；须先启用宠物":                   {"Show at login with FreeType; enable the pet first", "登入後隨 FreeType 顯示；須先啟用寵物"},
+	"临时隐藏或显示小猫窗口":                                 {"Temporarily hide or show the pet", "暫時隱藏或顯示寵物"},
+	"把小猫重新放回屏幕右下角":                                {"Return to the lower-right desktop corner", "把寵物放回螢幕右下角"},
 	"内置 13 种毛色，也可新建不限数量的「我的猫」":                    {"13 built-in coats; create and name your own cats", "內建 13 種毛色；可新增並命名自己的貓"},
 	"设置名称、花纹、五色槽含异瞳、照片本地取色和斑纹":                    {"Name, pattern, five colors, odd eyes, photo colors and marks", "名稱、花紋、五色槽、異瞳、照片本機取色與斑紋"},
 	"粘贴分享的毛色码 JSON 并切换":                           {"Paste a shared coat code to import and select it", "貼上分享的毛色碼 JSON 後匯入並切換"},
@@ -36,13 +36,13 @@ var mascotTranslations = map[string][2]string{
 	"整窗不接收鼠标点击；按住 Alt 可临时拖动或右键打开设置":               {"Ignore mouse clicks; hold Alt to drag or open settings", "整窗不接收點擊；按住 Alt 可暫時拖動或開啟設定"},
 	"开启后小猫窗口铺满抠像背景并以 100% 不透明度渲染，供 OBS 或直播姬色度键采集": {"Opaque chroma background for OBS window capture", "不透明去背背景；供 OBS 視窗擷取使用"},
 	"选择绿幕、蓝幕或品红幕背景色":                              {"Green, blue or magenta", "選擇綠幕、藍幕或洋紅幕"},
-	"仅用于以管理员身份运行的游戏；下次启用吉祥物时请求 UAC 授权":            {"For elevated games; asks for UAC on next mascot start", "用於系統管理員遊戲；下次啟動時要求 UAC 授權"},
+	"仅用于以管理员身份运行的游戏；下次启用宠物时请求 UAC 授权":             {"For elevated games; asks for UAC on next pet start", "用於系統管理員遊戲；下次啟動時要求 UAC 授權"},
 	"仅用于以管理员身份运行的游戏；不会影响输入法服务权限":                  {"For elevated games; input service permissions stay unchanged", "用於系統管理員遊戲；不改變輸入法服務權限"},
 	"按分钟间隔使用系统本地语音朗读提醒内容，不联网；内容留空时跳过朗读":           {"Uses installed local voices; blank text skips reminders", "使用系統本機語音；內容留空時略過提醒"},
 	"到点时在小猫上方弹出不抢焦点、点击穿透的文字气泡，约 10 秒后自动消失":        {"A pass-through bubble appears for 10 seconds without taking focus", "顯示不搶焦點且可點擊穿透的文字氣泡；約 10 秒後消失"},
 	"范围 1–1440 分钟，默认 30 分钟；提醒后自动重新计时":             {"1–1440 minutes; default 30; repeats after each reminder", "1–1440 分鐘；預設 30；提醒後重新計時"},
 	"到点朗读并显示的文字；留空时跳过朗读":                          {"Up to 120 characters; blank skips reminders", "最多 120 字；留空時略過提醒"},
-	"用于吉祥物设置、托盘快捷项和提醒朗读":                          {"Mascot settings, tray shortcuts and reminder speech", "用於吉祥物設定、系統匣快捷項與提醒朗讀"},
+	"用于宠物设置、托盘快捷项和提醒朗读":                           {"Pet settings, tray shortcuts and reminder speech", "用於寵物設定、系統匣快捷項與提醒朗讀"},
 	"内置无依赖 stdio MCP 服务；关闭后工具调用会返回明确提示":           {"Allow local AI clients to read and edit cats", "允許本機 AI 用戶端讀取與編輯貓"},
 	"选择常用 AI 工具并一键复制 stdio MCP 配置":                {"Choose an AI client and copy its MCP configuration", "選擇 AI 工具並複製 MCP 設定"},
 	"形象":       {"Appearance", "形象"},
@@ -57,14 +57,14 @@ var mascotTranslations = map[string][2]string{
 	"跟随 FreeType 启动": {"Launch with FreeType", "隨 FreeType 啟動"},
 	"打开常规设置":         {"General settings", "開啟一般設定"}, "打开软件更新": {"Software updates", "開啟軟體更新"},
 	"打开项目主页":        {"Project home", "開啟專案首頁"},
-	"吉祥物":           {"Mascot", "吉祥物"},
+	"宠物":            {"Pet", "寵物"},
 	"实时预览":          {"Live preview", "即時預覽"},
 	"试打字":           {"Try typing", "試打字"},
 	"试滚轮":           {"Try scrolling", "試滾輪"},
 	"试睡眠":           {"Try sleep", "試睡眠"},
 	"唤醒":            {"Wake up", "喚醒"},
-	"启用吉祥物":         {"Enable mascot", "啟用吉祥物"},
-	"显示吉祥物":         {"Show mascot", "顯示吉祥物"},
+	"启用宠物":          {"Enable pet", "啟用寵物"},
+	"显示宠物":          {"Show pet", "顯示寵物"},
 	"窗口位置":          {"Position", "視窗位置"},
 	"回到右下角":         {"Reset position", "回到右下角"},
 	"外观与毛色":         {"Appearance", "外觀與毛色"},
@@ -91,7 +91,7 @@ var mascotTranslations = map[string][2]string{
 	"直播绿幕":          {"Chroma key", "直播綠幕"},
 	"抠像背景":          {"Key color", "去背背景"},
 	"默认以管理员身份运行":    {"Run as administrator by default", "預設以系統管理員身分執行"},
-	"以管理员身份重启吉祥物":   {"Restart mascot as administrator", "以系統管理員身分重新啟動吉祥物"},
+	"以管理员身份重启宠物":    {"Restart pet as administrator", "以系統管理員身分重新啟動寵物"},
 	"以管理员身份重启":      {"Restart as administrator", "以系統管理員身分重新啟動"},
 	"定时语音提醒":        {"Voice reminders", "定時語音提醒"},
 	"文字提醒":          {"Text bubble", "文字提醒"},
@@ -139,8 +139,8 @@ var mascotTranslations = map[string][2]string{
 	"名称":         {"Name", "名稱"},
 	"粘贴毛色码 JSON": {"Paste coat code JSON", "貼上毛色碼 JSON"},
 	"例如：起来喝口水、活动一下": {"For example: Drink water and stretch", "例如：起來喝水、活動一下"},
-	"显示 / 隐藏吉祥物":    {"Show / hide mascot", "顯示 / 隱藏吉祥物"},
-	"锁定吉祥物鼠标穿透":     {"Lock mascot mouse pass-through", "鎖定吉祥物滑鼠穿透"},
+	"显示 / 隐藏宠物":     {"Show / hide pet", "顯示 / 隱藏寵物"},
+	"锁定宠物鼠标穿透":      {"Lock pet mouse pass-through", "鎖定寵物滑鼠穿透"},
 }
 
 func mascotText(language, text string) string {
@@ -180,7 +180,7 @@ func (s *settings) mascotChoices(choices []choice) []choice {
 
 func (s *settings) settingItem(id string) settingItem {
 	item := setting(id)
-	if strings.HasPrefix(id, "mascot/") {
+	if strings.HasPrefix(id, "pet/") {
 		item.Title = s.mascotText(item.Title)
 		item.Description = s.mascotText(item.Description)
 	}

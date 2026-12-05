@@ -89,7 +89,7 @@ func (s *settings) loadMascot() {
 func (s *settings) saveMascotSettings(next mascot.Settings) {
 	clean, err := mascot.SaveSettingsChanges(s.mascotDir(), s.mascotSavedSettings, next.Sanitized())
 	if err != nil {
-		s.notice = "保存吉祥物设置失败：" + err.Error()
+		s.notice = "保存宠物设置失败：" + err.Error()
 		return
 	}
 	s.mascotSettings = clean
@@ -119,7 +119,7 @@ func (s *settings) resetMascotPosition(follow bool) {
 		}
 	})
 	if err != nil {
-		s.notice = "保存吉祥物位置失败：" + err.Error()
+		s.notice = "保存宠物位置失败：" + err.Error()
 		return
 	}
 	s.mascotSettings, s.mascotSavedSettings = updated, updated
@@ -147,7 +147,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 	}
 	p := colors(c)
 
-	pageHeader(c, s.mascotText("吉祥物"), "")
+	pageHeader(c, s.mascotText("宠物"), "")
 	s.mascotPreviewPanel(c)
 
 	// 基础开关与运行状态
@@ -201,23 +201,23 @@ func (s *settings) mascotPage(c *ui.Context) {
 			})
 		}
 		settingGroup(c, func() {
-			if s.settingSwitch(c, "mascot/启用吉祥物", false, &next.Enabled) {
+			if s.settingSwitch(c, "mascot/启用宠物", false, &next.Enabled) {
 				if next.Enabled {
 					next.Visible = true
 				}
 				changed = true
 			}
-		}, next.Enabled || s.showSetting("mascot/显示吉祥物") || s.showSetting("mascot/窗口位置") || s.showSetting("mascot/跟随 FreeType 启动"), func() {
+		}, next.Enabled || s.showSetting("mascot/显示宠物") || s.showSetting("mascot/窗口位置") || s.showSetting("mascot/跟随 FreeType 启动"), func() {
 			ui.Column(c).FillWidth().Children(func() {
 				changed = s.settingSwitch(c, "mascot/跟随 FreeType 启动", true, &next.Autostart) || changed
-				if s.settingSwitch(c, "mascot/显示吉祥物", true, &next.Visible) {
+				if s.settingSwitch(c, "mascot/显示宠物", true, &next.Visible) {
 					changed = true
 				}
 				s.settingSubRow(c, "mascot/窗口位置", func() {
 					if ui.Button(c, s.mascotText("回到右下角")).Clicked() {
 						s.resetMascotPosition(false)
 						next = s.mascotSettings
-						s.notice = "已重置吉祥物位置到右下角"
+						s.notice = "已重置宠物位置到右下角"
 					}
 				})
 			})
@@ -411,7 +411,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 							if err != nil {
 								s.notice = err.Error()
 							} else {
-								s.notice = "已请求以管理员身份重启吉祥物"
+								s.notice = "已请求以管理员身份重启宠物"
 							}
 						}
 					})

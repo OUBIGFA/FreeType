@@ -145,6 +145,19 @@ class UpdateHandoffTests(ServerFixture, unittest.TestCase):
     def start_installer(self, *, abort=False):
         installer = self.root / "overwrite.exe"
         script = self.root / "overwrite.nsi"
+        include = self.root / "preparation-include.nsh"
+        log = self.root / "preparation-log.txt"
+        # Retain the actual helper error instead of reporting every installer
+        # exit as a 20-second timeout. This matches test_installer's capture.
+        content = INCLUDE.read_text(encoding="utf-8").replace(
+            "nsExec::ExecToLog /TIMEOUT=60000", "nsExec::ExecToStack /TIMEOUT=60000", 1)
+        marker = '  Pop $0\n  System::Call \'Kernel32::SetEnvironmentVariable(t "FREETYPE_INSTALL_DIR", t "")\''
+        content = content.replace(marker, '  Pop $0\n  Pop $1\n' +
+                                  f'  FileOpen $2 "{log}" w\n  FileWriteUTF16LE $2 "$0$\\r$\\n$1"\n  FileClose $2\n' +
+                                  marker.split("\n", 1)[1])
+        include.write_text(content, encoding="utf-8-sig")
+        for name in ("prepare-install.ps1", "cleanup-install.ps1"):
+            shutil.copyfile(INCLUDE.with_name(name), include.with_name(name))
         # Pause after the real preparation hook: the payload deliberately contains
         # only one word until the test allows replacement/registration to finish.
         script.write_text(
@@ -156,7 +169,7 @@ class UpdateHandoffTests(ServerFixture, unittest.TestCase):
             f'!define FREETYPE_SERVER_MUTEX "{self.mutex}"\n'
             f'!define FREETYPE_UPDATE_PENDING "{self.root / "pending.json"}"\n'
             f'!define FREETYPE_USER_DATA "{self.root / "roaming" / "FreeType"}"\n'
-            f'!define FREETYPE_LOCAL_DATA "{self.root / "local" / "FreeType"}"\n!include "{INCLUDE}"\n'
+            f'!define FREETYPE_LOCAL_DATA "{self.root / "local" / "FreeType"}"\n!include "{include}"\n'
             'Section\n'
             f'FileOpen $0 "{self.root / "copying.txt"}" w\nFileClose $0\n'
             'StrCpy $1 0\nwait:\n'
@@ -171,11 +184,25 @@ class UpdateHandoffTests(ServerFixture, unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return self.launch(installer, "/S")
 
+    def wait_for_preparation(self, installer):
+        log = self.root / "preparation-log.txt"
+
+        def prepared():
+            if (self.root / "copying.txt").exists():
+                return True
+            code = installer.poll()
+            if code is not None:
+                diagnostic = log.read_text(encoding="utf-16-le") if log.exists() else "no preparation output"
+                self.fail(f"Installer exited before copying (code {code}): {diagnostic}")
+            return False
+
+        self.wait_for(prepared, "Installer preparation did not finish")
+
     def test_overwrite_blocks_relaunch_until_complete_then_all_queries_and_page_sizes_work(self):
         initial = self.launch(self.server)
         self.wait_for(self.mutex_exists, "Initial server did not start")
         installer = self.start_installer()
-        self.wait_for(lambda: (self.root / "copying.txt").exists(), "Installer preparation did not finish")
+        self.wait_for_preparation(installer)
         self.assertIsNotNone(initial.poll(), "The previous server must stop")
         self.lexicon.write_text("ni\t你\t10000\n", encoding="utf-8")
         # Equivalent to old DLLs launching the service while NSIS copies resources.
@@ -213,7 +240,7 @@ class UpdateHandoffTests(ServerFixture, unittest.TestCase):
 
     def test_aborted_installer_releases_barrier(self):
         installer = self.start_installer(abort=True)
-        self.wait_for(lambda: (self.root / "copying.txt").exists(), "Installer preparation did not finish")
+        self.wait_for_preparation(installer)
         self.assertTrue(self.mutex_exists(), "Preparation must hold the server mutex")
         (self.root / "continue.txt").touch()
         self.assertEqual(installer.wait(timeout=10), 22)

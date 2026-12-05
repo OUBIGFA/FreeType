@@ -13,6 +13,74 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 mod mascot_tests;
 
 #[test]
+fn theme_selection_reaches_real_candidates_without_changing_geometry() {
+    use freetype_protocol::{Key, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    let _desktop = PrivateDesktop::new();
+    let dir = std::env::temp_dir().join(format!("freetype-theme-window-{}", std::process::id()));
+    let mut host = Host::new(Store::new(dir));
+    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str("ni\t你\t1000\nni\t拟\t900\n").unwrap();
+    host.install_engine(Ok(wowtype_core::Engine::new(
+        std::sync::Arc::new(lexicon),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "theme-test.exe".into(),
+        },
+    );
+    let window =
+        CandidateWindow::new(HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0)).unwrap();
+    let mut geometry = None;
+    for mode in ["light", "dark", "system"] {
+        let mut cfg = host.config().clone();
+        cfg.theme_mode = mode.into();
+        assert!(host.handle(1, Request::SetConfig { config: cfg }).ok);
+        host.handle(1, Request::Reset { commit: false });
+        for ch in "ni".chars() {
+            let frame = host
+                .handle(
+                    1,
+                    Request::Key {
+                        key: Key {
+                            keysym: ch as u32,
+                            modifiers: 0,
+                            test: false,
+                        },
+                        before: None,
+                    },
+                )
+                .frame
+                .unwrap();
+            assert_eq!(frame.theme_mode, mode);
+            window.update(&frame, Some(rect(400, 300, 2, 20)));
+        }
+        let data = data_of(window.hwnd).unwrap();
+        let mut bounds = RECT::default();
+        unsafe {
+            GetWindowRect(window.hwnd, &mut bounds).unwrap();
+        }
+        let current = (bounds, data.layout.items.clone());
+        if let Some(previous) = &geometry {
+            assert_eq!(
+                previous, &current,
+                "theme must preserve window and click areas"
+            );
+        } else {
+            geometry = Some(current);
+        }
+        let (layout, pixels) = rendered(data.view.clone(), data.scale);
+        let light = mode == "light" || (mode == "system" && light_mode());
+        let expected = if light { [255, 255, 255] } else { [43, 43, 43] };
+        assert_eq!(pixel_at(&layout, &pixels, 2, 2), expected);
+        save_render(&format!("theme-{mode}"), &layout, &pixels);
+    }
+}
+
+#[test]
 fn selected_faces_render_distinct_candidates_on_private_desktop() {
     use freetype_protocol::{Key, Request};
     use freetype_server::{host::Host, store::Store};
@@ -2224,7 +2292,7 @@ fn solar_pin_and_paperclip_badges_render_crisply_across_skins_and_scales() {
             let h = layout.items[0].bottom - layout.items[0].top;
             assert_eq!(h, plain_h, "{name} 角标不能撑大候选行高");
         }
-        let palette = theme(style, skin.as_ref());
+        let palette = theme(style, skin.as_ref(), "system");
         let expected_selected = channels(palette.accent_text);
         let expected_unselected = channels(palette.text);
         for &(item_idx, _, ref area) in &layout.badge_icons {

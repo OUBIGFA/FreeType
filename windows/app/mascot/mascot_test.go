@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/audio"
 )
 
 func TestDefaultSettingsAndSanitization(t *testing.T) {
@@ -232,7 +233,7 @@ func TestMCPStdioFullWorkflowAndDisableGuard(t *testing.T) {
 	}
 }
 
-func TestMCPSnippetsAndEmbeddedWebFS(t *testing.T) {
+func TestMCPSnippetsAndNativeAssets(t *testing.T) {
 	if len(MCPClients) != 15 || MCPClients[0].ID != "qoder" {
 		t.Fatalf("expected 15 MCP clients with qoder first, got %d (%+v)", len(MCPClients), MCPClients[0])
 	}
@@ -244,21 +245,12 @@ func TestMCPSnippetsAndEmbeddedWebFS(t *testing.T) {
 		}
 	}
 
-	web := WebFS()
-	for _, name := range []string{
-		"index.html",
-		"reminder.html",
-		"style.css",
-		"pet.js",
-		"reminder.js",
-		"vendor/three.min.js",
-		"vendor/7paws.js",
-		"audio/purring-cat.mp3",
-	} {
-		info, err := fs.Stat(web, name)
-		if err != nil || info.Size() == 0 {
-			t.Fatalf("missing embedded web asset %s: err=%v", name, err)
-		}
+	sound, err := audio.DecodeSound(purringAudio)
+	if err != nil || sound.Duration() <= 0 {
+		t.Fatalf("native audio did not decode: %v", err)
+	}
+	if len(nativePresets.Coats) != 13 {
+		t.Fatal("native coat presets missing")
 	}
 	// Verify DefaultDataDir honors FREETYPE_MASCOT_DIR override.
 	customDir := filepath.Join(t.TempDir(), "custom-mascot")

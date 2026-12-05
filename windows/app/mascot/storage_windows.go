@@ -21,7 +21,7 @@ func withStoreLock(dataDir string, operation func() error) error {
 	defer windows.CloseHandle(windows.Handle(handle))
 	result, err := windows.WaitForSingleObject(windows.Handle(handle), 2000)
 	if result != windows.WAIT_OBJECT_0 && result != windows.WAIT_ABANDONED {
-		return fmt.Errorf("吉祥物配置忙：%v", err)
+		return fmt.Errorf("宠物配置忙：%v", err)
 	}
 	defer kernel32.NewProc("ReleaseMutex").Call(handle)
 	return operation()
@@ -32,7 +32,7 @@ func UpdateSettings(dataDir string, edit func(*Settings)) (Settings, error) {
 	err := withStoreLock(dataDir, func() error {
 		current, ok := TryLoadSettings(dataDir)
 		if !ok {
-			return fmt.Errorf("吉祥物设置无法读取；原文件已保留")
+			return fmt.Errorf("宠物设置无法读取；原文件已保留")
 		}
 		edit(&current)
 		result = current.Sanitized()

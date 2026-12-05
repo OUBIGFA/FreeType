@@ -9,20 +9,17 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"github.com/egoist/mygo"
 )
 
 // RuntimeStatus summarizes the mascot subprocess state for the settings page.
 type RuntimeStatus struct {
-	Running          bool
-	Elevated         bool
-	WebViewAvailable bool
-	Error            string
+	Running  bool
+	Elevated bool
+	Error    string
 }
 
 // Manager owns the lifecycle of the optional FreeType.exe --mascot subprocess.
-// When the mascot is disabled, zero processes, WebView2 runtimes, or hooks exist.
+// When the mascot is disabled, zero companion processes, audio players, or input listeners exist.
 type Manager struct {
 	dataDir   string
 	mu        sync.Mutex
@@ -48,10 +45,9 @@ func (m *Manager) Status() RuntimeStatus {
 	defer m.mu.Unlock()
 	running := m.isRunningLocked()
 	return RuntimeStatus{
-		Running:          running,
-		Elevated:         running && m.elevated,
-		WebViewAvailable: mygo.WebViewAvailable(),
-		Error:            m.lastErr,
+		Running:  running,
+		Elevated: running && m.elevated,
+		Error:    m.lastErr,
 	}
 }
 
@@ -97,7 +93,7 @@ func (m *Manager) RestartAsAdmin() error {
 	}
 	m.mu.Unlock()
 	if oldPID == 0 {
-		return fmt.Errorf("当前吉祥物进程无法进行管理员重启；请关闭后重新启用")
+		return fmt.Errorf("当前宠物进程无法进行管理员重启；请关闭后重新启用")
 	}
 	if err := m.start(true, oldPID); err != nil {
 		return err
@@ -107,13 +103,6 @@ func (m *Manager) RestartAsAdmin() error {
 }
 
 func (m *Manager) start(asAdmin bool, waitPID uint32) error {
-	if !mygo.WebViewAvailable() {
-		m.mu.Lock()
-		m.lastErr = "未检测到 Microsoft Edge WebView2 Runtime，请安装后重新启用吉祥物"
-		m.mu.Unlock()
-		m.notify()
-		return fmt.Errorf("%s", m.lastErr)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		m.mu.Lock()
@@ -151,7 +140,7 @@ func (m *Manager) start(asAdmin bool, waitPID uint32) error {
 	cmd := exec.Command(exe, args...)
 	if err := cmd.Start(); err != nil {
 		m.mu.Lock()
-		m.lastErr = fmt.Sprintf("启动吉祥物进程失败：%v", err)
+		m.lastErr = fmt.Sprintf("启动宠物进程失败：%v", err)
 		m.mu.Unlock()
 		m.notify()
 		return err
@@ -173,7 +162,7 @@ func (m *Manager) start(asAdmin bool, waitPID uint32) error {
 			m.cmd = nil
 			m.elevated = false
 			if err != nil && LoadSettings(m.dataDir).Enabled {
-				m.lastErr = fmt.Sprintf("吉祥物进程意外退出：%v", err)
+				m.lastErr = fmt.Sprintf("宠物进程意外退出：%v", err)
 			}
 		}
 		m.mu.Unlock()

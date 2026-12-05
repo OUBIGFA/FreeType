@@ -189,6 +189,7 @@ impl Host {
 
     pub(super) fn notify_bar(&mut self) {
         let state = BarState {
+            theme_mode: self.config.theme_mode.clone(),
             visible: self.config.status_bar && self.focused.is_some(),
             autohide: self.config.status_bar_autohide,
             scale: self.config.bar_scale,

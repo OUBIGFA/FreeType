@@ -106,6 +106,7 @@
   "symbol_input": false,
   "symbol_input_double_press": false,
   "symbol_suggest": true,
+  "theme_mode": "system",
   "toolbar": true,
   "traditional": false,
   "tray_icon": true,

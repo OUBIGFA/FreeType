@@ -81,6 +81,7 @@ func TestRestartRealServicePreservesDataAndChangesProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := defaultConfig()
+	config.ThemeMode = "dark"
 	config.UpdateProxy, config.CustomUpdateProxy = "custom", "https://mirror.example/gh/"
 	if _, err = client.Call(op("set_config", "config", config)); err != nil {
 		t.Fatal(err)
@@ -135,7 +136,7 @@ func TestRestartRealServicePreservesDataAndChangesProcess(t *testing.T) {
 		t.Fatal("restart returned the old process")
 	}
 	r, err := client.Call(op("get_config"))
-	if err != nil || r.Config == nil || r.Config.CustomUpdateProxy != config.CustomUpdateProxy {
+	if err != nil || r.Config == nil || r.Config.CustomUpdateProxy != config.CustomUpdateProxy || r.Config.ThemeMode != "dark" {
 		t.Fatalf("config lost: %+v %v", r, err)
 	}
 	r, err = client.Call(op("list_user_words"))

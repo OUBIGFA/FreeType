@@ -119,6 +119,8 @@ impl CandidateSkin {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// 界面主题：system 跟随系统（默认）、light 浅色、dark 深色。
+    pub theme_mode: String,
     // —— 候选窗 ——
     /// 一页几个候选（3–10）。
     pub page_size: u32,
@@ -323,6 +325,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            theme_mode: "system".into(),
             page_size: 7,
             horizontal: true,
             font_size: 18,
@@ -526,6 +529,11 @@ impl Config {
     /// 把越界的值拉回范围，不认识的取值换成默认值。
     pub fn sanitized(mut self) -> Self {
         let d = Config::default();
+        pick(
+            &mut self.theme_mode,
+            &["system", "light", "dark"],
+            &d.theme_mode,
+        );
         pick(
             &mut self.update_proxy,
             &["", "gh-proxy.com", "gh-proxy.org", "ghfast.top", "custom"],

@@ -51,6 +51,7 @@ pub(crate) const LOADING_TITLE: &str = "词库载入中；稍候即可选词";
 /// 桌面上的状态栏要显示的。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BarState {
+    pub theme_mode: String,
     /// 有输入框在用 FreeType，且设置里开着状态栏。
     pub visible: bool,
     pub autohide: bool,

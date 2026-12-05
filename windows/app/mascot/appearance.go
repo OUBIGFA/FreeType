@@ -19,7 +19,7 @@ type Appearance struct {
 }
 
 var Appearances = []Appearance{
-	{ID: "7paws", Name: "7paws · 3D 小猫"},
+	{ID: "7paws", Name: "哈基米"},
 	{ID: "image", Name: "自定义图片", Hidden: true},
 }
 

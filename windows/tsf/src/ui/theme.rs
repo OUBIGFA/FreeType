@@ -147,8 +147,13 @@ pub(super) fn light_mode() -> bool {
 
 /// 按设置里的候选皮肤（`Config::candidate_style` / `Config::candidate_skin`）和系统浅色 / 深色配色。
 /// 设置页的预览（windows/app/pages.go 的 resolveCandidateTheme）用同样的颜色，改一边要改另一边。
-pub(super) fn theme(style: &str, custom: Option<&CandidateSkin>) -> Theme {
-    theme_for_appearance(style, custom, light_mode())
+pub(super) fn theme(style: &str, custom: Option<&CandidateSkin>, mode: &str) -> Theme {
+    let light = match mode {
+        "light" => true,
+        "dark" => false,
+        _ => light_mode(),
+    };
+    theme_for_appearance(style, custom, light)
 }
 
 // 显式接收外观，便于在不修改用户系统主题的情况下验证两套候选文字颜色。

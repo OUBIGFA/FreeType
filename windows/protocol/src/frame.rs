@@ -145,6 +145,9 @@ pub struct Frame {
     /// 候选强调色，见 [`Config::candidate_style`]。
     #[serde(default)]
     pub candidate_style: String,
+    /// 空值用于兼容旧服务，等同于跟随系统。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub theme_mode: String,
     /// 自定义皮肤颜色；仅在 `candidate_style` 为 `custom` 时由服务端下发。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_skin: Option<CandidateSkin>,

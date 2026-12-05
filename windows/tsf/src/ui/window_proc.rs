@@ -180,6 +180,7 @@ pub(super) fn show_candidate_menu(owner: HWND, data: &Data, entries: Vec<(String
         data.scale,
         data.view.candidate_style.clone(),
         data.view.candidate_skin.clone(),
+        data.view.theme_mode.clone(),
     );
 }
 

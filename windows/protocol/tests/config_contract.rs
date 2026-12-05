@@ -9,6 +9,22 @@ const FIXTURE: &str = concat!(
 );
 
 #[test]
+fn themes_default_to_system_and_round_trip() {
+    let old: Config = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.theme_mode, "system");
+    for mode in ["system", "light", "dark"] {
+        let config: Config =
+            serde_json::from_value(serde_json::json!({"theme_mode": mode})).unwrap();
+        let saved = serde_json::to_string(&config.sanitized()).unwrap();
+        let restored: Config = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.theme_mode, mode);
+    }
+    let unknown: Config =
+        serde_json::from_value(serde_json::json!({"theme_mode": "unknown"})).unwrap();
+    assert_eq!(unknown.sanitized().theme_mode, "system");
+}
+
+#[test]
 fn old_configs_keep_both_symbol_options_off_and_save_them_independently() {
     let old: Config = serde_json::from_str("{}").unwrap();
     assert!(!old.symbol_input && !old.symbol_input_double_press);

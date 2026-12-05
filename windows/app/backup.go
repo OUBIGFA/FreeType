@@ -19,7 +19,7 @@ type backupCategory struct {
 }
 
 var backupParts = []backupCategory{
-	{"settings", "设置", "输入选项、状态栏与吉祥物设置及形象", []string{"config", "mode", "status_bar_position", "mascot"}},
+	{"settings", "设置", "输入选项、状态栏与宠物设置及形象", []string{"config", "mode", "status_bar_position", "mascot"}},
 	{"dictionaries", "词库", "导入的词库和自定义主词库", []string{"dictionaries", "main_lexicon"}},
 	{"quick_phrases", "快捷短语", "", []string{"quick_phrases"}},
 	{"common_phrases", "常用语", "", []string{"common_phrases"}},

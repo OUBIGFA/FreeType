@@ -18,7 +18,7 @@ type mascotBackup struct {
 func (s *settings) exportMascotBackup() (json.RawMessage, error) {
 	preferences, ok := mascot.TryLoadSettings(s.mascotDir())
 	if !ok {
-		return nil, fmt.Errorf("吉祥物设置无法读取")
+		return nil, fmt.Errorf("宠物设置无法读取")
 	}
 	cats, ok := mascot.TryLoadCustomCats(s.mascotDir())
 	if !ok {
@@ -27,7 +27,7 @@ func (s *settings) exportMascotBackup() (json.RawMessage, error) {
 	backup := mascotBackup{Settings: preferences, Cats: cats}
 	if preferences.ImageFile != "" {
 		if filepath.Base(preferences.ImageFile) != preferences.ImageFile {
-			return nil, fmt.Errorf("吉祥物图片路径无效")
+			return nil, fmt.Errorf("宠物图片路径无效")
 		}
 		var err error
 		backup.Image, err = os.ReadFile(filepath.Join(s.mascotDir(), "images", preferences.ImageFile))

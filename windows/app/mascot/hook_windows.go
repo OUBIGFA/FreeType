@@ -77,7 +77,7 @@ var (
 	procShellExecuteW           = shell32.NewProc("ShellExecuteW")
 )
 
-// CatInput matches the event payload expected by web/pet.js.
+// CatInput is a bounded decorative input event consumed by the native scene.
 type CatInput struct {
 	Kind   string  `json:"kind"`
 	Code   string  `json:"code,omitempty"`
@@ -278,7 +278,7 @@ func (l *RawInputListener) run() {
 		0,
 	)
 	if hwnd == 0 {
-		l.ready <- fmt.Errorf("无法创建吉祥物输入监听窗口")
+		l.ready <- fmt.Errorf("无法创建宠物输入监听窗口")
 		return
 	}
 	defer procDestroyWindow.Call(hwnd)
@@ -293,7 +293,7 @@ func (l *RawInputListener) run() {
 		unsafe.Sizeof(devices[0]),
 	)
 	if registered == 0 {
-		l.ready <- fmt.Errorf("注册吉祥物输入监听失败：%v", registrationError)
+		l.ready <- fmt.Errorf("注册宠物输入监听失败：%v", registrationError)
 		return
 	}
 	l.ready <- nil

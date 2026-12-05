@@ -21,8 +21,8 @@ func (a *app) trayMenu() *mygo.Menu {
 	if a.mascotEnabled {
 		items = append(items,
 			mygo.Separator(),
-			&mygo.MenuItem{Label: mascotText(a.mascotLanguage, "显示 / 隐藏吉祥物"), Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleMascotField("visible") }},
-			&mygo.MenuItem{Label: mascotText(a.mascotLanguage, "锁定吉祥物鼠标穿透"), Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleMascotField("clickThroughLocked") }},
+			&mygo.MenuItem{Label: mascotText(a.mascotLanguage, "显示 / 隐藏宠物"), Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleMascotField("visible") }},
+			&mygo.MenuItem{Label: mascotText(a.mascotLanguage, "锁定宠物鼠标穿透"), Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleMascotField("clickThroughLocked") }},
 		)
 	}
 	items = append(items,

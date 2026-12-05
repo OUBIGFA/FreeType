@@ -8,6 +8,7 @@ struct MenuData {
     texts: Vec<Text>,
     scale: f32,
     style: String,
+    theme_mode: String,
     skin: Option<CandidateSkin>,
 }
 
@@ -28,6 +29,7 @@ pub fn show(
     scale: f32,
     style: String,
     skin: Option<CandidateSkin>,
+    theme_mode: String,
 ) {
     let Some(hwnd) = hwnd() else {
         return;
@@ -64,6 +66,7 @@ pub fn show(
                 texts,
                 scale,
                 style,
+                theme_mode,
                 skin,
             })) as _,
         ) as *mut MenuData;
@@ -125,7 +128,7 @@ fn paint_menu(hwnd: HWND, d: &MenuData) {
         let bitmap = CreateCompatibleBitmap(target, w, h);
         let old_bitmap = SelectObject(hdc, bitmap.into());
         // 右键菜单跟随当前皮肤的背景、边框、文字和悬停底色
-        let t = theme(&d.style, d.skin.as_ref());
+        let t = theme(&d.style, d.skin.as_ref(), &d.theme_mode);
         let result = Painter::new(hdc, &rect(0, 0, w, h), t.background).and_then(|painter| {
             painter.border(&rect(0, 0, w, h), t.border);
             for (i, text) in d.texts.iter().enumerate() {

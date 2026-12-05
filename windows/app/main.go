@@ -32,6 +32,7 @@ type app struct {
 	resources     string
 	win           *mygo.Window
 	settings      *settings
+	themeMode     string
 	tray          *mygo.Tray
 	updates       *updates
 	updateNetwork *updateNetwork
@@ -39,7 +40,7 @@ type app struct {
 	dataUpdates *dataUpdates
 	syncer      *autoSync
 	syncError   string
-	// 吉祥物：默认关闭，开启时由独立子进程承载，避免占用主进程资源或影响打字。
+	// 宠物：默认关闭，开启时由独立子进程承载，避免占用主进程资源或影响打字。
 	mascot         *mascot.Manager
 	mascotEnabled  bool
 	mascotLanguage string
@@ -55,6 +56,21 @@ type app struct {
 
 func (a *app) openSettings() {
 	a.openSettingsPage("")
+}
+
+// Keep native menus and window buttons in the saved appearance, including when
+// a sync restore runs while the settings window is closed.
+func (a *app) applyThemeMode(mode string) {
+	source := mygo.ThemeSystem
+	if mode == "light" {
+		source = mygo.ThemeLight
+	} else if mode == "dark" {
+		source = mygo.ThemeDark
+	}
+	a.themeMode = string(source)
+	if mygo.Theme.Source() != source {
+		mygo.Theme.SetSource(source)
+	}
 }
 
 func (a *app) openSettingsPage(page string) {
@@ -76,6 +92,9 @@ func (a *app) openSettingsPage(page string) {
 		return
 	}
 	s := newSettings(a.client, mygo.App.Version())
+	if a.themeMode != "" {
+		s.config.ThemeMode = a.themeMode
+	}
 	if page != "" {
 		s.page = page
 	}
@@ -98,6 +117,7 @@ func (a *app) openSettingsPage(page string) {
 	}
 	s.onTray = a.showTray
 	s.onBrandIcon = a.applyBrandIcon
+	s.onTheme = a.applyThemeMode
 	if a.mascot != nil {
 		s.mascotDataDir = a.mascot.DataDir()
 		s.mascotStatus = a.mascot.Status()
@@ -236,7 +256,6 @@ func (a *app) openSettingsPage(page string) {
 		}
 	})
 	a.win, a.settings = win, s
-	s.mascotPreviewWindow = win
 	if err := a.setBrandIcon(a.iconConfig); err != nil {
 		s.notice = "更新图标失败：" + err.Error()
 	} else if err := win.SetIcon(a.iconLogo); err != nil {
@@ -372,7 +391,6 @@ func main() {
 	a := &app{client: client, iconConfig: defaultConfig()}
 	var mascotClosing atomic.Bool
 	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { mascotClosing.Store(true) })
-	mygo.SetFrontend(mascot.WebFS())
 	a.mascot = mascot.NewManager("", func(status mascot.RuntimeStatus) {
 		if mascotClosing.Load() {
 			return
@@ -471,6 +489,7 @@ func main() {
 								s := a.settings
 								a.win.Update(func() { s.applyRestored(response) })
 							} else if response.Config != nil {
+								a.applyThemeMode(response.Config.ThemeMode)
 								a.updateNetwork.configure(*response.Config)
 								if err := a.applyBrandIcon(*response.Config); err != nil {
 									log.Println("restore brand icon:", err)
@@ -504,6 +523,7 @@ func main() {
 			loadedConfig := *config.Config
 			a.updateNetwork.configure(loadedConfig)
 			mygo.RunOnMain(func() {
+				a.applyThemeMode(loadedConfig.ThemeMode)
 				if err := a.applyBrandIcon(loadedConfig); err != nil {
 					log.Println("load brand icon:", err)
 					if a.settings != nil {

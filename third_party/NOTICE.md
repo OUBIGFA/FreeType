@@ -108,6 +108,6 @@ Nova 模型是用户主动从发布方下载的独立可选数据，不随 FreeT
 
 FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查询注意力、旋转位置编码和混合分词，并使用同一候选融合接口。Nova 和 Supernova 权重由用户从各自仓库的正式版主动下载。模型来源与发布者声明的许可见 `third_party/manifests/optional-enhancement.json`。Supernova 权重采用 CC BY-NC 4.0，并受发布者 [NOTICE](https://github.com/Ben-Daming/supernova-model/blob/main/NOTICE) 中的上游使用条款约束。
 
-### 吉祥物（7paws 与 Three.js）
+### 吉祥物（7paws）
 
-FreeType 的可选「吉祥物」模块（默认关闭）采用 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可）。3D 渲染器由 `tools/prepare_mascot_renderer.py` 从固定上游文件生成，增加暂停及资源释放适配；功能映射见 `docs/MASCOT.md`。呼噜音频与 [Three.js](https://github.com/mrdoob/three.js) r128（修订 `d4aa9e00ea29808534a3e082f602c544e5f2419c`，MIT）原样保留。完整许可原文随包保留在 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt` 与 `third-party/asset/threejs@r128/Three.js-LICENSE.txt`。
+FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可）的三维形状、动作、键盘布局和配色。运行时改为 Go 与 mygo 原生绘制、音频和提醒；呼噜音频原样保留。布局与配色由 `tools/prepare_mascot_native.py` 从校验后的上游源码提取。修改与功能映射见 `docs/MASCOT.md`，完整许可随包位于 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt`。已移除 Three.js 运行库。mygo 音频使用的 `github.com/hajimehoshi/go-mp3 v0.3.4` 采用 Apache-2.0，许可由 Go 依赖清单收集。

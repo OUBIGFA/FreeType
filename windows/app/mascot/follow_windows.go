@@ -130,7 +130,7 @@ func (h *mascotHost) applyPlacement() {
 		} else {
 			h.win.Hide()
 		}
-		_ = evCatVisibility.Emit(h.win, show)
+		h.native.SetVisible(show, time.Now())
 	}
 	h.isVisible.Store(show)
 	if show {
@@ -152,7 +152,7 @@ func (h *mascotHost) setFollowTarget(x, y int) {
 		if timer, _, _ := user32.NewProc("SetTimer").Call(h.hwnd.Load(), followMotionTimerID, uintptr(followFrameInterval.Milliseconds()), followMotionCallback); timer != 0 {
 			h.followMoving = true
 		} else {
-			h.RendererFailed("无法启动吉祥物跟随计时器")
+			h.RendererFailed("无法启动宠物跟随计时器")
 		}
 	}
 }

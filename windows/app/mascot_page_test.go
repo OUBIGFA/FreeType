@@ -29,10 +29,10 @@ func TestMascotPageDefaultsOffAndPersistsSettings(t *testing.T) {
 	tt.Frame()
 
 	if s.mascotSettings.Enabled {
-		t.Fatal("吉祥物默认必须关闭")
+		t.Fatal("宠物默认必须关闭")
 	}
-	if !tt.HasText("启用吉祥物") || !tt.HasText("奶牛猫") || !tt.HasText("银渐层") {
-		t.Fatalf("吉祥物页面缺少核心控件：%q", tt.Texts())
+	if !tt.HasText("启用宠物") || !tt.HasText("奶牛猫") || !tt.HasText("银渐层") {
+		t.Fatalf("宠物页面缺少核心控件：%q", tt.Texts())
 	}
 	for _, appearance := range mascotAppearanceChoices() {
 		if appearance.ID == "image" {
@@ -44,13 +44,13 @@ func TestMascotPageDefaultsOffAndPersistsSettings(t *testing.T) {
 	}
 	saveUIFrame(t, "mascot-default-off", tt)
 
-	// 开启吉祥物并持久化
-	if err := tt.Click("启用吉祥物"); err != nil {
+	// 开启宠物并持久化
+	if err := tt.Click("启用宠物"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !s.mascotSettings.Enabled || lastSynced == nil || !lastSynced.Enabled {
-		t.Fatal("点击开关后应启用吉祥物并通知子进程管理器")
+		t.Fatal("点击开关后应启用宠物并通知子进程管理器")
 	}
 	if !mascot.LoadSettings(s.mascotDataDir).Enabled {
 		t.Fatal("启用状态应持久化到 settings.json")
@@ -111,7 +111,7 @@ func TestMascotHiddenAppearanceCanReturnToBuiltin(t *testing.T) {
 			if view.HasText("自定义图片") || view.HasText("选择图片") {
 				t.Fatal("hidden appearance is still offered")
 			}
-			if err := view.Click("7paws · 3D 小猫"); err != nil {
+			if err := view.Click("哈基米"); err != nil {
 				t.Fatal(err)
 			}
 			view.Frame()
@@ -266,11 +266,11 @@ func TestMascotCustomCatPhotoExtractCoatCodeAndDelete(t *testing.T) {
 func TestTrayMenuAddsMascotItemsOnlyWhenEnabled(t *testing.T) {
 	disabled := (&app{mascotEnabled: false}).trayMenu().Items()
 	if len(disabled) != 9 {
-		t.Fatalf("关闭吉祥物时托盘菜单应保持原 9 项，实际 %d", len(disabled))
+		t.Fatalf("关闭宠物时托盘菜单应保持原 9 项，实际 %d", len(disabled))
 	}
 	enabled := (&app{mascotEnabled: true}).trayMenu().Items()
 	if len(enabled) != 12 {
-		t.Fatalf("启用吉祥物时托盘菜单应增加显示与穿透项共 12 项，实际 %d", len(enabled))
+		t.Fatalf("启用宠物时托盘菜单应增加显示与穿透项共 12 项，实际 %d", len(enabled))
 	}
 	var labels []string
 	for _, item := range enabled {
@@ -279,7 +279,7 @@ func TestTrayMenuAddsMascotItemsOnlyWhenEnabled(t *testing.T) {
 		}
 	}
 	joined := strings.Join(labels, "|")
-	if !strings.Contains(joined, "显示 / 隐藏吉祥物") || !strings.Contains(joined, "锁定吉祥物鼠标穿透") {
-		t.Fatalf("托盘菜单缺少吉祥物快捷项：%s", joined)
+	if !strings.Contains(joined, "显示 / 隐藏宠物") || !strings.Contains(joined, "锁定宠物鼠标穿透") {
+		t.Fatalf("托盘菜单缺少宠物快捷项：%s", joined)
 	}
 }

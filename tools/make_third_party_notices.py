@@ -327,11 +327,6 @@ def collect(output):
     sevenpaws["licenseExpression"] = "MIT"
     sevenpaws["sourceUrl"] = "https://github.com/7wdn/7paws"
     components.append(sevenpaws)
-    threejs = copy_component(output, "asset:threejs", "r128",
-                             ROOT / "third_party/licenses", ["Three.js-LICENSE.txt"])
-    threejs["licenseExpression"] = "MIT"
-    threejs["sourceUrl"] = "https://github.com/mrdoob/three.js"
-    components.append(threejs)
     components.append(copy_component(output, "data:opencc", "1.4.1",
                                      ROOT / "third_party/licenses", ["OpenCC-LICENSE.txt", "OpenCC-AUTHORS.txt"],
                                      ROOT / "core/data/s2t.tsv"))

@@ -249,7 +249,7 @@
       "sha256": "bb1d14868ae2c30a8ab306ef1b39b4637d184d07f45c05aa305f27e85ded4bc0"
     },
     {
-      "path": "windows/app/mascot/web/audio/purring-cat.mp3",
+      "path": "windows/app/mascot/assets/purring-cat.mp3",
       "reason": "吉祥物 3D 小猫内置呼噜录音（7paws 原样嵌入资源）",
       "source": "7wdn/7paws 459fdb11000a060b0adc430065737555f91ba139 (public/audio/purring-cat.mp3)",
       "license": "MIT",

@@ -32,6 +32,7 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
     let t = theme(
         &data.view.candidate_style,
         data.view.candidate_skin.as_ref(),
+        &data.view.theme_mode,
     );
     let painter = Painter::new(hdc, &rect(0, 0, w, h), t.background)?;
     painter.border(&rect(0, 0, w, h), t.border);

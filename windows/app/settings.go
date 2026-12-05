@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
@@ -62,6 +61,7 @@ type settings struct {
 	onTray func(show bool)
 	// 品牌图标在主线程热更新；文件选择与图像解码由导入动作完成。
 	onBrandIcon   func(Config) error
+	onTheme       func(string)
 	openIcon      func() (string, error)
 	brandIconBusy bool
 	// 更新动作由应用接入真实更新库；视图只显示状态并提交用户操作。
@@ -187,29 +187,24 @@ type settings struct {
 	// 各页分别保留导入结果，异步完成时也写回发起操作的页面。
 	dictionaryReport, phraseReport, commonReport importFeedback
 
-	// 吉祥物（7paws 独立模块，默认关闭）
-	mascotDataDir           string
-	mascotLoaded            bool
-	mascotPreview           *mygo.WebView
-	mascotPreviewWindow     *mygo.Window
-	mascotPreviewState      string
-	mascotPreviewBackground string
-	mascotPreviewVersion    uint64
-	mascotPreviewError      string
-	mascotPreviewReady      bool
-	mascotPreviewPresented  bool
-	mascotSettings          mascot.Settings
-	mascotSavedSettings     mascot.Settings
-	mascotCats              []mascot.CustomCat
-	mascotStatus            mascot.RuntimeStatus
-	mascotMCPClient         string
-	mascotCoatCodeDraft     string
-	mascotCommandPath       string
-	confirmMascotDelete     bool
-	onMascotChanged         func(mascot.Settings)
-	onMascotRestartAdmin    func() error
-	openMascotPhoto         func() (string, error)
-	copyText                func(string) error
+	// 宠物（7paws 独立模块，默认关闭）
+	mascotDataDir        string
+	mascotLoaded         bool
+	mascotPreview        *mascot.NativeView
+	mascotPreviewState   string
+	mascotPreviewError   string
+	mascotSettings       mascot.Settings
+	mascotSavedSettings  mascot.Settings
+	mascotCats           []mascot.CustomCat
+	mascotStatus         mascot.RuntimeStatus
+	mascotMCPClient      string
+	mascotCoatCodeDraft  string
+	mascotCommandPath    string
+	confirmMascotDelete  bool
+	onMascotChanged      func(mascot.Settings)
+	onMascotRestartAdmin func() error
+	openMascotPhoto      func() (string, error)
+	copyText             func(string) error
 
 	// 下一帧弹出的提示。
 	notice string

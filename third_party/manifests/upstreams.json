@@ -127,28 +127,13 @@
       "repository": "https://github.com/7wdn/7paws",
       "version": "v0.6.0",
       "revision": "459fdb11000a060b0adc430065737555f91ba139",
-      "use": "作为 FreeType 默认关闭的独立吉祥物模块接入；渲染器由 tools/prepare_mascot_renderer.py 在固定上游代码上生成暂停及资源释放适配；功能映射与本地差异见 docs/MASCOT.md；呼噜音频原样保留",
+      "use": "三维模型、动作、键盘布局与配色按固定修订移植为 Go；mygo 原生 UI 绘制、音频与预览；tools/prepare_mascot_native.py 提取原始布局和配色数据；呼噜音频原样保留；见 docs/MASCOT.md",
       "license": "MIT；见 third_party/licenses/7paws-LICENSE.txt",
       "trackedEvidence": [
         {
           "path": "third_party/licenses/7paws-LICENSE.txt",
           "bytes": 1060,
           "sha256": "e9231ddf74490d61da6d483a881f98f81a5f99f6037b2c81bd5d3c9d8fe6d47a"
-        }
-      ]
-    },
-    {
-      "name": "Three.js",
-      "repository": "https://github.com/mrdoob/three.js",
-      "version": "r128",
-      "revision": "d4aa9e00ea29808534a3e082f602c544e5f2419c",
-      "use": "随 7paws 吉祥物渲染器原样嵌入的 WebGL 3D 渲染库 windows/app/mascot/web/vendor/three.min.js",
-      "license": "MIT；见 third_party/licenses/Three.js-LICENSE.txt",
-      "trackedEvidence": [
-        {
-          "path": "third_party/licenses/Three.js-LICENSE.txt",
-          "bytes": 1081,
-          "sha256": "7dddf7c5b8fd10ee654db8857d75d104b5557889aa5a91fc4ca545ea7c07062f"
         }
       ]
     }

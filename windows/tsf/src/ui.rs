@@ -181,6 +181,7 @@ struct View {
     wrap: bool,
     /// 候选强调色，见 [`theme`]。
     candidate_style: String,
+    theme_mode: String,
     candidate_skin: Option<CandidateSkin>,
     candidate_wheel: bool,
     revision: u64,

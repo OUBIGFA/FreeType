@@ -208,7 +208,7 @@ fn mascot_follows_real_service_candidates_without_moving_layout() {
     let started = Instant::now();
     while pet.is_invalid() || !unsafe { IsWindowVisible(pet) }.as_bool() {
         pump_for(Duration::from_millis(30));
-        pet = unsafe { FindWindowW(PCWSTR::null(), w!("FreeType 吉祥物")) }.unwrap_or_default();
+        pet = unsafe { FindWindowW(PCWSTR::null(), w!("FreeType 宠物")) }.unwrap_or_default();
         assert!(
             started.elapsed() < Duration::from_secs(20),
             "pet did not show"

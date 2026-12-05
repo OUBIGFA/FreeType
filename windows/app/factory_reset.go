@@ -62,7 +62,7 @@ func (s *settings) resetSettings() {
 			s.shuangpinExample = response.ShuangpinExample
 			s.notice = "已恢复出厂设置"
 			if mascotErr != nil {
-				s.notice = "吉祥物设置恢复失败：" + mascotErr.Error()
+				s.notice = "宠物设置恢复失败：" + mascotErr.Error()
 			} else {
 				s.loadMascot()
 				if s.onMascotChanged != nil {

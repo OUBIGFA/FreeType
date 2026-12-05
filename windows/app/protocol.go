@@ -28,6 +28,7 @@ func defaultCandidateSkin() CandidateSkin {
 // Config 是用户设置，字段名与服务进程的 config.json 相同。
 // 必须列全：保存时整份发回服务进程，少一个字段那一项就回到默认值。
 type Config struct {
+	ThemeMode          string `json:"theme_mode"`
 	PageSize           int    `json:"page_size"`
 	Horizontal         bool   `json:"horizontal"`
 	FontSize           int    `json:"font_size"`
@@ -142,6 +143,7 @@ type Config struct {
 // defaultConfig 和服务进程的默认值一样（连不上服务进程时界面先按它画）。
 func defaultConfig() Config {
 	return Config{
+		ThemeMode:         "system",
 		EnglishCorrection: true, EnglishSpace: true, EnglishGloss: true, HotkeyEnglish: "off", HotkeyRadical: "off",
 		PageSize: 7, Horizontal: true, FontSize: 18, FontFamily: "Microsoft YaHei", CandidateStyle: "pink", CandidateSkin: defaultCandidateSkin(), BrandIcon: "default", PinBadge: "pushpin",
 		InlinePreedit: "segmented", CandidatePreedit: true, CandidateFollow: true, CandidateSingleLine: true, SentenceEditorPosition: "below",

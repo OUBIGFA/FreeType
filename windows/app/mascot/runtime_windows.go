@@ -3,9 +3,9 @@
 package mascot
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -19,14 +19,14 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"golang.org/x/sys/windows"
 )
 
 const (
-	mascotBrowserArgs = "--autoplay-policy=no-user-gesture-required"
-	bubbleWidthDIP    = 248
-	bubbleHeightDIP   = 220
-	bubbleTopPadDIP   = 12
+	bubbleWidthDIP  = 248
+	bubbleHeightDIP = 220
+	bubbleTopPadDIP = 12
 )
 
 // RunOptions configures the dedicated --mascot subprocess.
@@ -34,25 +34,6 @@ type RunOptions struct {
 	DataDir   string
 	ParentPID uint32
 	WaitPID   uint32
-}
-
-var (
-	evInitOnce      sync.Once
-	evCatInput      *mygo.Event[CatInput]
-	evCatSettings   *mygo.Event[Settings]
-	evCatCats       *mygo.Event[[]CustomCat]
-	evCatVisibility *mygo.Event[bool]
-	evReminderPopup *mygo.Event[string]
-)
-
-func initEvents() {
-	evInitOnce.Do(func() {
-		evCatInput = mygo.NewEvent[CatInput]("cat-input")
-		evCatSettings = mygo.NewEvent[Settings]("cat-settings")
-		evCatCats = mygo.NewEvent[[]CustomCat]("cat-cats")
-		evCatVisibility = mygo.NewEvent[bool]("cat-visibility")
-		evReminderPopup = mygo.NewEvent[string]("reminder-bubble")
-	})
 }
 
 func syncNameSuffix(dataDir string) string {
@@ -89,21 +70,6 @@ func acquireSingleMascotMutex(dataDir string, retry bool) (windows.Handle, bool)
 	}
 }
 
-func configureWebView2Environment() {
-	if strings.TrimSpace(os.Getenv("WEBVIEW2_USER_DATA_FOLDER")) == "" {
-		base := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
-		if base == "" {
-			base = os.TempDir()
-		}
-		profile := filepath.Join(base, "FreeType", "mascot-webview2")
-		_ = os.MkdirAll(profile, 0o755)
-		_ = os.Setenv("WEBVIEW2_USER_DATA_FOLDER", profile)
-	}
-	if strings.TrimSpace(os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")) == "" {
-		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", mascotBrowserArgs)
-	}
-}
-
 // RunProcess runs the standalone 3D mascot subprocess (FreeType.exe --mascot).
 func RunProcess(opts RunOptions) error {
 	if opts.DataDir == "" {
@@ -115,11 +81,6 @@ func RunProcess(opts RunOptions) error {
 	if err := windows.SetPriorityClass(windows.CurrentProcess(), windows.BELOW_NORMAL_PRIORITY_CLASS); err != nil {
 		return err
 	}
-	if os.Getenv("WEBVIEW2_USER_DATA_FOLDER") == "" {
-		if err := os.Setenv("WEBVIEW2_USER_DATA_FOLDER", filepath.Join(opts.DataDir, "webview2")); err != nil {
-			return err
-		}
-	}
 	if opts.WaitPID != 0 {
 		WaitForProcessExit(opts.WaitPID, 10*time.Second)
 	}
@@ -130,11 +91,6 @@ func RunProcess(opts RunOptions) error {
 	}
 	defer windows.CloseHandle(mutex)
 
-	configureWebView2Environment()
-	if !mygo.WebViewAvailable() {
-		return errors.New("未检测到 Microsoft Edge WebView2 Runtime，无法显示 3D 吉祥物")
-	}
-
 	stopName, _ := syscall.UTF16PtrFromString(mascotStopEventName(opts.DataDir))
 	stopEventRaw, _, _ := procCreateEventW.Call(0, 1, 0, uintptr(unsafe.Pointer(stopName)))
 	stopEvent := windows.Handle(stopEventRaw)
@@ -144,9 +100,10 @@ func RunProcess(opts RunOptions) error {
 	}
 
 	host := newMascotHost(opts.DataDir)
-	initEvents()
-	mygo.SetFrontend(WebFS())
-	mygo.BindAs("Mascot", host)
+	host.sound = newNativeAudio()
+	defer host.sound.close()
+	reminderContext, cancelReminders := context.WithCancel(context.Background())
+	defer cancelReminders()
 	mygo.App.OnWindowAllClosed(func() {})
 
 	var listener *RawInputListener
@@ -162,6 +119,9 @@ func RunProcess(opts RunOptions) error {
 			}
 			mygo.RunOnMain(func() {
 				host.closeReminder()
+				if host.native != nil {
+					host.native.Destroy()
+				}
 				if host.win != nil {
 					host.win.Destroy()
 				}
@@ -172,6 +132,9 @@ func RunProcess(opts RunOptions) error {
 
 	mygo.App.WhenReady(func() {
 		host.createMainWindow()
+		if host.win == nil {
+			return
+		}
 		stopFollowing := host.startFollowing(stopCh)
 		mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { stopFollowing() })
 		go func() {
@@ -181,9 +144,9 @@ func RunProcess(opts RunOptions) error {
 					return
 				case input := <-inputs:
 					if overflow.Swap(false) {
-						_ = evCatInput.Emit(host.win, CatInput{Kind: "reset"})
+						host.deliverInput(CatInput{Kind: "reset"})
 					}
-					_ = evCatInput.Emit(host.win, input)
+					host.deliverInput(input)
 				}
 			}
 		}()
@@ -225,6 +188,7 @@ func RunProcess(opts RunOptions) error {
 		}()
 		go host.watchZOrderLoop(stopCh)
 		go host.watchFilesLoop(stopCh, shutdown)
+		go host.watchReminders(reminderContext)
 		go watchStopSignals(stopEvent, opts.ParentPID, stopCh, shutdown)
 	})
 
@@ -285,6 +249,9 @@ type mascotHost struct {
 	lastSettingsT fileStamp
 	lastCatsT     fileStamp
 
+	native           *NativeView
+	sound            *nativeAudio
+	reminderTimer    *time.Timer
 	win              *mygo.Window
 	reminderWin      *mygo.Window
 	hwnd             atomic.Uintptr
@@ -342,9 +309,22 @@ func (h *mascotHost) createMainWindow() {
 	h.mu.Unlock()
 
 	w, ht := DisplayDimensions(s)
+	h.native = NewNativeView(s, h.GetCustomCats(), h.dataDir, time.Now())
+	if h.native.Error != nil {
+		h.RendererFailed(h.native.Error.Error())
+		return
+	}
+	h.native.OnDrag = h.StartDrag
+	h.native.OnSettings = h.OpenSettings
+	h.native.OnState = func(state string) {
+		if h.sound != nil {
+			h.sound.update(state, h.GetSettings())
+		}
+	}
+	h.native.OnFrame = func() { h.SetHitRegions(h.native.Scene.regions[:]) }
 	win := mygo.NewWindow(mygo.WindowOptions{
-		Title:             "FreeType 吉祥物",
-		URL:               "/index.html",
+		Title:             "FreeType 宠物",
+		Content:           ui.View(func(c *ui.Context) { h.native.View(c) }),
 		Width:             w,
 		Height:            ht,
 		Frameless:         true,
@@ -357,15 +337,17 @@ func (h *mascotHost) createMainWindow() {
 		SkipTaskbar:       true,
 		Hidden:            true,
 		IgnoreMouseEvents: s.ClickThroughLocked,
-		Page:              mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 	})
 	h.win = win
 	h.hwnd.Store(win.NativeHandle())
 	preventActivation(win.NativeHandle())
+	h.attachNativeInput()
 
 	// Apply initial position in DIPs (either persisted position clamped to work area, or bottom-right).
 	h.placeInitialWindow(s)
 	h.applyInputRegionsLocked()
+	h.rendererReady.Store(true)
+	h.applyPlacement()
 }
 
 func (h *mascotHost) placeInitialWindow(s Settings) {
@@ -560,7 +542,7 @@ func (h *mascotHost) checkCatsReload() {
 	snapshot := append([]CustomCat(nil), loaded...)
 	h.mu.Unlock()
 	if h.win != nil {
-		_ = evCatCats.Emit(h.win, snapshot)
+		mygo.RunOnMain(func() { h.native.Apply(h.GetSettings(), snapshot); h.win.Invalidate() })
 	}
 }
 
@@ -620,13 +602,18 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 		if disk.ClickThroughLocked != prev.ClickThroughLocked {
 			h.applyInputRegionsLocked()
 		}
-		_ = evCatSettings.Emit(h.win, disk)
+		h.native.Apply(disk, h.GetCustomCats())
+		if h.native.Error != nil {
+			h.RendererFailed(h.native.Error.Error())
+			return
+		}
+		h.win.Invalidate()
 		h.applyPlacement()
 	})
 	return false
 }
 
-// --- Bound methods exposed to web/pet.js and web/reminder.js via Mascot.<Method> ---
+// Settings and lifecycle shared with the native mascot view.
 
 func (h *mascotHost) GetSettings() Settings {
 	h.mu.Lock()
@@ -646,7 +633,7 @@ func (h *mascotHost) GetImageSource(name string) (string, error) {
 
 func (h *mascotHost) RendererFailed(message string) {
 	h.mu.Lock()
-	h.rendererError = fmt.Errorf("吉祥物加载失败：%s", message)
+	h.rendererError = fmt.Errorf("宠物加载失败：%s", message)
 	h.mu.Unlock()
 	mygo.App.Quit()
 }
@@ -657,7 +644,7 @@ func (h *mascotHost) Ready() {
 		preventActivation(h.hwnd.Load())
 		h.applyInputRegionsLocked()
 		h.applyPlacement()
-		_ = evCatVisibility.Emit(h.win, h.isVisible.Load())
+		h.native.SetVisible(h.isVisible.Load(), time.Now())
 	})
 }
 
@@ -727,12 +714,20 @@ func (h *mascotHost) ShowReminderBubble(text string) {
 
 	mygo.RunOnMain(func() {
 		if h.reminderWin != nil && !h.reminderWin.IsDestroyed() {
-			_ = evReminderPopup.Emit(h.reminderWin, trimmed)
+			h.reminderWin.Invalidate()
+			h.scheduleReminderClose()
 			return
 		}
 		h.reminderWin = mygo.NewWindow(mygo.WindowOptions{
-			Title:             "FreeType 吉祥物提醒",
-			URL:               "/reminder.html",
+			Title: "FreeType 宠物提醒",
+			Content: ui.View(func(c *ui.Context) {
+				c.Root().Background(ui.Transparent)
+				ui.Column(c).FillWidth().Padding(12).Children(func() {
+					ui.Box(c).FillWidth().Padding(10, 12).Background(ui.Hex("#fcf8ee")).Radius(12).Border(1, ui.RGBA(25, 25, 23, .12)).Children(func() {
+						ui.Text(c, h.GetReminderText()).FillWidth().FontSize(12).TextColor(ui.Hex("#191917")).LineHeight(1.55).Wrap()
+					})
+				})
+			}),
 			Width:             bubbleWidthDIP,
 			Height:            bubbleHeightDIP,
 			Frameless:         true,
@@ -743,9 +738,10 @@ func (h *mascotHost) ShowReminderBubble(text string) {
 			SkipTaskbar:       true,
 			IgnoreMouseEvents: true,
 			Hidden:            true,
-			Page:              mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		})
 		preventActivation(h.reminderWin.NativeHandle())
+		h.ShowReminderBubbleReady(48 + math.Ceil(float64(len([]rune(trimmed)))/15)*19)
+		h.scheduleReminderClose()
 	})
 }
 
@@ -797,6 +793,10 @@ func (h *mascotHost) CloseReminderBubble() {
 }
 
 func (h *mascotHost) closeReminder() {
+	if h.reminderTimer != nil {
+		h.reminderTimer.Stop()
+		h.reminderTimer = nil
+	}
 	if h.reminderWin != nil && !h.reminderWin.IsDestroyed() {
 		h.reminderWin.Destroy()
 	}
@@ -844,4 +844,4 @@ func IsRunning(dataDir string) bool {
 }
 
 // ErrMascotDisabled is returned when a launch is attempted while disabled.
-var ErrMascotDisabled = fmt.Errorf("吉祥物未启用")
+var ErrMascotDisabled = fmt.Errorf("宠物未启用")

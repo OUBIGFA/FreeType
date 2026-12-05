@@ -864,7 +864,11 @@ fn paint(hwnd: HWND, print_dc: Option<windows::Win32::Graphics::Gdi::HDC>) {
     let hovered = shared.hovered.lock().ok().and_then(|h| *h);
     let scale = scale_of(hwnd, &state);
     let (w, h) = size_of_bar(scale, state.parts);
-    let light = light_mode();
+    let light = match state.theme_mode.as_str() {
+        "light" => true,
+        "dark" => false,
+        _ => light_mode(),
+    };
     let (background, border, text, muted, hover, accent) = if light {
         (
             rgb(0xfa, 0xf8, 0xf9),
