@@ -9,6 +9,9 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
+#[path = "ui_mascot_tests.rs"]
+mod mascot_tests;
+
 #[test]
 fn selected_faces_render_distinct_candidates_on_private_desktop() {
     use freetype_protocol::{Key, Request};

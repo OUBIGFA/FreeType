@@ -148,6 +148,13 @@ var settingsItems = []settingItem{
 	{"about/候选诊断", "记录候选诊断", "默认关闭；排查候选排序时使用，会记录输入内容", "候选诊断", "候选 排序 开发者 记录 导出 评测"},
 	{"about/用户数据", "用户数据", "打开保存个人设置和词库的文件夹", "关于", "备份 文件夹"},
 	{"mascot/启用吉祥物", "启用吉祥物", "开启后在桌面显示 3D 小猫，关闭后立即退出进程并释放全部资源", "吉祥物", "7paws 桌宠 小猫 宠物 3D"},
+	{"mascot/跟随 FreeType 启动", "跟随 FreeType 启动", "登录后随 FreeType 显示小猫；须先启用吉祥物", "吉祥物", "自启 自动启动 开机 登录"},
+	{"mascot/语言", "语言", "用于吉祥物设置、托盘快捷项和提醒朗读", "吉祥物", "English 简体中文 繁體中文 语言"},
+	{"mascot/形象", "形象", "选择项目内置形象或本地图片", "吉祥物", "7paws 图片 自定义 项目 模型"},
+	{"mascot/显示模式", "显示模式", "随候选窗显示时不移动或遮挡候选窗", "吉祥物", "跟随 候选 常驻 位置"},
+	{"mascot/候选窗方位", "候选窗方位", "以候选窗四角为基准；屏幕空间不足时自动避让", "吉祥物", "左上 右上 左下 右下"},
+	{"mascot/初始距离", "初始距离", "与候选窗的间距；拖动后另存位置偏移", "吉祥物", "距离 偏移 位置"},
+	{"mascot/跟随位置", "跟随位置", "拖动候选窗旁的吉祥物后自动记住；常驻位置单独保存", "吉祥物", "拖动 记忆 重置"},
 	{"mascot/显示吉祥物", "显示吉祥物", "临时隐藏或显示小猫窗口", "吉祥物", "隐藏 显现 托盘"},
 	{"mascot/窗口位置", "窗口位置", "把小猫重新放回屏幕右下角", "吉祥物", "重置 位置 右下角"},
 	{"mascot/毛色选择", "毛色与我的猫", "内置 13 种毛色，也可新建不限数量的「我的猫」", "外观与毛色", "奶牛猫 橘猫 狸花猫 三花猫 暹罗猫 黑猫 白猫 蓝灰猫 灰白猫 橘白猫 玳瑁猫 奶油猫 银渐层 自定义"},
@@ -156,7 +163,8 @@ var settingsItems = []settingItem{
 	{"mascot/大小", "大小", "调整桌宠缩放比例，范围 10%–150%，默认 60%", "外观与毛色", "缩放 尺寸 比例"},
 	{"mascot/透明度", "透明度", "调整桌面显示不透明度，范围 10%–100%，默认 100%", "外观与毛色", "半透明 不透明度"},
 	{"mascot/键盘布局", "键盘布局", "在 65% 紧凑、98 键紧凑与 104 全键盘之间切换", "外观与毛色", "65 98 104 键盘 布局"},
-	{"mascot/显示按键字母", "显示按键字母", "敲键时在键盘上方浮出按键字母提示", "互动与行为", "按键 气泡 字母"},
+	{"mascot/白边粗细", "白边粗细", "范围 0–6 像素；设为 0 关闭白边", "外观与毛色", "描边 边框 轮廓 外边 预览"},
+	{"mascot/显示按键字母", "显示按键字母", "打字时弹出字母；隐私模式开启时隐藏字母", "互动与行为", "按键 气泡 字母 弹出"},
 	{"mascot/隐私模式", "隐私模式", "只保留左右手动作提示，不显示具体按键", "互动与行为", "隐私 安全 按键 隐藏"},
 	{"mascot/鼠标在左手边", "鼠标在左手边", "把小鼠标和对应猫爪放到键盘左侧", "互动与行为", "左手 鼠标 镜像"},
 	{"mascot/闲置自由动作", "闲置自由动作", "无操作后随机舔爪、舔毛、揣手、蜷缩、伸懒腰、打哈欠和甩尾巴", "互动与行为", "空闲 动作 动画 舔爪"},
@@ -173,7 +181,6 @@ var settingsItems = []settingItem{
 	{"mascot/文字提醒", "文字提醒", "到点时在小猫上方弹出不抢焦点、点击穿透的文字气泡，约 10 秒后自动消失", "定时语音提醒", "气泡 文字 弹窗"},
 	{"mascot/提醒间隔", "提醒间隔（分钟）", "范围 1–1440 分钟，默认 30 分钟；提醒后自动重新计时", "定时语音提醒", "间隔 分钟 周期"},
 	{"mascot/提醒内容", "提醒内容", "到点朗读并显示的文字；留空时跳过朗读", "定时语音提醒", "文案 内容 朗读"},
-	{"mascot/提醒语音语言", "提醒语音语言", "选择本地语音朗读使用的语言，默认跟随系统", "定时语音提醒", "语言 简体 繁体 英文"},
 	{"mascot/允许 AI 接入", "允许 AI 接入（MCP）", "内置无依赖 stdio MCP 服务；关闭后工具调用会返回明确提示", "AI 助手接入（MCP）", "MCP AI 智能体 捏猫 照片"},
 	{"mascot/MCP 客户端", "MCP 客户端配置", "选择常用 AI 工具并一键复制 stdio MCP 配置", "AI 助手接入（MCP）", "Qoder Claude Cursor Codex Windsurf VS Code TRAE Antigravity 复制"},
 }
@@ -413,9 +420,13 @@ func (s *settings) unavailableReason(id string) string {
 		if !s.mascotSettings.StreamGreenScreen {
 			return "请先开启直播绿幕"
 		}
-	case "mascot/文字提醒", "mascot/提醒间隔", "mascot/提醒内容", "mascot/提醒语音语言":
+	case "mascot/文字提醒", "mascot/提醒间隔", "mascot/提醒内容":
 		if !s.mascotSettings.ReminderEnabled {
 			return "请先开启定时语音提醒"
+		}
+	case "mascot/候选窗方位", "mascot/初始距离", "mascot/跟随位置":
+		if s.mascotSettings.DisplayMode == "resident" {
+			return "请先选择随候选窗出现的显示模式"
 		}
 	case "mascot/MCP 客户端":
 		if !s.mascotSettings.MCPEnabled {
@@ -426,7 +437,7 @@ func (s *settings) unavailableReason(id string) string {
 }
 
 func (s *settings) settingBlock(c *ui.Context, id string, content func()) {
-	item := setting(id)
+	item := s.settingItem(id)
 	block := ui.Column(c).Key(id).FillWidth().Label("设置项：" + item.Title)
 	chosen := s.locatedSetting == id
 	if chosen {
@@ -450,7 +461,7 @@ func (s *settings) settingBlock(c *ui.Context, id string, content func()) {
 }
 
 func (s *settings) settingRow(c *ui.Context, id string, control func()) {
-	item := setting(id)
+	item := s.settingItem(id)
 	s.settingBlock(c, id, func() { row(c, item.Title, item.Description, control) })
 }
 
@@ -459,12 +470,12 @@ func (s *settings) settingRowValue(c *ui.Context, id, value string, control func
 }
 
 func (s *settings) settingSubRow(c *ui.Context, id string, control func()) {
-	item := setting(id)
+	item := s.settingItem(id)
 	s.settingBlock(c, id, func() { subRow(c, item.Title, item.Description, control) })
 }
 
 func (s *settings) settingSwitch(c *ui.Context, id string, sub bool, value *bool) bool {
-	item := setting(id)
+	item := s.settingItem(id)
 	changed := false
 	s.settingBlock(c, id, func() { changed = switchLine(c, item.Title, item.Description, value, sub) })
 	return changed

@@ -19,7 +19,7 @@ type backupCategory struct {
 }
 
 var backupParts = []backupCategory{
-	{"settings", "设置", "输入选项、中英文状态和悬浮状态栏位置", []string{"config", "mode", "status_bar_position"}},
+	{"settings", "设置", "输入选项、状态栏与吉祥物设置及形象", []string{"config", "mode", "status_bar_position", "mascot"}},
 	{"dictionaries", "词库", "导入的词库和自定义主词库", []string{"dictionaries", "main_lexicon"}},
 	{"quick_phrases", "快捷短语", "", []string{"quick_phrases"}},
 	{"common_phrases", "常用语", "", []string{"common_phrases"}},
@@ -425,6 +425,9 @@ func (s *settings) importSettingsBackup(path string) {
 			if stepErr == nil {
 				response, stepErr = s.backend.Call(op("import_settings", "path", plainPath))
 			}
+			if stepErr == nil {
+				stepErr = s.restoreMascotBackup(rawPlain)
+			}
 			return stepErr
 		})
 		if err == nil && connection != nil {
@@ -439,6 +442,10 @@ func (s *settings) importSettingsBackup(path string) {
 				return
 			}
 			s.applyRestored(response)
+			s.loadMascot()
+			if s.onMascotChanged != nil {
+				s.onMascotChanged(s.mascotSettings)
+			}
 			s.notice = "已导入备份"
 			if connection != nil {
 				if saveErr != nil {
@@ -571,6 +578,12 @@ func (s *settings) exportSettingsBackup(path string, parts []string, password st
 			return response, err
 		}
 		document["sync_connection"], err = json.Marshal(portable)
+		if err != nil {
+			return response, err
+		}
+	}
+	if chosen["settings"] {
+		document["mascot"], err = s.exportMascotBackup()
 		if err != nil {
 			return response, err
 		}

@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/mascot"
+)
+
+func (s *settings) syncMascotPreview() {
+	if s.page != "mascot" || s.settingQuery != "" {
+		if s.mascotPreview != nil {
+			s.mascotPreview.Destroy()
+			s.mascotPreview = nil
+			s.mascotPreviewState = ""
+			s.mascotPreviewReady = false
+			s.mascotPreviewError = ""
+		}
+		return
+	}
+	if s.mascotPreviewWindow == nil {
+		return
+	}
+	if !s.mascotLoaded {
+		s.loadMascot()
+	}
+	if s.mascotPreview == nil && s.mascotPreviewError == "" {
+		view, err := s.mascotPreviewWindow.NewWebView(mygo.WebViewOptions{
+			URL: "/index.html?preview", Transparent: true, ScrollToContainer: true,
+			Page: mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
+		})
+		if err != nil {
+			s.mascotPreviewError = "无法打开预览：" + err.Error()
+			return
+		}
+		s.mascotPreview = view
+		view.Page().OnDOMReady(func() {
+			s.apply(func() {
+				if s.mascotPreview == view {
+					s.mascotPreviewReady = true
+					s.mascotPreviewState = ""
+				}
+			})
+		})
+	}
+	if s.mascotPreview == nil || !s.mascotPreviewReady {
+		return
+	}
+	encoded, err := json.Marshal([]any{s.mascotSettings, s.mascotCats})
+	if err != nil || string(encoded) == s.mascotPreviewState {
+		return
+	}
+	s.mascotPreviewState = string(encoded)
+	s.mascotPreviewError = ""
+	s.mascotPreviewVersion++
+	if s.mascotSettings.Appearance == "image" {
+		source, err := mascot.ImageSource(s.mascotDir(), s.mascotSettings.ImageFile)
+		if err != nil {
+			s.mascotPreviewError = err.Error()
+			return
+		}
+		encoded, _ = json.Marshal([]any{struct {
+			mascot.Settings
+			ImageSource string `json:"imageSource"`
+		}{s.mascotSettings, source}, s.mascotCats})
+	}
+	view, version := s.mascotPreview, s.mascotPreviewVersion
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, err := view.Page().EvalContext(ctx, fmt.Sprintf(`new Promise((resolve, reject) => {
+const started = Date.now(), version = %d;
+const apply = () => {
+  if (window.mascotPreview) {
+    if ((window.mascotPreviewVersion || 0) < version) {
+      window.mascotPreviewVersion = version;
+      window.mascotPreview.update(...%s);
+    }
+    resolve(true);
+  } else if (Date.now() - started > 15000) reject(new Error(document.querySelector('#error')?.textContent || '预览加载超时'));
+  else setTimeout(apply, 40);
+}; apply(); })`, version, encoded))
+		if err != nil && !view.IsDestroyed() {
+			s.apply(func() {
+				if s.mascotPreview == view && s.mascotPreviewVersion == version {
+					s.mascotPreviewError = "预览加载失败：" + err.Error()
+				}
+			})
+		}
+	}()
+}
+
+func (s *settings) mascotPreviewPanel(c *ui.Context) {
+	panel(c).Sticky().Top(0).Children(func() {
+		ui.Column(c).FillWidth().Padding(space4, rowInset).Gap(space3).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, s.mascotText("实时预览")).Grow(1).FontWeight(500)
+				for _, action := range []struct{ label, value string }{{"试打字", "typing"}, {"试滚轮", "mouse"}, {"试睡眠", "sleep"}, {"唤醒", "wake"}} {
+					if ui.Button(c, s.mascotText(action.label)).Disabled(s.mascotPreview == nil || s.mascotSettings.Appearance != "7paws").Clicked() {
+						view, value := s.mascotPreview, action.value
+						go func() { _, _ = view.Page().Eval(`window.mascotPreview?.action("` + value + `")`) }()
+					}
+				}
+			})
+			ui.Box(c).FillWidth().Height(mascotPreviewHeight).Clip().Children(func() {
+				if s.mascotPreview != nil && s.mascotPreviewError == "" {
+					ui.WebView(c, s.mascotPreview).Fill()
+				} else {
+					text := s.mascotPreviewError
+					if text == "" {
+						text = "正在载入预览"
+					}
+					caption(c, text)
+				}
+			})
+			if s.mascotPreviewError != "" && ui.Button(c, "重新载入预览").Clicked() {
+				if s.mascotPreview != nil {
+					s.mascotPreview.Destroy()
+				}
+				s.mascotPreview = nil
+				s.mascotPreviewReady = false
+				s.mascotPreviewError = ""
+				s.mascotPreviewState = ""
+			}
+		})
+	})
+}

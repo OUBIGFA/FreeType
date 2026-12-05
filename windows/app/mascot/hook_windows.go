@@ -3,6 +3,7 @@
 package mascot
 
 import (
+	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -82,8 +83,8 @@ type CatInput struct {
 	Code   string  `json:"code,omitempty"`
 	Repeat bool    `json:"repeat,omitempty"`
 	Button string  `json:"button,omitempty"`
-	NX     float64 `json:"nx,omitempty"`
-	NY     float64 `json:"ny,omitempty"`
+	NX     float64 `json:"nx"`
+	NY     float64 `json:"ny"`
 	Delta  int     `json:"delta,omitempty"`
 	Side   string  `json:"side,omitempty"`
 }
@@ -173,8 +174,8 @@ type RawInputListener struct {
 	threadID      uint32
 	stopped       atomic.Bool
 	done          chan struct{}
-	pressed       [1024]bool
-	pressedAt     [1024]time.Time
+	ready         chan error
+	pressed       map[string]bool
 	lastMouseEmit time.Time
 	lastWheelEmit time.Time
 	hasLastMouse  bool
@@ -204,7 +205,9 @@ func StartRawInputListener(
 		isActive:   isActive,
 		windowRect: windowRect,
 		done:       make(chan struct{}),
+		ready:      make(chan error, 1),
 		rawBuf:     make([]byte, 128),
+		pressed:    make(map[string]bool),
 	}
 	go l.run()
 	return l
@@ -275,6 +278,7 @@ func (l *RawInputListener) run() {
 		0,
 	)
 	if hwnd == 0 {
+		l.ready <- fmt.Errorf("无法创建吉祥物输入监听窗口")
 		return
 	}
 	defer procDestroyWindow.Call(hwnd)
@@ -283,11 +287,16 @@ func (l *RawInputListener) run() {
 		{UsagePage: 0x01, Usage: 0x06, Flags: ridevInputSink, Target: hwnd}, // Keyboard
 		{UsagePage: 0x01, Usage: 0x02, Flags: ridevInputSink, Target: hwnd}, // Mouse
 	}
-	procRegisterRawInputDevices.Call(
+	registered, _, registrationError := procRegisterRawInputDevices.Call(
 		uintptr(unsafe.Pointer(&devices[0])),
 		uintptr(len(devices)),
 		unsafe.Sizeof(devices[0]),
 	)
+	if registered == 0 {
+		l.ready <- fmt.Errorf("注册吉祥物输入监听失败：%v", registrationError)
+		return
+	}
+	l.ready <- nil
 
 	var msg winMsg
 	for !l.stopped.Load() {
@@ -308,7 +317,6 @@ func rawInputWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if sink != nil {
 			sink.handleRawInput(lParam)
 		}
-		return 0
 	}
 	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
 	return ret
@@ -316,6 +324,7 @@ func rawInputWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 
 func (l *RawInputListener) handleRawInput(hRawInput uintptr) {
 	if l.isActive != nil && !l.isActive() {
+		clear(l.pressed)
 		return
 	}
 	var size uint32
@@ -334,7 +343,7 @@ func (l *RawInputListener) handleRawInput(hRawInput uintptr) {
 		uintptr(unsafe.Pointer(&size)),
 		uintptr(headerSize),
 	)
-	if copied == ^uintptr(0) || copied < uintptr(headerSize) {
+	if uint32(copied) == ^uint32(0) || copied < uintptr(headerSize) {
 		return
 	}
 
@@ -364,23 +373,18 @@ func (l *RawInputListener) handleKeyboard(kb *rawKeyboard) {
 	extended := (kb.Flags & riKeyE0) != 0
 	isUp := (kb.Flags & riKeyBreak) != 0
 	privacy := l.isPrivacy != nil && l.isPrivacy()
-	idx := int(vk % 1024)
 	code := CodeForWindows(vk, scan, extended)
 
 	if isUp {
-		l.pressed[idx] = false
+		delete(l.pressed, code)
 		if !privacy {
 			l.emit(CatInput{Kind: "keyUp", Code: code})
 		}
 		return
 	}
 
-	now := time.Now()
-	repeat := l.pressed[idx] && now.Sub(l.pressedAt[idx]) < 2*time.Second
-	if !repeat {
-		l.pressed[idx] = true
-		l.pressedAt[idx] = now
-	}
+	repeat := l.pressed[code]
+	l.pressed[code] = true
 	if privacy {
 		if !repeat && code != "Unidentified" {
 			side := "Right"

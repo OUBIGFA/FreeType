@@ -12,7 +12,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: !!options.win7Capture }); }
 catch (e) { if (options.onError) options.onError(String(e)); return null; }
-renderer.setPixelRatio(options.pixelRatio > 0 ? options.pixelRatio : Math.min(1.5, devicePixelRatio || 1));   // [7paws] cap DPR: 2x framebuffers cost far more memory than they show
+renderer.setPixelRatio(options.pixelRatio > 0 ? options.pixelRatio : Math.min(1, devicePixelRatio || 1));   // [7paws] cap DPR: 2x framebuffers cost far more memory than they show
 stageEl.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); if (options.onError) options.onError('WebGL context lost'); });
 const scene = new THREE.Scene();
@@ -642,16 +642,18 @@ const shoulderW = V(0, 0, 0), proj = V(0, 0, 0), tmpGoal = V(0, 0, 0);
 let renderTimer = 0, debugTicks = 0;
 // [7paws] frame budget: high-refresh screens do not need a redraw per vsync, and a resting cat
 // needs far fewer than an active one. Paint at 60 FPS when busy, ~18 FPS idle, ~12 FPS asleep.
+let suspended = false;
 let pauseTimer = 0, paused = false, refreshMs = 16.7, refreshSamples = 0, lastDirectFrame = 0;
 const manualRender = !!options.manualRender;
 const scheduleFrame = () => { if (!manualRender) raf = requestAnimationFrame(frame); };
 // [7paws] input during a pause must not wait for the remaining delay
 function resumeFrameLoop() {
-  if (!paused || !pauseTimer) return;
+  if (suspended || !paused || !pauseTimer) return;
   window.clearTimeout(pauseTimer); pauseTimer = 0; paused = false;
   if (!dead) raf = requestAnimationFrame(frame);
 }
 function frame() {
+  if (dead || suspended) return;
   const t = performance.now(), realDt = Math.min(1, (t - S.last) / 1000), dt = Math.min(0.05, realDt); S.last = t;
   if (!manualRender && lastDirectFrame > 0 && refreshSamples < 6) { const gap = t - lastDirectFrame; if (gap >= 3.2 && gap <= 25) { refreshMs = refreshSamples === 0 ? gap : Math.min(refreshMs, gap); refreshSamples += 1; } }
   const ease = k => 1 - Math.exp(-dt * k);
@@ -789,10 +791,9 @@ function frame() {
   if (manualRender) return;
   // [7paws] a ~60Hz screen can follow vsync directly; faster screens are held to 60 FPS.
   // The pause leaves room for this frame's own work plus the wait for the next vsync.
-  if (busy && (refreshSamples < 6 || refreshMs >= 13.5)) { paused = false; lastDirectFrame = t; raf = requestAnimationFrame(frame); return; }
   lastDirectFrame = 0;
   const spentMs = performance.now() - t;
-  const budgetMs = busy ? 16.7 : asleep ? 85 : 55;
+  const budgetMs = busy ? 33.3 : asleep ? 500 : 166.7;
   const waitMs = Math.max(4, Math.round(budgetMs - spentMs - refreshMs * 0.35));
   raf = 0;
   paused = !busy;
@@ -811,9 +812,10 @@ let shownKeys = new Set(), buttonsDown = 0, buttonsAt = 0;
 // The system sometimes never reports a key coming back up (on macOS, any key let go while Command is held). A paw therefore
 // lets go by itself after a moment instead of staying planted on a key nobody is pressing.
 const HOLD_MAX = 1400, downAt = new Map();
-const letGo = setInterval(() => { const t = performance.now();
+const releaseHeld = () => { const t = performance.now();
   for (const [code, at] of downAt) if (t - at > HOLD_MAX) { keyUp(code); downAt.delete(code); }
-  if (S.mouseDown && buttonsAt && t - buttonsAt > HOLD_MAX) S.mouseDown = false; }, 200);
+  if (S.mouseDown && buttonsAt && t - buttonsAt > HOLD_MAX) S.mouseDown = false; };
+let letGo = setInterval(releaseHeld, 200);
 let captureCanvas = null;
 const roundedRectPath = (ctx, x, y, w, h, r) => {
   const radius = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -947,7 +949,15 @@ return {
   clear() { wake(performance.now()); [...S.down.keys()].forEach(keyUp); shownKeys = new Set(); downAt.clear(); buttonsDown = 0; buttonsAt = 0; S.mouseDown = false; },
   state() { const t = performance.now(); return sleeping(t) ? 'sleeping' : S.pet || t < S.happyUntil ? 'petting' : t - S.lastKey < 3000 ? 'typing' : mouseGroup.visible && t - S.lastMouse < 2200 ? 'mouse' : 'idle'; },
   idleAction() { return S.act || ''; },
+  setPaused(value) {
+    if (suspended === value) return;
+    suspended = value;
+    clearTimeout(pauseTimer); pauseTimer = 0;
+    cancelAnimationFrame(raf); raf = 0;
+    clearInterval(letGo);
+    if (!value && !dead) { S.last = performance.now(); letGo = setInterval(releaseHeld, 200); raf = requestAnimationFrame(frame); }
+  },
   fastForwardToSleep() { S.sleepAt = performance.now(); S.lastKey = S.lastMouse = -1e9; },
-  destroy() { dead = true; afterRender = null; clearInterval(letGo); clearInterval(renderTimer); clearTimeout(pauseTimer); cancelAnimationFrame(raf); offs.forEach(f => f()); S.chips.forEach(c => c.el.remove()); zzz.remove(); renderer.domElement.remove(); renderer.dispose(); },
+  destroy() { dead = true; afterRender = null; clearInterval(letGo); clearInterval(renderTimer); clearTimeout(pauseTimer); cancelAnimationFrame(raf); offs.forEach(f => f()); S.chips.forEach(c => c.el.remove()); zzz.remove(); renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss(); },
 };
 };

@@ -390,6 +390,21 @@ impl Client {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn isolated_test_server(instance: &str) -> Self {
+        assert!(
+            !instance.is_empty()
+                && instance
+                    .chars()
+                    .all(|value| value.is_ascii_alphanumeric() || value == '-')
+        );
+        Self {
+            name: current_user_sid().map(|sid| format!("{}-{instance}", pipe_name(&sid))),
+            session: false,
+            ..Self::new()
+        }
+    }
+
     /// Exercise the real input engine and TSF callbacks without the user's server or data.
     #[cfg(test)]
     pub(crate) fn with_test_host(host: freetype_server::host::Host) -> Self {

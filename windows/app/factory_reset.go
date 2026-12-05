@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/oubigfa/freetype/windows/app/mascot"
+)
 
 // resetSettings 只重置设置，沿用服务端缺省字段的默认值，不删除用户数据。
 func (s *settings) resetSettings() {
@@ -41,7 +44,9 @@ func (s *settings) resetSettings() {
 			err = fmt.Errorf("服务未返回恢复后的设置")
 		}
 		var syncErr error
+		var mascotErr error
 		if err == nil {
+			mascotErr = mascot.SaveSettings(s.mascotDir(), mascot.DefaultSettings())
 			syncErr = saveSyncSettings(dir, restoredSync)
 			if syncErr == nil && manager != nil {
 				manager.configure(restoredSync)
@@ -56,6 +61,14 @@ func (s *settings) resetSettings() {
 			s.config = *response.Config
 			s.shuangpinExample = response.ShuangpinExample
 			s.notice = "已恢复出厂设置"
+			if mascotErr != nil {
+				s.notice = "吉祥物设置恢复失败：" + mascotErr.Error()
+			} else {
+				s.loadMascot()
+				if s.onMascotChanged != nil {
+					s.onMascotChanged(s.mascotSettings)
+				}
+			}
 			if syncErr != nil {
 				// 两处保存可能分别失败，明确报告实际完成的范围，允许重试。
 				s.notice = "输入法设置已恢复；同步设置恢复失败：" + syncErr.Error()

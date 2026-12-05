@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -45,6 +46,79 @@ func TestMascotPageDefaultsOffAndPersistsSettings(t *testing.T) {
 	}
 	if !mascot.LoadSettings(s.mascotDataDir).Enabled {
 		t.Fatal("启用状态应持久化到 settings.json")
+	}
+}
+
+func TestMascotSharedModesAndNavigation(t *testing.T) {
+	if pages[len(pages)-2].ID != "mascot" || pages[len(pages)-1].ID != "about" {
+		t.Fatal("mascot must immediately precede about")
+	}
+	s, _ := newTestSettings()
+	s.mascotDataDir = t.TempDir()
+	s.loadMascot()
+	s.page = "mascot"
+	s.mascotSettings.DisplayMode = "candidate"
+	tt := ui.NewTester(s.view, 1000, 1600)
+	tt.Frame()
+	for _, text := range []string{"实时预览", "显示模式", "候选窗方位", "初始距离", "重置跟随位置"} {
+		if !tt.HasText(text) {
+			t.Errorf("missing %s", text)
+		}
+	}
+	next := s.mascotSettings
+	next.DisplayMode = "both"
+	next.FollowCorner = "bottom-left"
+	next.FollowDistance = 30
+	next.OutlineWidth = 2.4
+	s.saveMascotSettings(next)
+	loaded := mascot.LoadSettings(s.mascotDataDir)
+	if loaded.DisplayMode != "both" || loaded.FollowCorner != "bottom-left" || loaded.FollowDistance != 30 || loaded.OutlineWidth != 2.4 {
+		t.Fatalf("settings did not persist: %+v", loaded)
+	}
+}
+
+func TestMascotBackupRoundTripIncludesImageAndCats(t *testing.T) {
+	settings, _ := newTestSettings()
+	settings.mascotDataDir = t.TempDir()
+	settings.loadMascot()
+	file, err := os.Create(filepath.Join(t.TempDir(), "mascot.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewNRGBA(image.Rect(0, 0, 32, 32))); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	name, err := mascot.ImportImage(settings.mascotDataDir, file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := settings.mascotSettings
+	next.Appearance = "image"
+	next.ImageFile = name
+	next.DisplayMode = "both"
+	next.FollowDistance = 24
+	settings.saveMascotSettings(next)
+	settings.saveCustomCat(mascot.DefaultCustomCat(), false)
+	raw, err := settings.exportMascotBackup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := json.Marshal(map[string]json.RawMessage{"mascot": raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, _ := newTestSettings()
+	restored.mascotDataDir = filepath.Join(t.TempDir(), "new")
+	if err := restored.restoreMascotBackup(document); err != nil {
+		t.Fatal(err)
+	}
+	restored.loadMascot()
+	if restored.mascotSettings.DisplayMode != "both" || restored.mascotSettings.FollowDistance != 24 || len(restored.mascotCats) != 1 {
+		t.Fatal("mascot backup lost data")
+	}
+	if _, err := mascot.ImageSource(restored.mascotDataDir, restored.mascotSettings.ImageFile); err != nil {
+		t.Fatal(err)
 	}
 }
 

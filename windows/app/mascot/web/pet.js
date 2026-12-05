@@ -3,12 +3,14 @@ const CAPTURE_BACKGROUNDS = {
   blue: "#0000ff",
   magenta: "#ff00ff",
 };
+const previewMode = new URLSearchParams(location.search).has("preview");
+if (previewMode) document.body.classList.add("preview");
 
 function callHost(method, ...args) {
   if (window.mygo && typeof window.mygo.call === "function") {
     return window.mygo.call("Mascot." + method, ...args);
   }
-  return Promise.resolve(null);
+  return Promise.reject(new Error("FreeType bridge unavailable"));
 }
 
 function onHost(name, fn) {
@@ -90,6 +92,7 @@ class CatAudio {
     this.source = null;
     this.loading = null;
     this.current = 0;
+    this.suspendTimer = 0;
   }
 
   setEnabled(enabled) {
@@ -150,6 +153,12 @@ class CatAudio {
     if (target <= 0.01 && !this.graphReady) return;
     if (Math.abs(target - this.current) < 0.005) return;
     this.current = target;
+    window.clearTimeout(this.suspendTimer);
+    if (target <= 0.01 && this.ctx) {
+      this.suspendTimer = window.setTimeout(() => {
+        if (this.current <= 0.01) { this.source?.stop(); this.source = null; void this.ctx.suspend(); }
+      }, 1000);
+    }
     if (target > 0.01 && !this.ensureGraph()) return;
     if (!this.ctx || !this.master) return;
     if (target > 0.01 && this.ctx.state === "suspended") {
@@ -220,7 +229,8 @@ class ReminderController {
     const chosen = voices.find((v) => v.lang.toLowerCase().startsWith(exact))
       || voices.find((v) => v.lang.toLowerCase().startsWith(family))
       || null;
-    if (chosen) utterance.voice = chosen;
+    if (!chosen) { console.warn("No local reminder voice installed for " + this.language); return; }
+    utterance.voice = chosen;
     synth.cancel();
     synth.speak(utterance);
   }
@@ -251,12 +261,12 @@ class SevenPawsPet {
     this.hasRaw = false;
     this.regionsKey = "";
 
-    catAudio.setEnabled(!!(settings.purrPet || settings.purrSleep));
+    catAudio.setEnabled(!previewMode && !!(settings.purrPet || settings.purrSleep));
     this.applyOptions(settings);
     this.api.setLayout(this.layout);
     this.clearInput();
 
-    this.purrTimer = window.setInterval(() => {
+    this.tick = () => {
       const state = this.api.state();
       const target = state === "petting" && this.settings.purrPet
         ? 0.85
@@ -265,7 +275,8 @@ class SevenPawsPet {
           : 0;
       catAudio.setPurrIntensity(target);
       this.syncRegions(false);
-    }, 180);
+    };
+    this.purrTimer = window.setInterval(this.tick, 180);
 
     this.refreshHitRegions();
   }
@@ -273,6 +284,9 @@ class SevenPawsPet {
   handleInput(ev) {
     if (!ev || !ev.kind) return;
     switch (ev.kind) {
+      case "reset":
+        this.clearInput();
+        break;
       case "keyDown":
         if (ev.repeat) return;
         this.keys.add(ev.code);
@@ -349,7 +363,7 @@ class SevenPawsPet {
     }
     if (next.purrPet !== prev.purrPet || next.purrSleep !== prev.purrSleep) {
       const nowEnabled = !!(next.purrPet || next.purrSleep);
-      catAudio.setEnabled(nowEnabled);
+      catAudio.setEnabled(!previewMode && nowEnabled);
       if (!nowEnabled) catAudio.setPurrIntensity(0);
     }
   }
@@ -376,20 +390,38 @@ class SevenPawsPet {
 
   destroy() {
     window.clearInterval(this.purrTimer);
+    catAudio.setPurrIntensity(0);
     this.api.destroy();
+  }
+
+  setPaused(paused) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.api.setPaused(paused);
+    window.clearInterval(this.purrTimer);
+    if (paused) { catAudio.setPurrIntensity(0); this.clearInput(); }
+    else this.purrTimer = window.setInterval(this.tick, 180);
   }
 
   applyOptions(settings) {
     this.host.style.opacity = String(settings.opacity);
+    const width = settings.outlineWidth ?? 1;
+    this.host.style.setProperty("--mascot-outline", width > 0
+      ? [[width, 0], [-width, 0], [0, width], [0, -width]]
+        .map(([x, y]) => `drop-shadow(${x}px ${y}px 0 #f1eee2)`).join(" ")
+      : "none");
     const options = {
       showKeyboard: true,
       showMouse: true,
       followKeys: true,
       leftMouse: !!settings.leftMouse,
       sleepMinutes: settings.sleepMinutes,
-      idleActions: settings.idleActions !== false,
-      showKeyLabels: settings.showKeyLabels !== false,
+      showKeyLabels: settings.showKeyLabels !== false && !settings.privacyMode,
     };
+    if (this.lastIdleActions !== settings.idleActions) {
+      options.idleActions = settings.idleActions !== false;
+      this.lastIdleActions = settings.idleActions;
+    }
     const activeCat = this.cats.find((c) => c.id === settings.coat);
     if (!activeCat) options.coat = settings.coat;
     this.api.setOptions(options);
@@ -398,6 +430,44 @@ class SevenPawsPet {
 }
 
 const stage = document.getElementById("stage");
+const appearanceFactories = {
+  "7paws": (...args) => new SevenPawsPet(...args),
+  image: (host, options, cats, onRegions) => new ImagePet(host, options, onRegions),
+};
+
+class ImagePet {
+  constructor(host, options, onRegions) {
+    this.host = host;
+    this.image = document.createElement("img");
+    this.image.draggable = false;
+    this.image.alt = "吉祥物";
+    host.appendChild(this.image);
+    this.onRegions = onRegions;
+    this.api = {state: () => "idle", fastForwardToSleep() {}, mouseWheel() {}, tap() {}};
+    this.applySettings(options);
+  }
+  applySettings(options) {
+    this.host.style.opacity = String(options.opacity);
+    const width = options.outlineWidth ?? 1;
+    this.host.style.setProperty("--mascot-outline", width > 0
+      ? [[width, 0], [-width, 0], [0, width], [0, -width]].map(([x, y]) => `drop-shadow(${x}px ${y}px 0 #f1eee2)`).join(" ") : "none");
+    if (this.file !== options.imageFile || this.source !== options.imageSource) {
+      this.file = options.imageFile;
+      this.source = options.imageSource;
+      if (previewMode) this.image.src = options.imageSource || "";
+      else void callHost("GetImageSource", options.imageFile || "").then(source => {
+        if (this.image.isConnected && this.file === options.imageFile) this.image.src = source;
+      });
+    }
+    this.refreshHitRegions();
+  }
+  handleInput() {}
+  clearInput() {}
+  setPaused() {}
+  pickHead() { return null; }
+  refreshHitRegions() { this.onRegions?.([[0.1, 0.1, 0.8, 0.8]]); }
+  destroy() { this.image.remove(); }
+}
 let settings = {
   scale: 0.6,
   opacity: 1,
@@ -420,6 +490,9 @@ let settings = {
 };
 let customCats = [];
 let scene = null;
+let presented = true;
+let previewIntersecting = true;
+let pendingInputs = [];
 let lastReminderKey = "";
 
 const reminder = new ReminderController((text) => {
@@ -429,6 +502,7 @@ const reminder = new ReminderController((text) => {
 });
 
 function syncReminder() {
+  if (previewMode) return;
   const key = `${settings.reminderEnabled}|${settings.reminderText}|${settings.reminderIntervalMinutes}|${settings.language}`;
   if (key === lastReminderKey) return;
   lastReminderKey = key;
@@ -452,11 +526,11 @@ function applyStreamBackdrop() {
 }
 
 function bindPointer() {
-  const canvas = stage.querySelector("canvas");
+  const canvas = stage.querySelector("canvas, img");
   if (!canvas) return;
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || previewMode) return;
     if (scene.pickHead(e.clientX, e.clientY)) return;
     void callHost("StartDrag").catch(() => {});
   });
@@ -467,51 +541,117 @@ function bindPointer() {
 }
 
 async function boot() {
-  try {
+  if (!previewMode) {
     const loaded = await callHost("GetSettings");
     if (loaded) settings = { ...settings, ...loaded };
-  } catch {}
-  try {
     const loadedCats = await callHost("GetCustomCats");
     if (Array.isArray(loadedCats)) customCats = loadedCats;
-  } catch {}
+  }
 
   applyStreamBackdrop();
-  scene = new SevenPawsPet(stage, sceneSettings(), customCats, (regions) => {
-    void callHost("SetHitRegions", regions).catch(() => {});
-  });
-  bindPointer();
+  createScene();
   syncReminder();
 
   document.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    void callHost("OpenSettings").catch(() => {});
+    if (!previewMode) void callHost("OpenSettings");
   });
 
-  onHost("cat-input", (payload) => scene.handleInput(payload));
-  onHost("cat-settings", (payload) => {
-    if (!payload) return;
-    settings = { ...settings, ...payload };
-    applyStreamBackdrop();
-    scene.applySettings(sceneSettings(), customCats);
-    syncReminder();
-  });
-  onHost("cat-cats", (payload) => {
-    if (!Array.isArray(payload)) return;
-    customCats = payload;
-    scene.applySettings(sceneSettings(), customCats);
-  });
-
-  window.addEventListener("resize", () => scene.refreshHitRegions());
-  window.addEventListener("pagehide", (event) => {
-    if (!event.persisted) {
-      reminder.stop();
-      scene.destroy();
+  onHost("cat-input", (payload) => {
+    if (presented && settings.visible !== false) scene?.handleInput(payload);
+    else {
+      pendingInputs.push({ payload, at: performance.now() });
+      if (pendingInputs.length > 16) pendingInputs.shift();
     }
   });
-
-  scene.refreshHitRegions();
-  void callHost("Ready").catch(() => {});
+  if (previewMode) new IntersectionObserver(([entry]) => {
+    previewIntersecting = entry.isIntersecting;
+    scene?.setPaused(!entry.isIntersecting || document.hidden);
+  }).observe(stage);
+  document.addEventListener("visibilitychange", () => {
+    if (previewMode) scene?.setPaused(document.hidden);
+  });
+  onHost("cat-visibility", (visible) => {
+    presented = visible;
+    if (!scene && visible) createScene();
+    scene?.setPaused(!visible);
+    if (visible) for (const input of pendingInputs) {
+      if (performance.now() - input.at < 250) scene?.handleInput(input.payload);
+    }
+    pendingInputs = [];
+  });
+  onHost("cat-settings", (payload) => applySettings(payload, customCats));
+  onHost("cat-cats", (payload) => {
+    if (Array.isArray(payload)) applySettings(settings, payload);
+  });
+  window.addEventListener("resize", () => { sizePreview(); scene?.refreshHitRegions(); });
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) { reminder.stop(); scene?.destroy(); }
+  });
+  if (!previewMode) await callHost("Ready");
+  window.mascotPreview = {
+    update: applySettings,
+    action: (action) => {
+      if (!scene) return;
+      if (action === "sleep") scene.api.fastForwardToSleep();
+      else if (action === "mouse") scene.api.mouseWheel(120);
+      else if (action === "wake") scene.clearInput();
+      else if (settings.appearance !== "image") {
+        const codes = ["KeyF", "KeyR", "KeyE", "KeyE", "KeyT", "KeyY", "KeyP", "KeyE"];
+        codes.forEach((code, index) => setTimeout(() => {
+          if (!scene) return;
+          if (settings.privacyMode) scene.api.tap(index % 2 ? "Left" : "Right");
+          else {
+            scene.handleInput({kind: "keyDown", code});
+            setTimeout(() => scene?.handleInput({kind: "keyUp", code}), 110);
+          }
+        }, index * 180));
+      }
+    },
+    state: () => scene?.api.state(),
+  };
 }
 
-void boot();
+function sizePreview() {
+  if (!previewMode) return;
+  const sizes = {"65": [660, 480], "98": [650, 520], "104": [740, 520]};
+  const [width, height] = sizes[settings.keyboardLayout] || sizes["65"];
+  const basis = Math.max(0.75, settings.scale);
+  const fit = Math.min(innerWidth / (width * basis), innerHeight / (height * basis));
+  stage.style.width = `${width * settings.scale * fit}px`;
+  stage.style.height = `${height * settings.scale * fit}px`;
+}
+
+function createScene() {
+  sizePreview();
+  if (!previewMode && (!presented || settings.visible === false)) return;
+  const create = appearanceFactories[settings.appearance || "7paws"];
+  if (!create) throw new Error("Unknown mascot appearance");
+  scene = create(stage, sceneSettings(), customCats, (regions) => {
+    if (!previewMode) void callHost("SetHitRegions", regions);
+  });
+  bindPointer();
+}
+
+function applySettings(next, cats) {
+  if (next.appearance && next.appearance !== settings.appearance) { scene?.destroy(); scene = null; }
+  settings = { ...settings, ...next };
+  customCats = cats;
+  applyStreamBackdrop();
+  sizePreview();
+  if (scene) scene.applySettings(sceneSettings(), customCats);
+  if (!previewMode && (!presented || settings.visible === false)) {
+    scene?.setPaused(true);
+  } else if (!scene) createScene();
+  else scene.setPaused(previewMode && (!previewIntersecting || document.hidden));
+  syncReminder();
+}
+
+void boot().catch((error) => {
+  console.error(error);
+  const message = document.createElement("div");
+  message.id = "error";
+  message.textContent = `吉祥物加载失败：${error.message}`;
+  document.body.appendChild(message);
+  if (!previewMode) void callHost("RendererFailed", error.message);
+});

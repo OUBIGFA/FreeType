@@ -119,6 +119,10 @@ func TestWindowsGlobalShortcutProbe(t *testing.T) {
 // The mygo event loop must run on the process's initial thread. A child owns a
 // private desktop, so the test can send the tray notification without Explorer.
 func TestMain(m *testing.M) {
+	if os.Getenv("FREETYPE_TEST_MASCOT_SETTINGS_CHILD") == "1" {
+		runMascotSettingsTestMain(m)
+		return
+	}
 	if os.Getenv("FREETYPE_TEST_TRAY_CHILD") != "1" {
 		os.Exit(m.Run())
 	}

@@ -24,12 +24,13 @@ var pages = []struct {
 	{"common", "常用语", &icons.common},
 	{"learned", "学到的词", &icons.learned},
 	{"stats", "输入统计", &icons.stats},
-	{"mascot", "吉祥物", &icons.mascot},
 	{"sync", "数据与同步", &icons.sync},
+	{"mascot", "吉祥物", &icons.mascot},
 	{"about", "关于", &icons.about},
 }
 
 func (s *settings) view(c *ui.Context) {
+	s.syncMascotPreview()
 	c.SetTheme(settingsTheme(c))
 	if s.notice != "" {
 		c.Toast(s.notice)

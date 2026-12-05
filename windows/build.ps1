@@ -366,7 +366,12 @@ if (-not $SkipTests) {
     # Exercise the new settings action against this build, with a separate pipe,
     # data directory and no desktop UI; never restart the installed service.
     $env:FREETYPE_TEST_SERVER = Join-Path $Root 'target\release\FreeTypeServer.exe'
-    Invoke-Native go @('test', '-run', '^(TestRestartRealServicePreservesDataAndChangesProcess|TestRealSettingsArchiveAndSingleDictionaryReplacement)$', '.') $AppDir
+    Invoke-Native go @('test', '-run', '^(TestRestartRealServicePreservesDataAndChangesProcess|TestRealSettingsArchiveAndSingleDictionaryReplacement|TestMascotLoadKeepsRealServiceResponsive)$', '.') $AppDir
+    $env:FREETYPE_TEST_MASCOT_EXE = Join-Path $Stage 'FreeType.exe'
+    $env:FREETYPE_TEST_MASCOT_DATA = Join-Path $Scratch 'mascot-geometry'
+    Invoke-Native cargo @('test', '--locked', '-p', 'freetype-tsf', '--lib', 'mascot_follows_real', '--', '--nocapture', '--test-threads=1')
+    Remove-Item Env:FREETYPE_TEST_MASCOT_EXE
+    Remove-Item Env:FREETYPE_TEST_MASCOT_DATA
     Remove-Item Env:FREETYPE_TEST_SERVER
     Invoke-Native python @('-X', 'utf8', '-m', 'unittest', 'discover', '-s', 'tests/windows', '-v')
 }

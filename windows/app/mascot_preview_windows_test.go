@@ -1,0 +1,204 @@
+package main
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
+	"github.com/oubigfa/freetype/windows/app/mascot"
+)
+
+func runMascotSettingsTestMain(tests *testing.M) {
+	mygo.SetFrontend(mascot.WebFS())
+	mygo.App.OnWindowAllClosed(func() {})
+	code := 1
+	mygo.App.WhenReady(func() { go func() { code = tests.Run(); mygo.App.Quit() }() })
+	if err := mygo.App.Run(); err != nil {
+		panic(err)
+	}
+	os.Exit(code)
+}
+
+func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
+	if os.Getenv("FREETYPE_TEST_MASCOT_SETTINGS_CHILD") != "1" {
+		child := exec.Command(os.Args[0], "-test.run=^TestMascotLivePreviewOnPrivateDesktop$", "-test.v")
+		child.Env = append(os.Environ(), "FREETYPE_TEST_MASCOT_SETTINGS_CHILD=1")
+		desktoptest.Run(t, child)
+		return
+	}
+	var state *settings
+	var win *mygo.Window
+	mygo.RunOnMain(func() {
+		state, _ = newTestSettings()
+		state.mascotDataDir = filepath.Join(os.Getenv("APPDATA"), "mascot")
+		state.page = "mascot"
+		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mascot preview test", Width: 1000, Height: 780, Content: ui.View(state.view)})
+		state.apply = func(fn func()) { win.Update(fn) }
+		state.mascotPreviewWindow = win
+		win.Invalidate()
+	})
+	defer win.Destroy()
+	var view *mygo.WebView
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		mygo.RunOnMain(func() {
+			if state.mascotPreviewReady {
+				view = state.mascotPreview
+			}
+		})
+		if view != nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if view == nil {
+		t.Fatal("preview webview did not load")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	result, err := view.Page().EvalContext(ctx, `new Promise((resolve,reject) => { const start = Date.now(); const check = () => { if (window.mascotPreviewVersion) resolve(true); else if (Date.now()-start>10000) reject(new Error('preview settings missing')); else setTimeout(check,30); }; check(); })`)
+	if err != nil || result != true {
+		t.Fatalf("preview: %v %v", result, err)
+	}
+	mygo.RunOnMain(func() {
+		win.Update(func() { next := state.mascotSettings; next.OutlineWidth = 4; state.saveMascotSettings(next) })
+	})
+	result, err = view.Page().EvalContext(ctx, `new Promise(resolve => { const check = () => getComputedStyle(document.querySelector('canvas')).filter.includes('4px') ? resolve(true) : setTimeout(check,30); check(); })`)
+	if err != nil || result != true {
+		t.Fatalf("live outline: %v %v", result, err)
+	}
+	mygo.RunOnMain(func() { win.Update(func() { state.locateSetting(setting("mascot/显示按键字母")) }) })
+	result, err = view.Page().EvalContext(ctx, `new Promise(resolve=>setTimeout(()=>resolve(!document.hidden && document.querySelector('canvas').getBoundingClientRect().height>0),100))`)
+	if err != nil || result != true {
+		t.Fatalf("preview disappeared while scrolling to settings: %v %v", result, err)
+	}
+	_, err = view.Page().EvalContext(ctx, `window.mascotPreview.action('typing')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" {
+		png, err := win.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "settings-preview.png"), png, 0644); err != nil {
+			t.Fatal(err)
+		}
+		png, err = view.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "preview-content.png"), png, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mygo.RunOnMain(func() { win.Update(func() { state.page = "general" }) })
+	deadline = time.Now().Add(2 * time.Second)
+	for !view.IsDestroyed() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !view.IsDestroyed() {
+		t.Fatal("leaving mascot settings retained preview")
+	}
+}
+
+func TestMascotLoadKeepsRealServiceResponsive(t *testing.T) {
+	if os.Getenv("FREETYPE_TEST_MASCOT_SETTINGS_CHILD") != "1" {
+		if os.Getenv("FREETYPE_TEST_SERVER") == "" {
+			t.Skip("requires built service")
+		}
+		child := exec.Command(os.Args[0], "-test.run=^TestMascotLoadKeepsRealServiceResponsive$", "-test.v")
+		child.Env = append(os.Environ(), "FREETYPE_TEST_MASCOT_SETTINGS_CHILD=1")
+		desktoptest.Run(t, child)
+		return
+	}
+	client, _ := isolatedService(t)
+	if _, err := client.Call(op("hello", "session", true, "app", "mascot-latency.exe")); err != nil {
+		t.Fatal(err)
+	}
+	measure := func() []time.Duration {
+		var samples []time.Duration
+		for count := 0; count < 80; count++ {
+			for _, letter := range "nihao " {
+				start := time.Now()
+				_, err := client.Call(op("key", "key", map[string]any{"keysym": int(letter), "modifiers": 0, "test": false}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				samples = append(samples, time.Since(start))
+			}
+		}
+		return samples
+	}
+	measure()
+	baseline := measure()
+	var win *mygo.Window
+	ready := make(chan struct{})
+	mygo.RunOnMain(func() {
+		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mascot load test", URL: "/index.html?preview", Width: 660, Height: 480})
+		win.Page().OnDOMReady(func() { close(ready) })
+	})
+	defer win.Destroy()
+	select {
+	case <-ready:
+	case <-time.After(20 * time.Second):
+		t.Fatal("load test page did not load")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	_, err := win.Page().EvalContext(ctx, `new Promise(resolve => { const check=()=> { if(window.mascotPreview) { window.mascotPreview.action('typing'); window.mascotLoadTimer=setInterval(()=>window.mascotPreview.action('typing'),1600); resolve(true); } else setTimeout(check,30); }; check(); })`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := measure()
+	activeBefore := desktoptest.Resources(t)
+	started := time.Now()
+	time.Sleep(2 * time.Second)
+	activeAfter := desktoptest.Resources(t)
+	t.Logf("animation resource sample: %d processes; working set %.1f MiB; private %.1f MiB; CPU %.2f%% of one core", activeAfter.Processes, float64(activeAfter.WorkingSet)/(1<<20), float64(activeAfter.PrivateBytes)/(1<<20), float64(activeAfter.CPU-activeBefore.CPU)/float64(time.Since(started))*100)
+	p95 := func(values []time.Duration) time.Duration { slices.Sort(values); return values[(len(values)-1)*95/100] }
+	before, after := p95(baseline), p95(busy)
+	t.Logf("real service, %d keys per sample: mascot off P95=%v; animation active P95=%v", len(baseline), before, after)
+	if after > max(10*time.Millisecond, 3*before) {
+		t.Fatalf("typing latency increased: %v -> %v", before, after)
+	}
+	if executable := os.Getenv("FREETYPE_TEST_MASCOT_EXE"); executable != "" {
+		win.Destroy()
+		data := filepath.Join(os.Getenv("APPDATA"), "production-mascot")
+		preferences := mascot.DefaultSettings()
+		preferences.Enabled = true
+		preferences.PurrPet = false
+		if err := mascot.SaveSettings(data, preferences); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command(executable, "--mascot", "--data-dir", data, "--parent-pid", strconv.Itoa(os.Getpid()))
+		command.Env = append(os.Environ(), "WEBVIEW2_USER_DATA_FOLDER="+filepath.Join(data, "webview2"))
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { mascot.SignalStop(data); command.Wait() }()
+		time.Sleep(3 * time.Second)
+		for _, state := range []string{"idle", "hidden"} {
+			if state == "hidden" {
+				preferences.Visible = false
+				if err := mascot.SaveSettings(data, preferences); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+			}
+			before := desktoptest.ProcessResources(t, uint32(command.Process.Pid))
+			start := time.Now()
+			time.Sleep(3 * time.Second)
+			after := desktoptest.ProcessResources(t, uint32(command.Process.Pid))
+			t.Logf("packaged mascot %s: %d processes; working set %.1f MiB; private %.1f MiB; CPU %.2f%% of one core", state, after.Processes, float64(after.WorkingSet)/(1<<20), float64(after.PrivateBytes)/(1<<20), float64(after.CPU-before.CPU)/float64(time.Since(start))*100)
+		}
+	}
+}

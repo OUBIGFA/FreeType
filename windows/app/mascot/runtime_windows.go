@@ -41,6 +41,7 @@ var (
 	evCatInput      *mygo.Event[CatInput]
 	evCatSettings   *mygo.Event[Settings]
 	evCatCats       *mygo.Event[[]CustomCat]
+	evCatVisibility *mygo.Event[bool]
 	evReminderPopup *mygo.Event[string]
 )
 
@@ -49,6 +50,7 @@ func initEvents() {
 		evCatInput = mygo.NewEvent[CatInput]("cat-input")
 		evCatSettings = mygo.NewEvent[Settings]("cat-settings")
 		evCatCats = mygo.NewEvent[[]CustomCat]("cat-cats")
+		evCatVisibility = mygo.NewEvent[bool]("cat-visibility")
 		evReminderPopup = mygo.NewEvent[string]("reminder-bubble")
 	})
 }
@@ -107,6 +109,17 @@ func RunProcess(opts RunOptions) error {
 	if opts.DataDir == "" {
 		opts.DataDir = DefaultDataDir()
 	}
+	if settings, ok := TryLoadSettings(opts.DataDir); !ok || !settings.Enabled {
+		return nil
+	}
+	if err := windows.SetPriorityClass(windows.CurrentProcess(), windows.BELOW_NORMAL_PRIORITY_CLASS); err != nil {
+		return err
+	}
+	if os.Getenv("WEBVIEW2_USER_DATA_FOLDER") == "" {
+		if err := os.Setenv("WEBVIEW2_USER_DATA_FOLDER", filepath.Join(opts.DataDir, "webview2")); err != nil {
+			return err
+		}
+	}
 	if opts.WaitPID != 0 {
 		WaitForProcessExit(opts.WaitPID, 10*time.Second)
 	}
@@ -137,6 +150,8 @@ func RunProcess(opts RunOptions) error {
 	mygo.App.OnWindowAllClosed(func() {})
 
 	var listener *RawInputListener
+	inputs := make(chan CatInput, 64)
+	var overflow atomic.Bool
 	stopCh := make(chan struct{})
 	var stopOnce sync.Once
 	shutdown := func() {
@@ -157,13 +172,29 @@ func RunProcess(opts RunOptions) error {
 
 	mygo.App.WhenReady(func() {
 		host.createMainWindow()
+		stopFollowing := host.startFollowing(stopCh)
+		mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { stopFollowing() })
+		go func() {
+			for {
+				select {
+				case <-stopCh:
+					return
+				case input := <-inputs:
+					if overflow.Swap(false) {
+						_ = evCatInput.Emit(host.win, CatInput{Kind: "reset"})
+					}
+					_ = evCatInput.Emit(host.win, input)
+				}
+			}
+		}()
 
 		listener = StartRawInputListener(
 			func(in CatInput) {
-				if host.win == nil || host.win.IsDestroyed() {
-					return
+				select {
+				case inputs <- in:
+				default:
+					overflow.Store(true)
 				}
-				_ = evCatInput.Emit(host.win, in)
 			},
 			func() bool {
 				host.mu.Lock()
@@ -171,7 +202,8 @@ func RunProcess(opts RunOptions) error {
 				return host.settings.PrivacyMode
 			},
 			func() bool {
-				return host.isVisible.Load()
+				settings := host.GetSettings()
+				return settings.Visible
 			},
 			func() (int, int, int, int, bool) {
 				return windowPhysicalRect(host.hwnd.Load())
@@ -179,6 +211,16 @@ func RunProcess(opts RunOptions) error {
 		)
 
 		go host.watchAltKeyLoop(stopCh)
+		go func() {
+			select {
+			case err := <-listener.ready:
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					shutdown()
+				}
+			case <-stopCh:
+			}
+		}()
 		go host.watchZOrderLoop(stopCh)
 		go host.watchFilesLoop(stopCh, shutdown)
 		go watchStopSignals(stopEvent, opts.ParentPID, stopCh, shutdown)
@@ -191,6 +233,11 @@ func RunProcess(opts RunOptions) error {
 			listener.Stop()
 		}
 	})
+	if err == nil {
+		host.mu.Lock()
+		err = host.rendererError
+		host.mu.Unlock()
+	}
 	return err
 }
 
@@ -236,11 +283,16 @@ type mascotHost struct {
 	lastSettingsT fileStamp
 	lastCatsT     fileStamp
 
-	win         *mygo.Window
-	reminderWin *mygo.Window
-	hwnd        atomic.Uintptr
-	isVisible   atomic.Bool
-	dragging    atomic.Bool
+	win              *mygo.Window
+	reminderWin      *mygo.Window
+	hwnd             atomic.Uintptr
+	isVisible        atomic.Bool
+	dragging         atomic.Bool
+	candidate        atomic.Uintptr
+	following        atomic.Bool
+	placementChanged chan struct{}
+	rendererReady    atomic.Bool
+	rendererError    error
 }
 
 type fileStamp struct {
@@ -269,7 +321,7 @@ func newMascotHost(dataDir string) *mascotHost {
 		lastSettingsT: readFileStamp(SettingsPath(dataDir)),
 		lastCatsT:     readFileStamp(CatsPath(dataDir)),
 	}
-	h.isVisible.Store(s.Visible)
+	h.isVisible.Store(false)
 	return h
 }
 
@@ -298,14 +350,11 @@ func (h *mascotHost) createMainWindow() {
 	})
 	h.win = win
 	h.hwnd.Store(win.NativeHandle())
+	preventActivation(win.NativeHandle())
 
 	// Apply initial position in DIPs (either persisted position clamped to work area, or bottom-right).
 	h.placeInitialWindow(s)
 	h.applyInputRegionsLocked()
-	if s.Visible {
-		win.ShowInactive()
-		h.isVisible.Store(true)
-	}
 }
 
 func (h *mascotHost) placeInitialWindow(s Settings) {
@@ -318,7 +367,8 @@ func (h *mascotHost) placeInitialWindow(s Settings) {
 		sf = 1.0
 	}
 	if s.X != nil && s.Y != nil {
-		mx, my, mw, mh := primaryMonitorArea()
+		procSetWindowPos.Call(h.hwnd.Load(), 0, uintptr(*s.X), uintptr(*s.Y), 0, 0, swpNoSize|swpNoActivate|0x0004)
+		mx, my, mw, mh, _ := monitorWorkAreaForWindow(h.hwnd.Load())
 		pw := int(math.Round(float64(w) * sf))
 		ph := int(math.Round(float64(ht) * sf))
 		cx := clampInt(*s.X, mx, max(mx, mx+mw-pw))
@@ -436,7 +486,7 @@ func (h *mascotHost) watchZOrderLoop(stopCh <-chan struct{}) {
 		case <-stopCh:
 			return
 		case <-ticker.C:
-			if !h.isVisible.Load() || h.dragging.Load() {
+			if !h.isVisible.Load() || h.dragging.Load() || inputWindowVisible() || settingsWindowForeground() {
 				continue
 			}
 			h.mu.Lock()
@@ -521,10 +571,6 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 	prev := h.settings
 	// If the settings file explicitly cleared X/Y (reset position), honour it; otherwise keep live drag coords.
 	resetPos := disk.X == nil && disk.Y == nil && (prev.X != nil || prev.Y != nil)
-	if !resetPos {
-		disk.X = prev.X
-		disk.Y = prev.Y
-	}
 	// Fallback to tuxedo if coat was deleted.
 	if !IsBuiltinCoat(disk.Coat) {
 		found := false
@@ -545,15 +591,6 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 		if h.win == nil {
 			return
 		}
-		if disk.Visible != prev.Visible {
-			if disk.Visible {
-				h.win.ShowInactive()
-				h.isVisible.Store(true)
-			} else {
-				h.win.Hide()
-				h.isVisible.Store(false)
-			}
-		}
 		if disk.AlwaysOnTop != prev.AlwaysOnTop {
 			h.win.SetAlwaysOnTop(disk.AlwaysOnTop)
 		}
@@ -567,6 +604,7 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 			h.applyInputRegionsLocked()
 		}
 		_ = evCatSettings.Emit(h.win, disk)
+		h.applyPlacement()
 	})
 	return false
 }
@@ -585,9 +623,24 @@ func (h *mascotHost) GetCustomCats() []CustomCat {
 	return append([]CustomCat(nil), h.customCats...)
 }
 
+func (h *mascotHost) GetImageSource(name string) (string, error) {
+	return ImageSource(h.dataDir, name)
+}
+
+func (h *mascotHost) RendererFailed(message string) {
+	h.mu.Lock()
+	h.rendererError = fmt.Errorf("吉祥物加载失败：%s", message)
+	h.mu.Unlock()
+	mygo.App.Quit()
+}
+
 func (h *mascotHost) Ready() {
 	mygo.RunOnMain(func() {
+		h.rendererReady.Store(true)
+		preventActivation(h.hwnd.Load())
 		h.applyInputRegionsLocked()
+		h.applyPlacement()
+		_ = evCatVisibility.Emit(h.win, h.isVisible.Load())
 	})
 }
 
@@ -626,21 +679,15 @@ func (h *mascotHost) StartDrag() {
 		procReleaseCapture.Call()
 		procSendMessageW.Call(hwnd, wmNCLButtonDown, htCaption, 0)
 	})
-	h.dragging.Store(false)
-
 	if x, y, _, _, ok := windowPhysicalRect(hwnd); ok {
-		h.mu.Lock()
-		xv, yv := x, y
-		h.settings.X = &xv
-		h.settings.Y = &yv
-		copySettings := h.settings
-		h.mu.Unlock()
-		if err := SaveSettings(h.dataDir, copySettings); err == nil {
-			h.mu.Lock()
-			h.lastSettingsT = readFileStamp(SettingsPath(h.dataDir))
-			h.mu.Unlock()
+		err := h.saveDraggedPosition(x, y)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
 		}
 	}
+	h.checkSettingsReload()
+	h.dragging.Store(false)
+	mygo.RunOnMain(h.applyPlacement)
 }
 
 func (h *mascotHost) OpenSettings() {
@@ -681,6 +728,7 @@ func (h *mascotHost) ShowReminderBubble(text string) {
 			Hidden:            true,
 			Page:              mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		})
+		preventActivation(h.reminderWin.NativeHandle())
 	})
 }
 
@@ -695,6 +743,8 @@ func (h *mascotHost) ShowReminderBubbleReady(cardHeight float64) {
 		if h.reminderWin == nil || h.reminderWin.IsDestroyed() {
 			return
 		}
+		h.reminderWin.SetSize(bubbleWidthDIP, int(math.Ceil(cardHeight))+32)
+		preventActivation(h.reminderWin.NativeHandle())
 		hwnd := h.hwnd.Load()
 		petX, petY, petW, petH, ok := windowPhysicalRect(hwnd)
 		if ok {

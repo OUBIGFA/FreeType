@@ -27,11 +27,75 @@ body {
   inset: 0;
 }
 
-#stage canvas {
+#stage canvas,
+#stage img {
   display: block;
   width: 100%;
   height: 100%;
   outline: none;
+  filter: var(--mascot-outline) !important;
+  object-fit: contain;
+}
+
+.zzz {
+  position: fixed;
+  z-index: 12;
+  display: none;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  color: #f7e6a8;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-shadow: 0 2px 0 rgba(30, 24, 10, 0.22), 1px 0 0 rgba(30, 24, 10, 0.12);
+}
+
+.zzz span {
+  display: inline-block;
+  animation: zzzFloat 2.4s ease-in-out infinite;
+}
+
+.zzz span:nth-child(2) { font-size: 0.8em; animation-delay: 0.45s; }
+.zzz span:nth-child(3) { font-size: 0.65em; animation-delay: 0.9s; }
+
+@keyframes zzzFloat {
+  0%, 100% { opacity: 0.55; transform: translate(0, 0); }
+  50% { opacity: 1; transform: translate(2px, -8px); }
+}
+
+.chip {
+  position: fixed;
+  z-index: 14;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  padding: 2px 7px;
+  border: 1px solid rgba(20, 20, 18, 0.12);
+  border-radius: 7px;
+  background: #fffdf6;
+  color: #22211d;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.14);
+  animation: chipRise 0.78s ease-out forwards;
+}
+
+@keyframes chipRise {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -150%) scale(0.98); }
+}
+
+body.preview #stage {
+  left: 50%;
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+
+#error {
+  padding: 20px;
+  color: #b42318;
 }
 
 body.stream-green-screen {

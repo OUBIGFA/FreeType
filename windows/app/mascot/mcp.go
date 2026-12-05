@@ -85,7 +85,7 @@ func HandleMCPRequest(dataDir, version string, req map[string]any) map[string]an
 	case "tools/list":
 		res = map[string]any{"tools": mcpToolDefinitions()}
 	case "tools/call":
-		if settings, ok := TryLoadSettings(dataDir); ok && !settings.MCPEnabled {
+		if settings, ok := TryLoadSettings(dataDir); !ok || !settings.MCPEnabled {
 			return map[string]any{
 				"jsonrpc": "2.0",
 				"id":      id,
@@ -175,9 +175,7 @@ func executeMCPTool(dataDir, name string, args map[string]any) map[string]any {
 			activate = v
 		}
 		if activate {
-			settings := LoadSettings(dataDir)
-			settings.Coat = saved.ID
-			if err := SaveSettings(dataDir, settings); err != nil {
+			if _, err := UpdateSettings(dataDir, func(settings *Settings) { settings.Coat = saved.ID; settings.Appearance = "7paws" }); err != nil {
 				return mcpErrText(fmt.Sprintf("Saved cat but failed to activate: %v", err))
 			}
 		}
@@ -204,9 +202,7 @@ func executeMCPTool(dataDir, name string, args map[string]any) map[string]any {
 		if !found {
 			return mcpErrText(fmt.Sprintf("Cat '%s' not found. Available ids: %v", id, known))
 		}
-		settings := LoadSettings(dataDir)
-		settings.Coat = id
-		if err := SaveSettings(dataDir, settings); err != nil {
+		if _, err := UpdateSettings(dataDir, func(settings *Settings) { settings.Coat = id; settings.Appearance = "7paws" }); err != nil {
 			return mcpErrText(fmt.Sprintf("Failed to switch cat: %v", err))
 		}
 		return mcpOKText(map[string]any{"status": "switched", "activeCatId": id})
@@ -227,10 +223,13 @@ func executeMCPTool(dataDir, name string, args map[string]any) map[string]any {
 		if !removed {
 			return mcpErrText(fmt.Sprintf("No custom cat with id '%s'.", id))
 		}
-		settings := LoadSettings(dataDir)
-		if settings.Coat == id {
-			settings.Coat = "tuxedo"
-			_ = SaveSettings(dataDir, settings)
+		settings, err := UpdateSettings(dataDir, func(settings *Settings) {
+			if settings.Coat == id {
+				settings.Coat = "tuxedo"
+			}
+		})
+		if err != nil {
+			return mcpErrText(fmt.Sprintf("Deleted cat but failed to switch: %v", err))
 		}
 		return mcpOKText(map[string]any{"status": "deleted", "id": id, "activeCatId": settings.Coat})
 	default:

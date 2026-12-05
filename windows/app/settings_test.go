@@ -178,6 +178,7 @@ func newTestSettings() (*settings, *fakeBackend) {
 	s := newSettings(b, "0.0.1")
 	s.inline = true
 	s.mascotSettings = mascot.DefaultSettings()
+	s.mascotSavedSettings = s.mascotSettings
 	s.mascotCats = []mascot.CustomCat{}
 	s.mascotMCPClient = mascot.MCPClients[0].ID
 	s.mascotCommandPath = `C:\Program Files\FreeType\FreeType.exe`

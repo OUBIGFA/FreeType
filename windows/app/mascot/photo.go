@@ -29,6 +29,13 @@ func ExtractColorsFromPhoto(path string) (PhotoPalette, error) {
 		return PhotoPalette{}, fmt.Errorf("无法打开图片：%w", err)
 	}
 	defer file.Close()
+	config, _, err := image.DecodeConfig(file)
+	if err != nil || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 40_000_000 {
+		return PhotoPalette{}, fmt.Errorf("图片无法读取或超过 4000 万像素；请缩小后重试")
+	}
+	if _, err := file.Seek(0, 0); err != nil {
+		return PhotoPalette{}, err
+	}
 
 	src, _, err := image.Decode(file)
 	if err != nil {
@@ -50,6 +57,7 @@ func ExtractColorsFromImage(src image.Image) (PhotoPalette, error) {
 	if height < 16 {
 		height = 16
 	}
+	height = min(height, 192)
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.BiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
 

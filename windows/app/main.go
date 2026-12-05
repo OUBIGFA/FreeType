@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -39,8 +40,9 @@ type app struct {
 	syncer      *autoSync
 	syncError   string
 	// 吉祥物：默认关闭，开启时由独立子进程承载，避免占用主进程资源或影响打字。
-	mascot        *mascot.Manager
-	mascotEnabled bool
+	mascot         *mascot.Manager
+	mascotEnabled  bool
+	mascotLanguage string
 	// 图像只在外观改变时载入；窗口关闭后仍保留，供托盘及新窗口继续使用。
 	iconConfig         Config
 	iconLogo, iconTray []byte
@@ -234,6 +236,7 @@ func (a *app) openSettingsPage(page string) {
 		}
 	})
 	a.win, a.settings = win, s
+	s.mascotPreviewWindow = win
 	if err := a.setBrandIcon(a.iconConfig); err != nil {
 		s.notice = "更新图标失败：" + err.Error()
 	} else if err := win.SetIcon(a.iconLogo); err != nil {
@@ -302,10 +305,12 @@ func (a *app) makeTray() {
 }
 
 func (a *app) applyMascotSettings(next mascot.Settings) {
+	languageChanged := a.mascotLanguage != next.Language
+	a.mascotLanguage = next.Language
 	if a.mascot != nil {
 		go a.mascot.Sync(next)
 	}
-	if a.mascotEnabled != next.Enabled {
+	if a.mascotEnabled != next.Enabled || languageChanged {
 		a.mascotEnabled = next.Enabled
 		if a.tray != nil {
 			a.tray.SetMenu(a.trayMenu())
@@ -365,7 +370,13 @@ func main() {
 		log.Fatal(err)
 	}
 	a := &app{client: client, iconConfig: defaultConfig()}
+	var mascotClosing atomic.Bool
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { mascotClosing.Store(true) })
+	mygo.SetFrontend(mascot.WebFS())
 	a.mascot = mascot.NewManager("", func(status mascot.RuntimeStatus) {
+		if mascotClosing.Load() {
+			return
+		}
 		mygo.RunOnMain(func() {
 			if a.settings != nil && a.win != nil {
 				st := a.settings
@@ -375,11 +386,12 @@ func main() {
 	})
 	initialMascot := mascot.LoadSettings(a.mascot.DataDir())
 	a.mascotEnabled = initialMascot.Enabled
+	a.mascotLanguage = initialMascot.Language
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) { a.handleLaunch(args) })
 	// 关掉设置窗口后托盘图标还在
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.WhenReady(func() {
-		if initialMascot.Enabled {
+		if initialMascot.Enabled && (initialMascot.Autostart || !slices.Contains(os.Args, "--background")) {
 			go a.mascot.Sync(initialMascot)
 		}
 		a.resources, _ = mygo.App.Path(mygo.PathResources)

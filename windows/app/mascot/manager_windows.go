@@ -24,12 +24,14 @@ type RuntimeStatus struct {
 // Manager owns the lifecycle of the optional FreeType.exe --mascot subprocess.
 // When the mascot is disabled, zero processes, WebView2 runtimes, or hooks exist.
 type Manager struct {
-	dataDir  string
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	elevated bool
-	lastErr  string
-	onChange func(RuntimeStatus)
+	dataDir   string
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	done      chan struct{}
+	operation sync.Mutex
+	elevated  bool
+	lastErr   string
+	onChange  func(RuntimeStatus)
 }
 
 func NewManager(dataDir string, onChange func(RuntimeStatus)) *Manager {
@@ -54,7 +56,7 @@ func (m *Manager) Status() RuntimeStatus {
 }
 
 func (m *Manager) isRunningLocked() bool {
-	if m.cmd != nil && m.cmd.Process != nil && m.cmd.ProcessState == nil {
+	if m.cmd != nil && m.cmd.Process != nil {
 		return true
 	}
 	return IsRunning(m.dataDir)
@@ -68,8 +70,11 @@ func (m *Manager) notify() {
 
 // Sync reconciles the running mascot subprocess with settings.Enabled and settings.RunAsAdmin.
 func (m *Manager) Sync(settings Settings) {
+	m.operation.Lock()
+	defer m.operation.Unlock()
+	settings = LoadSettings(m.dataDir)
 	if !settings.Enabled {
-		m.Stop()
+		m.stop()
 		return
 	}
 	m.mu.Lock()
@@ -83,14 +88,22 @@ func (m *Manager) Sync(settings Settings) {
 
 // RestartAsAdmin stops the current mascot subprocess and relaunches it elevated via UAC.
 func (m *Manager) RestartAsAdmin() error {
+	m.operation.Lock()
+	defer m.operation.Unlock()
 	m.mu.Lock()
 	var oldPID uint32
 	if m.cmd != nil && m.cmd.Process != nil {
 		oldPID = uint32(m.cmd.Process.Pid)
 	}
 	m.mu.Unlock()
-	m.Stop()
-	return m.start(true, oldPID)
+	if oldPID == 0 {
+		return fmt.Errorf("当前吉祥物进程无法进行管理员重启；请关闭后重新启用")
+	}
+	if err := m.start(true, oldPID); err != nil {
+		return err
+	}
+	SignalStop(m.dataDir)
+	return nil
 }
 
 func (m *Manager) start(asAdmin bool, waitPID uint32) error {
@@ -145,6 +158,8 @@ func (m *Manager) start(asAdmin bool, waitPID uint32) error {
 	}
 	m.mu.Lock()
 	m.cmd = cmd
+	done := make(chan struct{})
+	m.done = done
 	m.elevated = false
 	m.lastErr = ""
 	m.mu.Unlock()
@@ -152,6 +167,7 @@ func (m *Manager) start(asAdmin bool, waitPID uint32) error {
 
 	go func(started *exec.Cmd) {
 		err := started.Wait()
+		close(done)
 		m.mu.Lock()
 		if m.cmd == started {
 			m.cmd = nil
@@ -168,20 +184,23 @@ func (m *Manager) start(asAdmin bool, waitPID uint32) error {
 
 // Stop signals the mascot subprocess to exit cleanly and releases all resources.
 func (m *Manager) Stop() {
+	m.operation.Lock()
+	defer m.operation.Unlock()
+	m.stop()
+}
+
+func (m *Manager) stop() {
 	SignalStop(m.dataDir)
 	m.mu.Lock()
 	cmd := m.cmd
+	done := m.done
 	m.cmd = nil
+	m.done = nil
 	m.elevated = false
 	m.lastErr = ""
 	m.mu.Unlock()
 
 	if cmd != nil && cmd.Process != nil {
-		done := make(chan struct{})
-		go func() {
-			_, _ = cmd.Process.Wait()
-			close(done)
-		}()
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):

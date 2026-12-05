@@ -20,12 +20,13 @@ const (
 	space3 float32 = 12
 	space4 float32 = 16
 	// Keep the full overlay scrollbar hit area clear of text and controls.
-	scrollGutter         = space4
-	space5       float32 = 20
-	space6       float32 = 24
-	space8       float32 = 32
-	space10      float32 = 40
-	space12      float32 = 48
+	scrollGutter                = space4
+	space5              float32 = 20
+	space6              float32 = 24
+	space8              float32 = 32
+	space10             float32 = 40
+	space12             float32 = 48
+	mascotPreviewHeight float32 = 280
 
 	// 小控件（按钮、输入框、导航项、键帽）与分组面板的圆角。
 	controlRadius float32 = 8

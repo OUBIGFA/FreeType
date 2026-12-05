@@ -95,11 +95,20 @@ var MCPClients = []MCPClient{
 // Field names match 7paws's camelCase JSON schema, plus Enabled/Visible for FreeType integration.
 type Settings struct {
 	Enabled                 bool    `json:"enabled"`
+	Autostart               bool    `json:"autostart"`
+	Appearance              string  `json:"appearance"`
+	ImageFile               string  `json:"imageFile"`
+	DisplayMode             string  `json:"displayMode"`
+	FollowCorner            string  `json:"followCorner"`
+	FollowDistance          int     `json:"followDistance"`
+	FollowOffsetX           int     `json:"followOffsetX"`
+	FollowOffsetY           int     `json:"followOffsetY"`
 	Visible                 bool    `json:"visible"`
 	X                       *int    `json:"x"`
 	Y                       *int    `json:"y"`
 	Scale                   float64 `json:"scale"`
 	Opacity                 float64 `json:"opacity"`
+	OutlineWidth            float64 `json:"outlineWidth"`
 	AlwaysOnTop             bool    `json:"alwaysOnTop"`
 	ClickThroughLocked      bool    `json:"clickThroughLocked"`
 	PurrPet                 bool    `json:"purrPet"`
@@ -127,11 +136,17 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Enabled:                 false,
+		Autostart:               true,
+		Appearance:              "7paws",
+		DisplayMode:             "resident",
+		FollowCorner:            "top-right",
+		FollowDistance:          12,
 		Visible:                 true,
 		X:                       nil,
 		Y:                       nil,
 		Scale:                   0.6,
 		Opacity:                 1.0,
+		OutlineWidth:            1.0,
 		AlwaysOnTop:             true,
 		ClickThroughLocked:      false,
 		PurrPet:                 true,
@@ -157,6 +172,27 @@ func DefaultSettings() Settings {
 
 // Sanitized clamps and normalizes every field so corrupted JSON cannot break the renderer.
 func (s Settings) Sanitized() Settings {
+	knownAppearance := false
+	for _, appearance := range Appearances {
+		if appearance.ID == s.Appearance {
+			knownAppearance = true
+			break
+		}
+	}
+	if !knownAppearance {
+		s.Appearance = "7paws"
+	}
+	if s.DisplayMode != "candidate" && s.DisplayMode != "both" {
+		s.DisplayMode = "resident"
+	}
+	switch s.FollowCorner {
+	case "top-left", "top-right", "bottom-left", "bottom-right":
+	default:
+		s.FollowCorner = "top-right"
+	}
+	s.FollowDistance = clampInt(s.FollowDistance, 0, 240)
+	s.FollowOffsetX = clampInt(s.FollowOffsetX, -4096, 4096)
+	s.FollowOffsetY = clampInt(s.FollowOffsetY, -4096, 4096)
 	if math.IsNaN(s.Scale) || math.IsInf(s.Scale, 0) {
 		s.Scale = 0.6
 	}
@@ -166,6 +202,9 @@ func (s Settings) Sanitized() Settings {
 		s.Opacity = 1.0
 	}
 	s.Opacity = math.Max(0.1, math.Min(1.0, s.Opacity))
+	s.OutlineWidth = clampFloat(s.OutlineWidth, 0, 6, 1)
+	reminder := []rune(strings.TrimSpace(s.ReminderText))
+	s.ReminderText = string(reminder[:min(120, len(reminder))])
 
 	switch s.KeyboardLayout {
 	case "65", "98", "104":
@@ -270,6 +309,10 @@ func TryLoadSettings(dataDir string) (Settings, bool) {
 
 // SaveSettings atomically writes settings.json inside dataDir.
 func SaveSettings(dataDir string, settings Settings) error {
+	return withStoreLock(dataDir, func() error { return saveSettings(dataDir, settings) })
+}
+
+func saveSettings(dataDir string, settings Settings) error {
 	clean := settings.Sanitized()
 	data, err := json.MarshalIndent(clean, "", "  ")
 	if err != nil {
@@ -303,11 +346,7 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		// Windows os.Rename may fail if the target is momentarily opened by a watcher.
-		_ = os.Remove(path)
-		if err2 := os.Rename(tmpName, path); err2 != nil {
-			return err2
-		}
+		return err
 	}
 	ok = true
 	return nil

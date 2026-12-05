@@ -121,6 +121,9 @@ func (c *CustomCat) UnmarshalJSON(data []byte) error {
 	}
 	*c = CustomCat(aux)
 	c.Normalize()
+	if strings.TrimSpace(aux.ID) == "" {
+		c.ID = ""
+	}
 	return nil
 }
 
@@ -255,17 +258,34 @@ func UniqueCatID(base string, existing []CustomCat) string {
 	if free(slug) {
 		return slug
 	}
-	for n := 2; n < 1000; n++ {
-		candidate := fmt.Sprintf("%s-%d", slug, n)
+	for n := 2; ; n++ {
+		suffix := fmt.Sprintf("-%d", n)
+		candidate := slug[:min(len(slug), 32-len(suffix))] + suffix
 		if free(candidate) {
 			return candidate
 		}
 	}
-	return "my-cat"
 }
 
 // UpsertCustomCat inserts or replaces a custom cat and writes cats.json.
 func UpsertCustomCat(dataDir string, list *[]CustomCat, cat CustomCat) (CustomCat, error) {
+	var saved CustomCat
+	err := withStoreLock(dataDir, func() error {
+		current, ok := TryLoadCustomCats(dataDir)
+		if !ok {
+			return fmt.Errorf("自定义猫无法读取；原文件已保留")
+		}
+		var err error
+		saved, err = upsertCustomCat(dataDir, &current, cat)
+		if err == nil {
+			*list = current
+		}
+		return err
+	})
+	return saved, err
+}
+
+func upsertCustomCat(dataDir string, list *[]CustomCat, cat CustomCat) (CustomCat, error) {
 	if strings.TrimSpace(cat.ID) == "" {
 		cat.ID = UniqueCatID(cat.Name, *list)
 	}
@@ -273,25 +293,44 @@ func UpsertCustomCat(dataDir string, list *[]CustomCat, cat CustomCat) (CustomCa
 	if IsBuiltinCoat(cat.ID) {
 		cat.ID = UniqueCatID(cat.ID+"-custom", *list)
 	}
+	next := append([]CustomCat(nil), (*list)...)
 	replaced := false
-	for i := range *list {
-		if (*list)[i].ID == cat.ID {
-			(*list)[i] = cat
+	for i := range next {
+		if next[i].ID == cat.ID {
+			next[i] = cat
 			replaced = true
 			break
 		}
 	}
 	if !replaced {
-		*list = append(*list, cat)
+		next = append(next, cat)
 	}
-	if err := SaveCustomCats(dataDir, *list); err != nil {
+	if err := SaveCustomCats(dataDir, next); err != nil {
 		return CustomCat{}, err
 	}
+	*list = next
 	return cat, nil
 }
 
 // DeleteCustomCat removes a custom cat by id and writes cats.json.
 func DeleteCustomCat(dataDir string, list *[]CustomCat, id string) (bool, error) {
+	var removed bool
+	err := withStoreLock(dataDir, func() error {
+		current, ok := TryLoadCustomCats(dataDir)
+		if !ok {
+			return fmt.Errorf("自定义猫无法读取；原文件已保留")
+		}
+		var err error
+		removed, err = deleteCustomCat(dataDir, &current, id)
+		if err == nil {
+			*list = current
+		}
+		return err
+	})
+	return removed, err
+}
+
+func deleteCustomCat(dataDir string, list *[]CustomCat, id string) (bool, error) {
 	id = SanitizeCatID(id)
 	idx := -1
 	for i, c := range *list {
@@ -303,10 +342,11 @@ func DeleteCustomCat(dataDir string, list *[]CustomCat, id string) (bool, error)
 	if idx < 0 {
 		return false, nil
 	}
-	*list = append((*list)[:idx], (*list)[idx+1:]...)
-	if err := SaveCustomCats(dataDir, *list); err != nil {
+	next := append(append([]CustomCat(nil), (*list)[:idx]...), (*list)[idx+1:]...)
+	if err := SaveCustomCats(dataDir, next); err != nil {
 		return false, err
 	}
+	*list = next
 	return true, nil
 }
 
