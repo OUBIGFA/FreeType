@@ -11,6 +11,11 @@ set(GGML_AVX2 ON CACHE BOOL "" FORCE)
 set(GGML_FMA ON CACHE BOOL "" FORCE)
 set(GGML_F16C ON CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE ON CACHE BOOL "" FORCE)
+# ggml 的断言把 __FILE__ 写进 DLL；去掉本机源码目录前缀，只留 ggml 内的相对路径。
+file(TO_NATIVE_PATH "${GGML_SOURCE}/" GGML_SOURCE_PREFIX)
+file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/" FREETYPE_ENHANCEMENT_PREFIX)
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${GGML_SOURCE_PREFIX}>"
+                    "$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${FREETYPE_ENHANCEMENT_PREFIX}>")
 add_subdirectory("${GGML_SOURCE}" ggml)
 add_library(FreeTypeEnhancement SHARED gpt2.cpp)
 target_link_libraries(FreeTypeEnhancement PRIVATE ggml ggml-cpu ggml-base)

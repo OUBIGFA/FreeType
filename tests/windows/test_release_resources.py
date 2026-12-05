@@ -81,6 +81,21 @@ class ReleaseResourceTests(unittest.TestCase):
                 translation = ctypes.cast(pointer, ctypes.POINTER(wintypes.WORD))
                 self.assertEqual((translation[0], translation[1]), (0x0409, 1200))
 
+    def test_binaries_do_not_embed_build_machine_paths(self):
+        # Panic and assertion messages must not reveal where this machine keeps the
+        # checkout, toolchains or user profile.
+        roots = {str(ROOT), os.environ.get("USERPROFILE", "")} - {""}
+        needles = set()
+        for root in roots:
+            for text in {root, root.replace("\\", "/")}:
+                needles.update({text.lower().encode("utf-8"), text.lower().encode("utf-16-le")})
+        binaries = [path for path in self.stage.rglob("*") if path.suffix.lower() in {".exe", ".dll"}]
+        self.assertGreaterEqual(len(binaries), 5)
+        for path in binaries:
+            with self.subTest(path=path.relative_to(self.stage)):
+                data = path.read_bytes().lower()
+                self.assertFalse([n for n in needles if n in data], "binary embeds a build machine path")
+
     def test_installer_payload_contains_notices_and_hashed_license_files(self):
         self.assertTrue((self.stage / "THIRD-PARTY-NOTICES.txt").is_file())
         self.assertEqual((self.stage / "THIRD-PARTY-NOTICES.txt").read_bytes(),

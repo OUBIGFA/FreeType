@@ -232,8 +232,18 @@ if (-not $SkipTests) {
 
 Step 'Building Rust components'
 Invoke-Native python @('-X', 'utf8', 'tools/build_enhancement.py')
+# 发布二进制装到别人的电脑上：把依赖源码和仓库的本机路径换成固定名称，不在 panic 信息里留下构建机目录。
+# 编码形式用 0x1F 分隔，路径含空格也不会被拆开；它会取代 .cargo/config.toml 的 rustflags，所以同时带上静态 C 运行库。
+# 只用于发布构建，日常 cargo test 的缓存不受影响。Cargo 正式支持 profile.trim-paths 后可改用它。
+$CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$env:CARGO_ENCODED_RUSTFLAGS = @(
+    '-Ctarget-feature=+crt-static',
+    "--remap-path-prefix=$CargoHome=/cargo",
+    "--remap-path-prefix=$Root=/freetype"
+) -join [char]0x1F
 Invoke-Native cargo @('build', '--locked', '--release', '-p', 'freetype-server', '-p', 'freetype-tsf')
 Invoke-Native cargo @('build', '--locked', '--release', '-p', 'freetype-tsf', '--target', 'i686-pc-windows-msvc')
+Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
 
 Step 'Staging app resources'
 Recycle-GeneratedDirectory $Resources
