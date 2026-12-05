@@ -14,13 +14,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	// 语言目录：安装器和 mygo 自己的控件文字按系统语言显示（简体中文、繁体中文、英文）
 	_ "github.com/oubigfa/freetype/windows/app/locales"
+	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
 type app struct {
@@ -35,6 +38,9 @@ type app struct {
 	dataUpdates *dataUpdates
 	syncer      *autoSync
 	syncError   string
+	// 吉祥物：默认关闭，开启时由独立子进程承载，避免占用主进程资源或影响打字。
+	mascot        *mascot.Manager
+	mascotEnabled bool
 	// 图像只在外观改变时载入；窗口关闭后仍保留，供托盘及新窗口继续使用。
 	iconConfig         Config
 	iconLogo, iconTray []byte
@@ -46,14 +52,31 @@ type app struct {
 }
 
 func (a *app) openSettings() {
+	a.openSettingsPage("")
+}
+
+func (a *app) openSettingsPage(page string) {
 	if a.win != nil {
 		a.win.Show()
 		a.win.Restore()
 		a.win.Focus()
+		if page != "" && a.settings != nil {
+			st := a.settings
+			a.win.Update(func() {
+				st.page = page
+				st.settingQuery, st.locatedSetting, st.revealSetting = "", "", false
+				if page == "mascot" {
+					st.loadMascot()
+				}
+			})
+		}
 		a.settings.refresh()
 		return
 	}
 	s := newSettings(a.client, mygo.App.Version())
+	if page != "" {
+		s.page = page
+	}
 	s.checkShortcut = checkWindowsShortcut
 	s.resources = a.resources
 	s.loadFaces = func(family string) (familyFaces, error) {
@@ -73,6 +96,27 @@ func (a *app) openSettings() {
 	}
 	s.onTray = a.showTray
 	s.onBrandIcon = a.applyBrandIcon
+	if a.mascot != nil {
+		s.mascotDataDir = a.mascot.DataDir()
+		s.mascotStatus = a.mascot.Status()
+		s.onMascotChanged = a.applyMascotSettings
+		s.onMascotRestartAdmin = a.mascot.RestartAsAdmin
+	}
+	s.openMascotPhoto = func() (string, error) {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:  a.win,
+			Title:   "选择猫咪照片（仅本机取色）",
+			Filters: []mygo.FileFilter{{Name: "图像文件", Extensions: []string{"png", "jpg", "jpeg", "webp"}}},
+		})
+		if err != nil || len(paths) == 0 {
+			return "", err
+		}
+		return paths[0], nil
+	}
+	s.copyText = func(text string) error {
+		return mygo.Clipboard.Write(transfer.TextData(text))
+	}
+	s.loadMascot()
 	s.notice = a.systemBrandError
 	s.openIcon = func() (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -184,6 +228,11 @@ func (a *app) openSettings() {
 		s.cancelSyncPreview()
 		a.win, a.settings = nil, nil
 	})
+	win.OnFocus(func() {
+		if a.settings == s && s.page == "mascot" && s.mascotDataDir != "" {
+			win.Update(func() { s.loadMascot() })
+		}
+	})
 	a.win, a.settings = win, s
 	if err := a.setBrandIcon(a.iconConfig); err != nil {
 		s.notice = "更新图标失败：" + err.Error()
@@ -252,7 +301,56 @@ func (a *app) makeTray() {
 	a.tray = tray
 }
 
+func (a *app) applyMascotSettings(next mascot.Settings) {
+	if a.mascot != nil {
+		go a.mascot.Sync(next)
+	}
+	if a.mascotEnabled != next.Enabled {
+		a.mascotEnabled = next.Enabled
+		if a.tray != nil {
+			a.tray.SetMenu(a.trayMenu())
+		}
+	}
+}
+
+// runMascotCLI handles dedicated --mascot and --mascot-mcp subprocess invocations
+// before the main settings/tray single-instance lock is acquired.
+func runMascotCLI(args []string) (handled bool, err error) {
+	flagValue := func(name string) string {
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == name {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	if slices.Contains(args, "--mascot-mcp") {
+		dataDir := flagValue("--data-dir")
+		if dataDir == "" {
+			dataDir = mascot.DefaultDataDir()
+		}
+		return true, mascot.RunMCPStdio(dataDir, mygo.App.Version(), os.Stdin, os.Stdout)
+	}
+	if slices.Contains(args, "--mascot") {
+		opts := mascot.RunOptions{DataDir: flagValue("--data-dir")}
+		if v, parseErr := strconv.ParseUint(flagValue("--parent-pid"), 10, 32); parseErr == nil {
+			opts.ParentPID = uint32(v)
+		}
+		if v, parseErr := strconv.ParseUint(flagValue("--wait-pid"), 10, 32); parseErr == nil {
+			opts.WaitPID = uint32(v)
+		}
+		return true, mascot.RunProcess(opts)
+	}
+	return false, nil
+}
+
 func main() {
+	if handled, err := runMascotCLI(os.Args[1:]); handled {
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	args, err := consumeInstallerLaunch(os.Args[1:])
 	if err != nil {
 		log.Fatal(err)
@@ -267,10 +365,23 @@ func main() {
 		log.Fatal(err)
 	}
 	a := &app{client: client, iconConfig: defaultConfig()}
+	a.mascot = mascot.NewManager("", func(status mascot.RuntimeStatus) {
+		mygo.RunOnMain(func() {
+			if a.settings != nil && a.win != nil {
+				st := a.settings
+				a.win.Update(func() { st.mascotStatus = status })
+			}
+		})
+	})
+	initialMascot := mascot.LoadSettings(a.mascot.DataDir())
+	a.mascotEnabled = initialMascot.Enabled
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) { a.handleLaunch(args) })
 	// 关掉设置窗口后托盘图标还在
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.WhenReady(func() {
+		if initialMascot.Enabled {
+			go a.mascot.Sync(initialMascot)
+		}
 		a.resources, _ = mygo.App.Path(mygo.PathResources)
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			a.updateNetwork = newUpdateNetwork()
@@ -417,6 +528,9 @@ func main() {
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if a.mascot != nil {
+		a.mascot.Stop()
 	}
 	if a.updates != nil {
 		a.updates.close()

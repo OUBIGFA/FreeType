@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
 // fakeBackend 记下请求，按 op 给应答。
@@ -176,6 +177,11 @@ func newTestSettings() (*settings, *fakeBackend) {
 	b.phrases = []QuickPhrase{{Code: "dz", Text: "北京市\n海淀区", Weight: 10}}
 	s := newSettings(b, "0.0.1")
 	s.inline = true
+	s.mascotSettings = mascot.DefaultSettings()
+	s.mascotCats = []mascot.CustomCat{}
+	s.mascotMCPClient = mascot.MCPClients[0].ID
+	s.mascotCommandPath = `C:\Program Files\FreeType\FreeType.exe`
+	s.mascotLoaded = true
 	s.refresh()
 	return s, b
 }

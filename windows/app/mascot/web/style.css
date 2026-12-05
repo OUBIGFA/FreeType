@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light;
+  --ink: #191917;
+  --paper: #fcf8ee;
+  --line: rgba(25, 25, 23, 0.12);
+  --capture-background: #00ff00;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+}
+
+#stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+body.stream-green-screen {
+  background: var(--capture-background);
+}
+
+html.reminder-html,
+body.reminder-body {
+  width: 248px;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+body.reminder-body {
+  margin: 0;
+  padding: 12px 12px 20px;
+}
+
+.reminder-card {
+  position: relative;
+  width: 224px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 8px 18px rgba(24, 20, 12, 0.18);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.reminder-card::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.reminder-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

@@ -61,6 +61,16 @@
       "file": "third_party/licenses/pinyin-LICENSE.txt",
       "source": "https://raw.githubusercontent.com/mozillazg/pinyin-data/fe29ad32bdf352b31a02b9936e537f575432e9a6/LICENSE",
       "sha256": "9c048697be2502a16e8bcb282d5d465a07295b2def0ffb05a269c5d39dbe1586"
+    },
+    {
+      "file": "third_party/licenses/7paws-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/7wdn/7paws/459fdb11000a060b0adc430065737555f91ba139/LICENSE",
+      "sha256": "e9231ddf74490d61da6d483a881f98f81a5f99f6037b2c81bd5d3c9d8fe6d47a"
+    },
+    {
+      "file": "third_party/licenses/Three.js-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/mrdoob/three.js/r128/LICENSE",
+      "sha256": "7dddf7c5b8fd10ee654db8857d75d104b5557889aa5a91fc4ca545ea7c07062f"
     }
   ],
   "nsisSource": {

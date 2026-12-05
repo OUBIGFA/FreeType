@@ -41,6 +41,10 @@ func shouldOpenSettings(args []string, backend Backend) (bool, error) {
 }
 
 func (a *app) handleLaunch(args []string) {
+	if slices.Contains(args, "--open-mascot-settings") {
+		mygo.RunOnMain(func() { a.openSettingsPage("mascot") })
+		return
+	}
 	go func() {
 		show, err := shouldOpenSettings(args, a.client)
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
 // settings 是设置窗口的状态。界面在主线程上画；找服务进程的事放到 goroutine 里做，
@@ -184,6 +185,22 @@ type settings struct {
 
 	// 各页分别保留导入结果，异步完成时也写回发起操作的页面。
 	dictionaryReport, phraseReport, commonReport importFeedback
+
+	// 吉祥物（7paws 独立模块，默认关闭）
+	mascotDataDir        string
+	mascotLoaded         bool
+	mascotSettings       mascot.Settings
+	mascotCats           []mascot.CustomCat
+	mascotStatus         mascot.RuntimeStatus
+	mascotMCPClient      string
+	mascotCoatCodeDraft  string
+	mascotCommandPath    string
+	confirmMascotDelete  bool
+	onMascotChanged      func(mascot.Settings)
+	onMascotRestartAdmin func() error
+	openMascotPhoto      func() (string, error)
+	copyText             func(string) error
+
 	// 下一帧弹出的提示。
 	notice string
 }

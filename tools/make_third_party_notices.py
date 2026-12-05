@@ -322,6 +322,16 @@ def collect(output):
     components.append(copy_component(output, "asset:solar-icons", "ab241e1bf578dcfe45b0197aee59bd9a08b5fe68",
                                      APP / "assets", ["solar-icons-license.txt",
                                                       "solar-icons-third-party-license.txt"]))
+    sevenpaws = copy_component(output, "asset:7paws", "459fdb11000a060b0adc430065737555f91ba139",
+                               ROOT / "third_party/licenses", ["7paws-LICENSE.txt"])
+    sevenpaws["licenseExpression"] = "MIT"
+    sevenpaws["sourceUrl"] = "https://github.com/7wdn/7paws"
+    components.append(sevenpaws)
+    threejs = copy_component(output, "asset:threejs", "r128",
+                             ROOT / "third_party/licenses", ["Three.js-LICENSE.txt"])
+    threejs["licenseExpression"] = "MIT"
+    threejs["sourceUrl"] = "https://github.com/mrdoob/three.js"
+    components.append(threejs)
     components.append(copy_component(output, "data:opencc", "1.4.1",
                                      ROOT / "third_party/licenses", ["OpenCC-LICENSE.txt", "OpenCC-AUTHORS.txt"],
                                      ROOT / "core/data/s2t.tsv"))

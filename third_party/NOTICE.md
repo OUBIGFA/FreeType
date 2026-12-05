@@ -107,3 +107,7 @@ FreeType 的 GPT-2 CPU 计算图基于 ggml v1.1.1 的 MIT 示例 `examples/gpt-
 Nova 模型是用户主动从发布方下载的独立可选数据，不随 FreeType 安装器或来源包分发。发布方声明 GPL-3.0；模型修订、地址和摘要见 `optional-enhancement.json`。本项目没有复制 Nova GPL 程序源码到输入引擎。额外训练语料不公开，不能据此宣称训练过程完全可复现。任何未来重新分发模型的行为仍须独立核对来源及适用义务。
 
 FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查询注意力、旋转位置编码和混合分词，并使用同一候选融合接口。Nova 和 Supernova 权重由用户从各自仓库的正式版主动下载。模型来源与发布者声明的许可见 `third_party/manifests/optional-enhancement.json`。Supernova 权重采用 CC BY-NC 4.0，并受发布者 [NOTICE](https://github.com/Ben-Daming/supernova-model/blob/main/NOTICE) 中的上游使用条款约束。
+
+### 吉祥物（7paws 与 Three.js）
+
+FreeType 的可选「吉祥物」模块（默认关闭）全量接入 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可），原样嵌入其 3D 渲染器 `windows/app/mascot/web/vendor/7paws.js`、呼噜音频 `windows/app/mascot/web/audio/purring-cat.mp3` 与随附的 [Three.js](https://github.com/mrdoob/three.js) `three.min.js`（MIT 许可）。完整许可原文随包保留在 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt` 与 `third-party/asset/threejs@r128/Three.js-LICENSE.txt`。

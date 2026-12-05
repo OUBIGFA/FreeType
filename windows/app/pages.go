@@ -24,6 +24,7 @@ var pages = []struct {
 	{"common", "常用语", &icons.common},
 	{"learned", "学到的词", &icons.learned},
 	{"stats", "输入统计", &icons.stats},
+	{"mascot", "吉祥物", &icons.mascot},
 	{"sync", "数据与同步", &icons.sync},
 	{"about", "关于", &icons.about},
 }
@@ -43,6 +44,7 @@ func (s *settings) view(c *ui.Context) {
 	})
 	s.dictionaryConversionDialog(c)
 	s.shortcutDialog(c)
+	s.mascotDeleteDialog(c)
 }
 
 func (s *settings) body(c *ui.Context, p palette) {
@@ -66,6 +68,9 @@ func (s *settings) body(c *ui.Context, p palette) {
 							}
 							if pg.ID == "learned" && !s.wordsLoaded {
 								s.loadWords()
+							}
+							if pg.ID == "mascot" {
+								s.loadMascot()
 							}
 						}
 					}
@@ -103,6 +108,8 @@ func (s *settings) body(c *ui.Context, p palette) {
 					s.learnedPage(c)
 				case "stats":
 					s.statsPage(c)
+				case "mascot":
+					s.mascotPage(c)
 				case "sync":
 					s.syncPage(c)
 				case "about":
