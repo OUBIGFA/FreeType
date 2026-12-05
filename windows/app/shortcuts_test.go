@@ -146,6 +146,40 @@ func TestShortcutRecorderLayout(t *testing.T) {
 	}
 }
 
+func TestShortcutSelectsShareTheWidthOfTheLongestOption(t *testing.T) {
+	for _, custom := range []string{"", "ctrl+alt+shift+backspace"} {
+		s, _ := newTestSettings()
+		s.page = "shortcuts"
+		if custom != "" {
+			s.config.HotkeyEmoji = custom
+		}
+		view := ui.NewTester(s.view, 1000, 2400)
+		view.Frame()
+		var widths []float32
+		for _, item := range s.shortcutSettings() {
+			r, ok := view.Find(item.name + "快捷键")
+			if !ok {
+				t.Fatalf("missing %s快捷键", item.name)
+			}
+			widths = append(widths, r.W)
+		}
+		// Every row takes the same width, and it follows the content: a longer
+		// recorded chord widens all of them; presets alone stay compact.
+		for _, w := range widths {
+			if w != widths[0] {
+				t.Fatalf("custom=%q: widths differ %v", custom, widths)
+			}
+		}
+		if custom == "" && (widths[0] < 120 || widths[0] > 190) {
+			t.Errorf("preset width = %g, want 120–190", widths[0])
+		}
+		if custom != "" {
+			saveUIFrame(t, "shortcuts-custom-width", view)
+		}
+		t.Logf("custom=%q width=%g", custom, widths[0])
+	}
+}
+
 func TestShortcutPageKeepsPresetAndRecordingControlsVisible(t *testing.T) {
 	for _, width := range []float32{780, 1000} {
 		s, _ := newTestSettings()

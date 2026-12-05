@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -26,17 +27,41 @@ func (s *settings) shortcutSettings() []shortcutSetting {
 	}
 }
 
+// shortcutOptions 是一行的下拉选项；录入的自定义组合不在预设里时追加在末尾。
+func shortcutOptions(item shortcutSetting) []choice {
+	if slices.ContainsFunc(item.choices, func(v choice) bool { return v.ID == *item.value }) {
+		return item.choices
+	}
+	return append(slices.Clone(item.choices), choice{*item.value, shortcutLabel(*item.value)})
+}
+
+// shortcutSelectWidth 让所有快捷键下拉框同宽，宽度取全部选项里最长的文字：
+// 文字宽度加 mygo 下拉按钮的左右内边距、文字与箭头的间距、箭头和两侧边框（mygo styleButton、coreSelect），
+// 再留 Space(1) 抵消测量与绘制的取整差。按当前字号（含系统文字缩放）测量；不设上限，
+// 窗口放不下时由设置行把控件换到下一行。比 mygo 下拉框的最小宽度窄时按最小宽度显示。
+func shortcutSelectWidth(c *ui.Context, items []shortcutSetting) float32 {
+	var widest float32
+	for _, item := range items {
+		for _, option := range shortcutOptions(item) {
+			if w, _ := c.MeasureText(0, ui.Span{Text: option.Name}); w > widest {
+				widest = w
+			}
+		}
+	}
+	t := c.Theme()
+	return float32(math.Ceil(float64(widest))) + 2*t.Space(3.5) + t.Space(1.5) + t.Space(2.5) + t.Space(1) + 2
+}
+
 func (s *settings) shortcutRows(c *ui.Context) {
 	section(c, "可以设置的快捷键", func() {
-		for _, item := range s.shortcutSettings() {
+		items := s.shortcutSettings()
+		width := shortcutSelectWidth(c, items)
+		for _, item := range items {
 			s.settingRow(c, "shortcuts/"+item.name, func() {
-				options := item.choices
-				if !slices.ContainsFunc(options, func(v choice) bool { return v.ID == *item.value }) {
-					options = append(slices.Clone(options), choice{*item.value, shortcutLabel(*item.value)})
-				}
+				options := shortcutOptions(item)
 				ui.Row(c).Gap(space2).Wrap().MaxWidthPercent(100).Shrink(1).AlignItems(ui.Center).Children(func() {
 					previous := *item.value
-					if choose(c, item.name+"快捷键", options, item.value, textSize(c, 256)) {
+					if choose(c, item.name+"快捷键", options, item.value, width) {
 						if conflict := s.shortcutConflict(item.id, *item.value); conflict != "" {
 							*item.value, s.notice = previous, conflict
 						} else {
