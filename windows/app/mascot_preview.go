@@ -19,6 +19,7 @@ func (s *settings) syncMascotPreview(c *ui.Context) {
 			s.mascotPreviewState = ""
 			s.mascotPreviewBackground = ""
 			s.mascotPreviewReady = false
+			s.mascotPreviewPresented = false
 			s.mascotPreviewError = ""
 		}
 		return
@@ -100,14 +101,18 @@ const apply = () => {
       window.mascotPreviewVersion = version;
       window.mascotPreview.update(...%s);
     }
-    resolve(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
   } else if (Date.now() - started > 15000) reject(new Error(document.querySelector('#error')?.textContent || '预览加载超时'));
   else setTimeout(apply, 40);
 }; apply(); })`, version, backgroundCSS, encoded))
-		if err != nil && !view.IsDestroyed() {
+		if !view.IsDestroyed() {
 			s.apply(func() {
 				if s.mascotPreview == view && s.mascotPreviewVersion == version {
-					s.mascotPreviewError = "预览加载失败：" + err.Error()
+					if err != nil {
+						s.mascotPreviewError = "预览加载失败：" + err.Error()
+					} else {
+						s.mascotPreviewPresented = true
+					}
 				}
 			})
 		}
@@ -120,7 +125,7 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, s.mascotText("实时预览")).Grow(1).FontWeight(500)
 				for _, action := range []struct{ label, value string }{{"试打字", "typing"}, {"试滚轮", "mouse"}, {"试睡眠", "sleep"}, {"唤醒", "wake"}} {
-					if ui.Button(c, s.mascotText(action.label)).Disabled(s.mascotPreview == nil || s.mascotSettings.Appearance != "7paws").Clicked() {
+					if ui.Button(c, s.mascotText(action.label)).Disabled(!s.mascotPreviewPresented || s.mascotSettings.Appearance != "7paws").Clicked() {
 						view, value := s.mascotPreview, action.value
 						go func() { _, _ = view.Page().Eval(`window.mascotPreview?.action("` + value + `")`) }()
 					}
@@ -128,7 +133,11 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 			})
 			ui.Box(c).FillWidth().Height(mascotPreviewHeight + float32(2*mascot.OutlinePadding(s.mascotSettings.OutlineWidth))).Background(colors(c).subtle).Radius(controlRadius).Clip().Children(func() {
 				if s.mascotPreview != nil && s.mascotPreviewError == "" {
-					ui.WebView(c, s.mascotPreview).Fill()
+					ui.WebView(c, s.mascotPreview).Fill().Children(func() {
+						if !s.mascotPreviewPresented {
+							ui.Box(c).Fill().Background(colors(c).subtle)
+						}
+					})
 				} else {
 					text := s.mascotPreviewError
 					if text == "" {
@@ -143,6 +152,7 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 				}
 				s.mascotPreview = nil
 				s.mascotPreviewReady = false
+				s.mascotPreviewPresented = false
 				s.mascotPreviewError = ""
 				s.mascotPreviewState = ""
 			}

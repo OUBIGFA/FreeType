@@ -197,6 +197,7 @@ type settings struct {
 	mascotPreviewVersion    uint64
 	mascotPreviewError      string
 	mascotPreviewReady      bool
+	mascotPreviewPresented  bool
 	mascotSettings          mascot.Settings
 	mascotSavedSettings     mascot.Settings
 	mascotCats              []mascot.CustomCat

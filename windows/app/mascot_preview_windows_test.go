@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"image"
 	"image/png"
 	"io/fs"
 	"os"
@@ -71,7 +72,7 @@ func TestMascotPreviewBackgroundBeforeRendererLoads(t *testing.T) {
 	mygo.RunOnMain(func() {
 		state, _ = newTestSettings()
 		state.mascotDataDir = filepath.Join(os.Getenv("APPDATA"), "mascot")
-		state.page = "mascot"
+		state.page = "candidates"
 		win = mygo.NewWindow(mygo.WindowOptions{Title: "Preview first frame", Width: 1000, Height: 780, Content: ui.View(func(c *ui.Context) {
 			if appearance == "dark" {
 				c.SetTheme(ui.DarkTheme())
@@ -86,6 +87,38 @@ func TestMascotPreviewBackgroundBeforeRendererLoads(t *testing.T) {
 	})
 	defer win.Destroy()
 	defer close(previewLoadingGate)
+	if _, err := win.CapturePage(); err != nil {
+		t.Fatal(err)
+	}
+	want := ui.Hex("#f2f2f4")
+	if appearance == "dark" {
+		want = ui.Hex("#2c2c30")
+	}
+	checkNativeBackground := func(phase string) {
+		t.Helper()
+		imageBytes, err := win.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame, err := png.Decode(bytes.NewReader(imageBytes))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dir := os.Getenv("FREETYPE_MASCOT_SNAPSHOTS"); dir != "" {
+			if err := os.WriteFile(filepath.Join(dir, "native-"+appearance+"-"+phase+".png"), imageBytes, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, point := range []image.Point{{40, 20}, {60, 30}, {90, 44}} {
+			x, y := frame.Bounds().Dx()*point.X/100, frame.Bounds().Dy()*point.Y/100
+			red, green, blue, alpha := frame.At(x, y).RGBA()
+			if red != uint32(want.R)*257 || green != uint32(want.G)*257 || blue != uint32(want.B)*257 || alpha != 65535 {
+				t.Fatalf("%s %s: native preview background at %d,%d = %d,%d,%d,%d; must remain opaque before the browser paints", appearance, phase, x, y, red, green, blue, alpha)
+			}
+		}
+	}
+	mygo.RunOnMain(func() { win.Update(func() { state.page = "mascot" }) })
+	checkNativeBackground("switch")
 	select {
 	case <-previewLoadingStarted:
 	case <-time.After(15 * time.Second):
@@ -96,11 +129,8 @@ func TestMascotPreviewBackgroundBeforeRendererLoads(t *testing.T) {
 	if view == nil {
 		t.Fatal("preview view missing")
 	}
-	want := ui.Hex("#f2f2f4")
-	if appearance == "dark" {
-		want = ui.Hex("#2c2c30")
-	}
 	for frame := 0; frame < 3; frame++ {
+		checkNativeBackground("blocked-" + strconv.Itoa(frame))
 		imageBytes, err := view.CapturePage()
 		if err != nil {
 			t.Fatal(err)
@@ -120,8 +150,20 @@ func TestMascotPreviewBackgroundBeforeRendererLoads(t *testing.T) {
 		}
 		time.Sleep(40 * time.Millisecond)
 	}
+	for cycle := 0; cycle < 2; cycle++ {
+		mygo.RunOnMain(func() { win.Update(func() { state.page = "candidates" }) })
+		if _, err := win.CapturePage(); err != nil {
+			t.Fatal(err)
+		}
+		if !view.IsDestroyed() {
+			t.Fatal("leaving the page while loading must destroy the previous preview")
+		}
+		mygo.RunOnMain(func() { win.Update(func() { state.page = "mascot" }) })
+		checkNativeBackground("return-" + strconv.Itoa(cycle))
+		mygo.RunOnMain(func() { view = state.mascotPreview })
+	}
 	mygo.RunOnMain(func() {
-		if state.mascotPreviewReady {
+		if state.mascotPreviewReady || state.mascotPreviewPresented {
 			t.Error("fixture failed to keep the renderer blocked")
 		}
 	})
@@ -158,7 +200,7 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		mygo.RunOnMain(func() {
-			if state.mascotPreviewReady {
+			if state.mascotPreviewReady && state.mascotPreviewPresented {
 				view = state.mascotPreview
 			}
 		})
@@ -168,7 +210,19 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	if view == nil {
-		t.Fatal("preview webview did not load")
+		t.Fatal("preview did not finish its first frame")
+	}
+	nativeBytes, err := win.CapturePage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeFrame, err := png.Decode(bytes.NewReader(nativeBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, nativeAlpha := nativeFrame.At(nativeFrame.Bounds().Dx()*60/100, nativeFrame.Bounds().Dy()*30/100).RGBA()
+	if nativeAlpha != 0 {
+		t.Fatal("the native loading background still covers the completed preview")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
