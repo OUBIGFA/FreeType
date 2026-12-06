@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -271,6 +272,9 @@ type mascotHost struct {
 	placementChanged chan struct{}
 	rendererReady    atomic.Bool
 	rendererError    error
+	// Mouse state last given to the window; read and written on the main thread.
+	inputApplied, inputIgnored bool
+	inputRects                 []mygo.Rectangle
 }
 
 type fileStamp struct {
@@ -431,7 +435,10 @@ func (h *mascotHost) applyInputRegionsLocked() {
 	h.mu.Unlock()
 
 	if locked && !IsAltPressed() {
-		h.win.SetIgnoreMouseEvents(true)
+		if !h.inputApplied || !h.inputIgnored {
+			h.win.SetIgnoreMouseEvents(true)
+		}
+		h.inputApplied, h.inputIgnored, h.inputRects = true, true, nil
 		return
 	}
 	rects := make([]mygo.Rectangle, 0, len(regions))
@@ -443,8 +450,17 @@ func (h *mascotHost) applyInputRegionsLocked() {
 			Height: max(1, int(math.Ceil(r[3]*float64(ht)))),
 		})
 	}
-	h.win.SetIgnoreMouseEvents(false)
+	// Every animation frame reports its hit regions, which rarely change in
+	// whole DIPs. Re-applying them rewrote the window's layered/transparent
+	// styles each frame for about 0.4 ms of main-thread time.
+	if h.inputApplied && !h.inputIgnored && slices.Equal(rects, h.inputRects) {
+		return
+	}
+	if !h.inputApplied || h.inputIgnored {
+		h.win.SetIgnoreMouseEvents(false)
+	}
 	h.win.SetInputRegion(rects)
+	h.inputApplied, h.inputIgnored, h.inputRects = true, false, rects
 }
 
 func (h *mascotHost) watchAltKeyLoop(stopCh <-chan struct{}) {

@@ -113,6 +113,11 @@ func (v *NativeView) SetVisible(visible bool, now time.Time) {
 		v.dirty = true
 	} else {
 		v.Scene.clearInput()
+		// Hiding can swallow the pointer release. Do not resume a held pet or
+		// its effectively unlimited purr after the window is shown again.
+		v.Scene.pet = false
+		v.Scene.happyUntil = 0
+		v.pressed = false
 		if v.OnState != nil {
 			v.OnState("hidden")
 		}
@@ -156,10 +161,10 @@ func (v *NativeView) View(c *ui.Context) ui.Element {
 	x, y, over := root.PointerPosition()
 	pressed := root.Pressed()
 	if pressed && !v.pressed {
-		x, y = x+root.Bounds().X, y+root.Bounds().Y
-		if v.headHit(x, y) {
+		px, py := x+root.Bounds().X, y+root.Bounds().Y
+		if v.headHit(px, py) {
 			side := -1.
-			if x < v.content.X+v.content.W/2 {
+			if px < v.content.X+v.content.W/2 {
 				side = 1
 			}
 			v.Scene.Pet(true, side, c.Now())
@@ -174,9 +179,15 @@ func (v *NativeView) View(c *ui.Context) ui.Element {
 	}
 	v.pressed = pressed
 	if over && v.Preview && v.content.W > 0 {
-		v.Scene.pointer = true
-		v.Scene.px = (float64(x)/float64(root.Bounds().W) - .5) * 2
-		v.Scene.py = (float64(y)/float64(root.Bounds().H) - .33) * 2
+		// Follow the displayed model's content, including letterboxing and
+		// outline padding, in the same coordinates before and during a press.
+		px := (float64(x+root.Bounds().X-v.content.X)/float64(v.content.W) - .5) * 2
+		py := (float64(y+root.Bounds().Y-v.content.Y)/float64(v.content.H) - .33) * 2
+		if !v.Scene.pointer || px != v.Scene.px || py != v.Scene.py {
+			v.Scene.pointer, v.Scene.px, v.Scene.py = true, px, py
+			v.Scene.motionAt = v.Scene.at(c.Now())
+			v.Scene.busy = true
+		}
 	}
 	if root.RightClicked() && !v.Preview && v.OnSettings != nil {
 		v.OnSettings()
@@ -273,12 +284,25 @@ func (v *NativeView) outline(radius float64, pad int) {
 	clear(v.alpha)
 	rad := int(math.Ceil(radius))
 	fraction := radius - math.Floor(radius)
+	// Most of the window is transparent. Track the occupied rectangle during
+	// the horizontal pass so dilation/compositing do not rescan empty margins.
+	x0, y0, x1, y1 := w, h, 0, 0
 	for y := 0; y < v.pixels.Rect.Dy(); y++ {
 		for x := 0; x < v.pixels.Rect.Dx(); x++ {
-			a := v.pixels.Pix[y*v.pixels.Stride+x*4+3]
+			i := y*v.pixels.Stride + x*4
+			a := v.pixels.Pix[i+3]
 			if a == 0 {
 				continue
 			}
+			if rad == 0 {
+				j := (y+pad)*v.outlined.Stride + (x+pad)*4
+				v.outlined.Pix[j] = uint8(uint32(v.pixels.Pix[i]) * uint32(a) / 255)
+				v.outlined.Pix[j+1] = uint8(uint32(v.pixels.Pix[i+1]) * uint32(a) / 255)
+				v.outlined.Pix[j+2] = uint8(uint32(v.pixels.Pix[i+2]) * uint32(a) / 255)
+				v.outlined.Pix[j+3] = a
+				continue
+			}
+			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x+1), max(y1, y+1)
 			for dx := -rad; dx <= rad; dx++ {
 				at := (y+pad)*w + x + pad + dx
 				if at < 0 || at >= len(v.alpha) {
@@ -292,8 +316,11 @@ func (v *NativeView) outline(radius float64, pad int) {
 			}
 		}
 	}
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	if x1 == 0 || y1 == 0 {
+		return
+	}
+	for y := max(0, y0+pad-rad); y < min(h, y1+pad+rad); y++ {
+		for x := max(0, x0+pad-rad); x < min(w, x1+pad+rad); x++ {
 			a := uint8(0)
 			for dy := -rad; dy <= rad; dy++ {
 				yy := y + dy
@@ -306,25 +333,23 @@ func (v *NativeView) outline(radius float64, pad int) {
 				}
 				a = max(a, aa)
 			}
-			if radius == 0 {
-				a = 0
-			}
 			i := y*v.outlined.Stride + x*4
 			v.outlined.Pix[i], v.outlined.Pix[i+1], v.outlined.Pix[i+2], v.outlined.Pix[i+3] = uint8(uint32(241)*uint32(a)/255), uint8(uint32(238)*uint32(a)/255), uint8(uint32(226)*uint32(a)/255), a
 		}
 	}
-	for y := 0; y < v.pixels.Rect.Dy(); y++ {
-		for x := 0; x < v.pixels.Rect.Dx(); x++ {
-			c := v.pixels.NRGBAAt(x, y)
-			if c.A == 0 {
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			j := y*v.pixels.Stride + x*4
+			a := uint32(v.pixels.Pix[j+3])
+			if a == 0 {
 				continue
 			}
 			i := (y+pad)*v.outlined.Stride + (x+pad)*4
-			inv := uint32(255 - c.A)
-			v.outlined.Pix[i] = uint8((uint32(c.R)*uint32(c.A) + uint32(v.outlined.Pix[i])*inv) / 255)
-			v.outlined.Pix[i+1] = uint8((uint32(c.G)*uint32(c.A) + uint32(v.outlined.Pix[i+1])*inv) / 255)
-			v.outlined.Pix[i+2] = uint8((uint32(c.B)*uint32(c.A) + uint32(v.outlined.Pix[i+2])*inv) / 255)
-			v.outlined.Pix[i+3] = uint8(uint32(c.A) + uint32(v.outlined.Pix[i+3])*inv/255)
+			inv := 255 - a
+			v.outlined.Pix[i] = uint8((uint32(v.pixels.Pix[j])*a + uint32(v.outlined.Pix[i])*inv) / 255)
+			v.outlined.Pix[i+1] = uint8((uint32(v.pixels.Pix[j+1])*a + uint32(v.outlined.Pix[i+1])*inv) / 255)
+			v.outlined.Pix[i+2] = uint8((uint32(v.pixels.Pix[j+2])*a + uint32(v.outlined.Pix[i+2])*inv) / 255)
+			v.outlined.Pix[i+3] = uint8(a + uint32(v.outlined.Pix[i+3])*inv/255)
 		}
 	}
 }

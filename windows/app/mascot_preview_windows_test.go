@@ -197,6 +197,24 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 			}
 		})
 	}
+	// Real window pacing: waking from a settled 2 FPS sleep and an idle action
+	// must both draw at the smooth rate through mygo's own repaint timer.
+	for _, step := range []struct{ before, action string }{{"sleep", "wake"}, {"", "groom"}} {
+		if step.before != "" {
+			mygo.RunOnMain(func() { win.Update(func() { view.Action(step.before, time.Now()) }) })
+			time.Sleep(3 * time.Second)
+		}
+		var frames []time.Time
+		mygo.RunOnMain(func() {
+			view.OnFrame = func() { frames = append(frames, time.Now()) }
+			win.Update(func() { view.Action(step.action, time.Now()) })
+		})
+		time.Sleep(600 * time.Millisecond)
+		mygo.RunOnMain(func() {
+			view.OnFrame = nil
+			desktoptest.CheckSmoothFrames(t, step.action+" real preview", frames, 500*time.Millisecond, 12, 80*time.Millisecond)
+		})
+	}
 	mygo.RunOnMain(func() {
 		win.Update(func() { state.locateSetting(setting("mascot/显示按键字母")); view.Action("typing", time.Now()) })
 	})

@@ -98,7 +98,40 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 		testHost.win.Invalidate()
 	})
 	waitNative(t, func() bool { return testHost.native.Scene.State() == "sleeping" })
-	mygo.RunOnMain(func() { testHost.native.Action("wake", time.Now()); testHost.win.Invalidate() })
+	time.Sleep(time.Second)
+	// The resident window shares the preview's pacing but also updates its
+	// mouse region on every frame. Measure its real cadence while waking from
+	// a settled sleep and during an idle action.
+	for _, action := range []string{"wake", "groom"} {
+		var frames []time.Time
+		mygo.RunOnMain(func() {
+			hitRegions := testHost.native.OnFrame
+			testHost.native.OnFrame = func() { hitRegions(); frames = append(frames, time.Now()) }
+			testHost.native.Action(action, time.Now())
+			testHost.win.Invalidate()
+		})
+		time.Sleep(600 * time.Millisecond)
+		mygo.RunOnMain(func() {
+			testHost.native.OnFrame = func() { testHost.SetHitRegions(testHost.native.Scene.regions[:]) }
+			desktoptest.CheckSmoothFrames(t, action+" resident window", frames, 500*time.Millisecond, 12, 80*time.Millisecond)
+		})
+	}
+	// Repeated frame regions are skipped; lock changes must still reach the window.
+	mygo.RunOnMain(func() {
+		setLocked := func(locked bool) {
+			testHost.mu.Lock()
+			testHost.settings.ClickThroughLocked = locked
+			testHost.mu.Unlock()
+			testHost.applyInputRegionsLocked()
+			testHost.applyInputRegionsLocked()
+		}
+		setLocked(true)
+		locked := testHost.win.IgnoresMouseEvents()
+		setLocked(false)
+		if !locked || testHost.win.IgnoresMouseEvents() {
+			t.Errorf("click-through lock did not follow settings: locked %v, unlocked ignores %v", locked, testHost.win.IgnoresMouseEvents())
+		}
+	})
 	var previous []byte
 	for _, layout := range []string{"65", "98", "104"} {
 		for _, coat := range BuiltinCoats {
@@ -179,6 +212,7 @@ func testNativePetKeepsKeyboardFocus(t *testing.T) {
 	defer mygo.RunOnMain(func() {
 		procSendMessageW.Call(child, 0x0202, 0, position)
 		procDestroyWindow.Call(edit)
+		testHost.inputApplied = false
 		testHost.applyInputRegionsLocked()
 	})
 	if _, err := testHost.win.CapturePage(); err != nil {

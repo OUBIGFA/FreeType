@@ -62,6 +62,8 @@ type NativeScene struct {
 	demoIndex                                                           int
 	demo                                                                bool
 	busy                                                                bool
+	quiet                                                               bool    // the last frame left every eased joint at rest
+	motionAt                                                            float64 // when the latest pose target changed
 	// Camera and projected hit areas are updated only when the model draws.
 	camera    nativeCamera
 	regions   [5][4]float64
@@ -223,6 +225,7 @@ func (s *NativeScene) clearInput() {
 
 func (s *NativeScene) Input(input CatInput, now time.Time) {
 	t := s.at(now)
+	s.motionAt = t
 	switch input.Kind {
 	case "reset":
 		s.clearInput()
@@ -300,6 +303,7 @@ func (s *NativeScene) Input(input CatInput, now time.Time) {
 
 func (s *NativeScene) Action(action string, now time.Time) {
 	t := s.at(now)
+	s.motionAt = t
 	switch action {
 	case "sleep":
 		s.demo = false
@@ -324,6 +328,7 @@ func (s *NativeScene) Action(action string, now time.Time) {
 }
 func (s *NativeScene) Pet(down bool, side float64, now time.Time) {
 	t := s.at(now)
+	s.motionAt = t
 	s.pet = down
 	if down {
 		s.wake(t)
@@ -351,10 +356,11 @@ func (s *NativeScene) State() string {
 
 func (s *NativeScene) Advance(now time.Time) {
 	t := s.at(now)
-	realDt := clamp((t-s.last)/1000, 0, 1)
-	dt := min(.05, realDt)
+	// Exponential easing is stable across slow frames. Capping every interval
+	// at 50 ms made a sleeping 2 FPS scene advance at one tenth of real time.
+	dt := clamp((t-s.last)/1000, 0, 1)
+	from := s.last
 	s.now, s.last = t, t
-	ease := func(k float64) float64 { return 1 - math.Exp(-dt*k) }
 	if s.demo && t >= s.demoNext {
 		codes := []string{"KeyF", "KeyR", "KeyE", "KeyE", "KeyT", "KeyY", "KeyP", "KeyE"}
 		for key := range s.down {
@@ -383,6 +389,7 @@ func (s *NativeScene) Advance(now time.Time) {
 	}
 	if s.sleepAt < 0 && s.settings.SleepMinutes > 0 && t-s.lastInput > float64(s.settings.SleepMinutes)*60000 {
 		s.sleepAt = t
+		s.motionAt = min(t, s.lastInput+float64(s.settings.SleepMinutes)*60000)
 	}
 	asleep := s.sleepAt >= 0
 	typing := t-s.lastKey < 3000
@@ -390,11 +397,6 @@ func (s *NativeScene) Advance(now time.Time) {
 	mousing := t-s.lastMouse < 2200 && s.lastMouse > s.lastKey && !asleep
 	s.wigX *= math.Exp(-dt * 5)
 	s.wigZ *= math.Exp(-dt * 5)
-	target := 0.
-	if mousing {
-		target = 1
-	}
-	s.mouseLean += (target - s.mouseLean) * ease(6)
 	s.rate *= math.Exp(-dt * 1.2)
 	s.thump *= math.Exp(-dt * 13)
 	speed := 1.7 + min(1.4, s.rate*.14)
@@ -403,7 +405,9 @@ func (s *NativeScene) Advance(now time.Time) {
 	}
 	s.phase += dt * speed
 	calm := !typing && !mousing && !asleep && !s.pet && t >= s.happyUntil && t-s.lastInput > 3500
-	if s.act != "" && (t > s.actUntil || !calm) {
+	// Input already cancels an idle action in wake(). Explicit preview actions
+	// must survive the quiet-period check used only to start random actions.
+	if s.act != "" && (t > s.actUntil || asleep || typing || mousing || s.pet || t < s.happyUntil) {
 		s.act = ""
 	}
 	if calm && s.settings.IdleActions && !s.reduceMotion && t > s.nextAct {
@@ -415,8 +419,27 @@ func (s *NativeScene) Advance(now time.Time) {
 			d = 1700
 		}
 		s.actUntil = t + d
+		s.motionAt = min(t, s.nextAct)
 		s.nextAct = t + s.random(7000, 15000)
 	}
+	// Breathing above keeps real time. Eased joints rest after a quiet 6 or
+	// 2 FPS frame, so a new pose must start moving at its own start time;
+	// applying the whole slow-frame gap made wake and idle actions jump first.
+	move := dt
+	if s.quiet {
+		move = clamp((t-max(from, s.motionAt))/1000, 0, dt)
+	}
+	ease := func(k float64) float64 { return 1 - math.Exp(-move*k) }
+	settling := false
+	approach := func(value *float64, target, rate float64) {
+		*value += (target - *value) * ease(rate)
+		settling = settling || math.Abs(target-*value) > .002
+	}
+	target := 0.
+	if mousing {
+		target = 1
+	}
+	approach(&s.mouseLean, target, 6)
 	for _, p := range []struct {
 		name  string
 		value *float64
@@ -426,7 +449,7 @@ func (s *NativeScene) Advance(now time.Time) {
 		if s.act == p.name {
 			target = 1
 		}
-		*p.value += (target - *p.value) * ease(p.rate)
+		approach(p.value, target, p.rate)
 	}
 	for i := range s.keys {
 		if !s.keys[i].down {
@@ -453,13 +476,13 @@ func (s *NativeScene) Advance(now time.Time) {
 			target = s.fwdGoal
 		}
 	}
-	s.fwd += (target - s.fwd) * ease(7)
-	s.sx += (clamp(reach*.13, -.2, .2) - s.dir()*s.mouseLean*.24 - s.sx) * ease(9)
+	approach(&s.fwd, target, 7)
+	approach(&s.sx, clamp(reach*.13, -.2, .2)-s.dir()*s.mouseLean*.24, 9)
 	target = 0
 	if asleep || s.act == "loaf" || s.act == "curl" {
 		target = 1
 	}
-	s.tailDown += (target - s.tailDown) * ease(2.6)
+	approach(&s.tailDown, target, 2.6)
 	look := clamp(s.lastGaze/(s.layout.Units*.18/2), -1, 1)
 	looking := typing && t-s.lastKey < 1000
 	turn, nod, tilt := 0., 0., 0.
@@ -497,9 +520,9 @@ func (s *NativeScene) Advance(now time.Time) {
 	case "yawn":
 		nod = -.3 * s.yawn()
 	}
-	s.turn += (turn - s.turn) * ease(7)
-	s.nod += (nod - s.nod) * ease(6)
-	s.tilt += (tilt - s.tilt) * ease(5)
+	approach(&s.turn, turn, 7)
+	approach(&s.nod, nod, 6)
+	approach(&s.tilt, tilt, 5)
 	if t > s.blinkAt {
 		s.blinkUntil = t + 130
 		s.blinkAt = t + s.random(2600, 5600)
@@ -516,7 +539,7 @@ func (s *NativeScene) Advance(now time.Time) {
 	if lid > s.lid {
 		rate = 34
 	}
-	s.lid += (lid - s.lid) * (1 - math.Exp(-realDt*rate))
+	approach(&s.lid, lid, rate)
 	gx, gy := 0., 0.
 	if mousing {
 		gx, gy = -.8*s.dir(), 1
@@ -527,8 +550,8 @@ func (s *NativeScene) Advance(now time.Time) {
 	if looking {
 		gx, gy = look*.5, 1
 	}
-	s.gazeX += (gx - s.gazeX) * ease(9)
-	s.gazeY += (gy - s.gazeY) * ease(9)
+	approach(&s.gazeX, gx, 9)
+	approach(&s.gazeY, gy, 9)
 	for i := range s.paws {
 		p := &s.paws[i]
 		since := t - p.tap
@@ -575,6 +598,7 @@ func (s *NativeScene) Advance(now time.Time) {
 				speed = 20
 			}
 			p.pos = p.pos.lerp(goal, ease(speed))
+			settling = settling || goal.sub(p.pos).length() > .002
 		}
 	}
 	labels := s.labels[:0]
@@ -584,7 +608,10 @@ func (s *NativeScene) Advance(now time.Time) {
 		}
 	}
 	s.labels = labels
-	s.busy = (asleep && t-s.sleepAt < 900) || (!asleep && (typing || mousing || s.pet || t < s.happyUntil || len(s.labels) > 0))
+	// Keep the full frame budget through both an action and its return pose.
+	// Once all visible joints settle, ambient breathing can use the quiet rate.
+	s.busy = settling || s.act != "" || (asleep && t-s.sleepAt < 900) || (!asleep && (typing || mousing || s.pet || t < s.happyUntil || t-s.wokeAt < 900 || len(s.labels) > 0))
+	s.quiet = !s.busy
 }
 
 func (s *NativeScene) yawn() float64 {
