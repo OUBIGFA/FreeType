@@ -183,7 +183,7 @@ var icons = struct {
 	common:     solar("clipboard-text"),
 	learned:    solar("history"),
 	stats:      solar("chart-2"),
-	mascot:     solar("smile-circle"),
+	mascot:     solar("cat"),
 	sync:       solar("cloud-upload"),
 	about:      solar("info-circle"),
 }
