@@ -283,3 +283,31 @@ func TestTrayMenuAddsMascotItemsOnlyWhenEnabled(t *testing.T) {
 		t.Fatalf("托盘菜单缺少宠物快捷项：%s", joined)
 	}
 }
+
+func TestMascotSettingTitlesFollowMascotLanguage(t *testing.T) {
+	s, _ := newTestSettings()
+	s.mascotDataDir = t.TempDir()
+	s.loadMascot()
+	s.page = "mascot"
+	s.mascotSettings.Language = "en"
+	tt := ui.NewTester(s.view, 1000, 1400)
+	tt.Frame()
+	for _, text := range []string{"Enable pet", "Appearance"} {
+		if !tt.HasText(text) {
+			t.Errorf("宠物语言为英文时设置项应显示 %q：%q", text, tt.Texts())
+		}
+	}
+	if tt.HasText("启用宠物") {
+		t.Error("宠物语言为英文时不应保留中文设置名")
+	}
+	for _, item := range settingsItems {
+		if !strings.HasPrefix(item.ID, "mascot/") {
+			continue
+		}
+		for _, text := range []string{item.Title, item.Description} {
+			if text != "" && mascotText("en", text) == text {
+				t.Errorf("宠物设置缺少英文翻译：%s", text)
+			}
+		}
+	}
+}

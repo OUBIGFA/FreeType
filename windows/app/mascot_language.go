@@ -59,6 +59,7 @@ var mascotTranslations = map[string][2]string{
 	"打开项目主页":        {"Project home", "開啟專案首頁"},
 	"宠物":            {"Pet", "寵物"},
 	"实时预览":          {"Live preview", "即時預覽"},
+	"运行提示":          {"Runtime notice", "執行提示"},
 	"试打字":           {"Try typing", "試打字"},
 	"试滚轮":           {"Try scrolling", "試滾輪"},
 	"试睡眠":           {"Try sleep", "試睡眠"},
@@ -180,7 +181,7 @@ func (s *settings) mascotChoices(choices []choice) []choice {
 
 func (s *settings) settingItem(id string) settingItem {
 	item := setting(id)
-	if strings.HasPrefix(id, "pet/") {
+	if strings.HasPrefix(id, "mascot/") {
 		item.Title = s.mascotText(item.Title)
 		item.Description = s.mascotText(item.Description)
 	}

@@ -53,14 +53,12 @@ func (s *settings) statsPage(c *ui.Context) {
 		s.loadStats(true)
 	}
 	if !s.config.TypingStats {
-		section(c, "输入统计已关闭", func() {
-			ui.Column(c).FillWidth().Padding(space4, 0).Gap(space2).Children(func() {
-				ui.Text(c, "关闭时不新增计数；开启后在本机按天记录字符、按键、活跃时长和候选位置").LineHeight(1.45).Wrap()
-				if len(s.stats) > 0 {
-					ui.Text(c, fmt.Sprintf("已有 %d 天的记录保留；可在上方清空", len(s.stats))).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.45).Wrap()
-				}
-			})
-		})
+		// 关闭时只在设置面板下说明现状与保留的数据，不再单独占一块面板。
+		note := "关闭时不新增计数；开启后在本机按天记录字符、按键、活跃时长和候选位置"
+		if len(s.stats) > 0 {
+			note += fmt.Sprintf("；已有 %d 天的记录保留，可在上方清空", len(s.stats))
+		}
+		hint(c, note)
 		return
 	}
 	now := time.Now()
@@ -232,7 +230,7 @@ func (s *settings) statsOverview(c *ui.Context, m typingMetrics, now time.Time) 
 						if len(item.notes) > 0 {
 							ui.Row(c).FillWidth().Wrap().Gap(space2).AlignItems(ui.Center).Children(func() {
 								for _, note := range item.notes {
-									ui.Text(c, note).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum").LineHeight(1.35).Wrap()
+									ui.Text(c, note).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum").LineHeight(1.5).Wrap()
 								}
 							})
 						}

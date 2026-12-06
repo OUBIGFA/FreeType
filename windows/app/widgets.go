@@ -20,13 +20,15 @@ const (
 	space3 float32 = 12
 	space4 float32 = 16
 	// Keep the full overlay scrollbar hit area clear of text and controls.
-	scrollGutter                = space4
-	space5              float32 = 20
-	space6              float32 = 24
-	space8              float32 = 32
-	space10             float32 = 40
-	space12             float32 = 48
-	mascotPreviewHeight float32 = 280
+	scrollGutter         = space4
+	space5       float32 = 20
+	space6       float32 = 24
+	space8       float32 = 32
+	space10      float32 = 40
+	space12      float32 = 48
+	// 宠物预览舞台最高 280；窗口较矮时缩小，最低 160，见 mascotStageHeight。
+	mascotPreviewHeight    float32 = 280
+	mascotPreviewMinHeight float32 = 160
 
 	// 小控件（按钮、输入框、导航项、键帽）与分组面板的圆角。
 	controlRadius float32 = 8
@@ -258,10 +260,10 @@ func section(c *ui.Context, title string, fn func()) {
 	})
 }
 
-// listHeader 是面板外、列表上方的一行：左边标题（常带条数），右边搜索框或按钮。
+// listHeader 是面板外、列表上方的一行：左边标题（常带条数，用等宽数字防止跳动），右边搜索框或按钮。
 func listHeader(c *ui.Context, title string, controls func()) {
 	ui.Row(c).Margin(space6, 0, 0, 0).Padding(0, 0, 0, rowInset).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(textSize(c, fontSection)).FontWeight(600).Grow(1).Basis(180).Wrap()
+		ui.Text(c, title).FontSize(textSize(c, fontSection)).FontWeight(600).FontFeatures("tnum").Grow(1).Basis(180).Wrap()
 		controls()
 	})
 }
@@ -445,8 +447,11 @@ func listPanel(c *ui.Context, fn func()) {
 }
 
 // insetDivider 画一条左右各留 rowInset 的分隔细线，与面板内文字对齐。
+// FillWidth 加左右外边距会整体右移并被面板裁掉，右侧不留白；改由外层内边距缩进。
 func insetDivider(c *ui.Context) {
-	ui.Box(c).FillWidth().Height(1).Margin(0, rowInset).Background(colors(c).border)
+	ui.Box(c).FillWidth().Padding(0, rowInset).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(colors(c).border)
+	})
 }
 
 type listBatchBarOptions struct {

@@ -410,7 +410,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 	// 故障说明只用一块浅底色标出，确认步骤用细线隔开，不再在里面套框。
 	ui.Column(c).Key("sync-recovery-"+area).FillWidth().Padding(space3, space4).Radius(controlRadius).
 		Background(p.subtle).Gap(space3).Children(func() {
-		ui.Text(c, guidance).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.45).Wrap()
+		ui.Text(c, guidance).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.5).Wrap()
 		ui.Row(c).FillWidth().Wrap().GapX(space2).GapY(space2).AlignItems(ui.Center).Children(func() {
 			switch kind {
 			case syncProblemRecordsMismatch:
@@ -485,7 +485,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 		if s.confirmSyncResetCloud {
 			ui.Column(c).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space2).Children(func() {
 				ui.Text(c, "将先在本机保存恢复前备份，再删除云端旧同步文件并上传当前数据；其他电脑的旧备份将被清理，请确认本机数据完整后再继续").
-					FontSize(textSize(c, fontCaption)).LineHeight(1.45).Wrap()
+					FontSize(textSize(c, fontCaption)).LineHeight(1.5).Wrap()
 				ui.Row(c).FillWidth().Wrap().Gap(space2).Children(func() {
 					if ui.Button(c, "取消").Disabled(busy).Clicked() {
 						s.confirmSyncResetCloud = false
@@ -499,7 +499,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 		if s.confirmForceRestore && s.syncFailedDevice != nil && area == "transfer" {
 			ui.Column(c).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space2).Children(func() {
 				ui.Text(c, "将先保存本机恢复前备份，再忽略该备份的同步记录并按正文整份替换本机数据，同时重建同步记录").
-					FontSize(textSize(c, fontCaption)).LineHeight(1.45).Wrap()
+					FontSize(textSize(c, fontCaption)).LineHeight(1.5).Wrap()
 				ui.Row(c).FillWidth().Wrap().Gap(space2).Children(func() {
 					if ui.Button(c, "取消").Disabled(busy).Clicked() {
 						s.confirmForceRestore = false

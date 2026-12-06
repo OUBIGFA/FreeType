@@ -139,6 +139,65 @@ func TestPanelTextsShareOneLeftEdge(t *testing.T) {
 	}
 }
 
+func TestListDividersKeepRightInset(t *testing.T) {
+	state, _ := newTestSettings()
+	state.page = "learned"
+	state.wordsLoaded = true
+	state.words = []UserWord{{Word: "输入法", Pinyin: "shu ru fa", Freq: 3000}, {Word: "霜频阁", Pinyin: "shuang pin ge", Freq: 30000}}
+	view := ui.NewTester(state.view, 1000, 1100)
+	view.Frame()
+	batch, ok1 := view.Find("删除选中学习词")
+	last, ok2 := view.Find("shuang pin ge")
+	if !ok1 || !ok2 {
+		t.Fatal("缺少列表控件")
+	}
+	// 「删除选中」右缘即面板内文字右缘；其右侧 rowInset 内只应是面板底色，细线不能画到面板边。
+	right := ui.Rect{X: batch.X + batch.W + 2, Y: batch.Y + batch.H, W: rowInset - 4, H: last.Y + last.H - batch.Y - batch.H}
+	if n := visiblePixels(view, right, ui.Hex("#ffffff")); n != 0 {
+		t.Fatalf("列表细线应左右各留 %.0f 像素，面板右侧留白里看到 %d 个像素", rowInset, n)
+	}
+}
+
+func TestMascotPageTextsAlignAndSubItemsIndent(t *testing.T) {
+	state, _ := newTestSettings()
+	state.mascotDataDir = t.TempDir()
+	state.loadMascot()
+	state.page = "mascot"
+	state.mascotSettings.DisplayMode = "candidate"
+	state.mascotSettings.Enabled, state.mascotSettings.ReminderEnabled, state.mascotSettings.MCPEnabled = true, true, true
+	view := ui.NewTester(state.view, 1000, 3400)
+	view.Frame()
+	saveUIFrame(t, "mascot-candidate-mode", view)
+	find := func(text string) ui.Rect {
+		t.Helper()
+		r, ok := view.Find(text)
+		if !ok {
+			t.Fatalf("缺少 %s", text)
+		}
+		return r
+	}
+	row := find("白边粗细")
+	for _, text := range []string{"外观与毛色", "毛色与我的猫", "启用宠物", "显示模式", "定时语音提醒"} {
+		if x := find(text).X; math.Abs(float64(x-row.X)) > 1 {
+			t.Errorf("%s应与面板内文字左对齐：%.1f / %.1f", text, x, row.X)
+		}
+	}
+	// 显示模式展开的跟随设置是它的子项，按一级子项缩进。
+	for _, text := range []string{"候选窗方位", "显示宠物", "提醒间隔（分钟）", "MCP 客户端配置"} {
+		if x := find(text).X; math.Abs(float64(x-row.X-subIndent)) > 1 {
+			t.Errorf("%s应缩进一级子项：%.1f / %.1f", text, x, row.X+subIndent)
+		}
+	}
+}
+
+func TestMascotPreviewShrinksInShortWindows(t *testing.T) {
+	for _, tc := range []struct{ window, want float32 }{{0, 280}, {900, 280}, {720, 264}, {540, 174}, {300, 160}} {
+		if got := mascotStageHeight(tc.window); got != tc.want {
+			t.Errorf("窗口高 %.0f 时预览舞台应为 %.0f，实际 %.0f", tc.window, tc.want, got)
+		}
+	}
+}
+
 func TestDictionaryScrollbarClearsWeights(t *testing.T) {
 	state, _ := newTestSettings()
 	state.dictionaryName = "测试词库"
