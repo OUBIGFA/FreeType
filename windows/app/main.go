@@ -163,6 +163,13 @@ func (a *app) openSettingsPage(page string) {
 		}
 		return paths[0]
 	}
+	s.openVoiceFolder = func(title string) string {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: title, Directory: true})
+		if err != nil || len(paths) == 0 {
+			return ""
+		}
+		return paths[0]
+	}
 	if a.updates != nil {
 		s.updateStatus = a.updates.snapshot()
 		s.onAutomaticUpdate = a.updates.setAutomatic

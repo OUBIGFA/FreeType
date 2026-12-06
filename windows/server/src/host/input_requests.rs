@@ -111,6 +111,10 @@ impl Host {
             self.notify_bar();
         }
         let app = self.app_of(id);
+        #[cfg(windows)]
+        if let Some(response) = self.voice_key(id, &key) {
+            return response;
+        }
         if key.keysym == keysym::ESCAPE
             && key.modifiers
                 & (modifier::SHIFT

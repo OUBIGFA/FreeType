@@ -68,6 +68,8 @@ type NativeScene struct {
 	camera    nativeCamera
 	regions   [5][4]float64
 	triangles []nativeTriangle
+	strokes   []nativeStroke
+	strokePts []nativeStrokePoint
 	projected []nativeVertex
 	world     []vec3
 	meshes    map[[2]int]*modelMesh

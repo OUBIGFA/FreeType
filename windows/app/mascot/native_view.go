@@ -297,6 +297,7 @@ func (v *NativeView) start(now time.Time, cols, rows, pad int, density float64) 
 		job.picture, job.samples = v.imageSource, 1
 	} else {
 		job.triangles, job.texture = v.Scene.model(job.w*job.samples, job.h*job.samples), v.Scene.texture
+		job.strokes = v.Scene.strokes
 	}
 	if v.worker == nil {
 		v.worker = startNativeWorker()

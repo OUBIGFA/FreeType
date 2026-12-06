@@ -5,7 +5,8 @@ impl<'e> Session<'e> {
     pub fn enhancement_pending(&self) -> bool {
         // Pending means the current visible frame has not consumed the result;
         // a cache hit still requires one refresh. Pause while the user navigates.
-        self.sentence.view.cursor.is_none()
+        self.stroke_filter.is_none()
+            && self.sentence.view.cursor.is_none()
             && self.cursor == 0
             && self.page == 0
             && !self.expanded
@@ -19,7 +20,8 @@ impl<'e> Session<'e> {
     /// Apply only a ready result for the still-current input; explicit user
     /// confirmation and navigation always take precedence over delayed output.
     pub fn refresh_enhancement(&mut self) -> bool {
-        if self.sentence.view.cursor.is_some()
+        if self.stroke_filter.is_some()
+            || self.sentence.view.cursor.is_some()
             || !self.selections.is_empty()
             || self.cursor != 0
             || self.page != 0
@@ -124,7 +126,7 @@ impl<'e> Session<'e> {
 
     /// Sentence metadata is independent of the optional enhancement model.
     pub fn sentence_view(&mut self) -> Option<&crate::sentence::View> {
-        if !self.config.sentence_editor {
+        if !self.config.sentence_editor || self.stroke_filter.is_some() {
             return None;
         }
         self.candidates();
@@ -135,7 +137,7 @@ impl<'e> Session<'e> {
     /// Keyboard and pointer commands share one state transition. Picking a block
     /// keeps composing; only the ordinary commit path writes the final sentence.
     pub fn sentence_action(&mut self, action: crate::sentence::Action) -> Frame {
-        if !self.config.sentence_editor {
+        if !self.config.sentence_editor || self.stroke_filter.is_some() {
             return self.frame(false);
         }
         self.candidates();
@@ -178,7 +180,8 @@ impl<'e> Session<'e> {
 
     pub(super) fn queue_enhancement(&mut self) {
         self.enhancement_key = None;
-        if self.preview.is_some()
+        if self.stroke_filter.is_some()
+            || self.preview.is_some()
             || !self.selections.is_empty()
             || self.no_learn
             || self.sentence.view.pending_from.is_some()

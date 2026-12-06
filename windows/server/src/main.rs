@@ -111,6 +111,32 @@ mod app {
             .and_then(|index| args.get(index + 1))
             .map(PathBuf::from);
         match args.first().map(String::as_str) {
+            Some("--voice-worker" | "--voice-transcribe" | "--check-voice") => {
+                let result = match args.as_slice() {
+                    [command, model, root, rest @ ..] => {
+                        let wav = if command == "--voice-transcribe" {
+                            rest.first().map(std::path::Path::new)
+                        } else {
+                            None
+                        };
+                        if command == "--voice-transcribe" && wav.is_none() {
+                            return 1;
+                        }
+                        freetype_server::voice::run(
+                            std::path::Path::new(root),
+                            model,
+                            wav,
+                            command == "--check-voice",
+                        )
+                    }
+                    _ => Err("需要模型名称和语音模型目录".into()),
+                };
+                if let Err(error) = result {
+                    eprintln!("{error}");
+                    return 1;
+                }
+                return 0;
+            }
             Some("--font-faces") => {
                 return match args.as_slice() {
                     [_, family] => match crate::font_preview::list(family) {

@@ -25,6 +25,11 @@ pub enum PairEdit {
 /// 一次按键之后 DLL 要做的事。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
+    /// 语音结果只允许发起连接以此令牌轮询；零表示没有语音任务。
+    #[serde(default)]
+    pub voice_token: u64,
+    #[serde(default)]
+    pub voice_key: u32,
     #[serde(default)]
     pub enhancement_pending: bool,
     /// Optional sentence editing metadata; offsets refer to the original keys.

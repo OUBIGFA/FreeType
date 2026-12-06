@@ -111,3 +111,11 @@ FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查�
 ### 吉祥物（7paws）
 
 FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可）的三维形状、动作、键盘布局和配色。运行时改为 Go 与 mygo 原生绘制、音频和提醒；呼噜音频原样保留。布局与配色由 `tools/prepare_mascot_native.py` 从校验后的上游源码提取。修改与功能映射见 `docs/MASCOT.md`，完整许可随包位于 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt`。已移除 Three.js 运行库。mygo 音频使用的 `github.com/hajimehoshi/go-mp3 v0.3.4` 采用 Apache-2.0，许可由 Go 依赖清单收集。
+
+### 笔画筛选码表（rime-stroke）
+
+候选窗上屏前笔画筛选使用的五笔画码表 `core/data/stroke.dict.yaml` 原样取自 [rime/rime-stroke](https://github.com/rime/rime-stroke) 固定修订 `1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48`，采用 LGPL-3.0 许可。构建时由 `core/build.rs` 生成只读笔画查询索引编入引擎。完整许可原文随包位于 `third-party/data/rime-stroke@1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48/rime-stroke-LICENSE.txt`，原始码表与生成脚本保留在同版本独立来源包。
+
+### 可选离线语音输入（sherpa-onnx）
+
+FreeType 的可选离线语音功能默认关闭。独立语音子进程通过 `windows/server/src/voice/ffi/` 中的 Apache-2.0 C ABI 布局动态加载 [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `v1.13.8`（固定修订 `11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf`）运行库。运行库 DLL、Silero VAD 与各离线语音模型均由用户在设置中按需下载或从本地文件导入，不随 FreeType 安装器或来源包分发；各模型来源、校验值与发布方许可在 `windows/app/voice_models.json` 中逐项标明。

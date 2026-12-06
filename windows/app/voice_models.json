@@ -1,0 +1,65 @@
+{
+  "runtime": {
+    "id": "runtime",
+    "title": "语音运行库",
+    "name": "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
+    "bytes": 6907798,
+    "sha256": "b90992b888710715d613a4fedcd75d5b4db294ef64f3194e4f77ea0a8b387441",
+    "root": "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib/lib",
+    "files": ["onnxruntime_providers_shared.dll", "onnxruntime.dll", "sherpa-onnx-c-api.dll"],
+    "hashes": ["0190137dee4933261c065c5d030c3568a68c7aa43cad942b4726a07011738bc2", "422d776ab0e3218260f7f628fcb84606aaa5c21116f720c8619a6da5e0b2e0f9", "5616605dc07ffbcf1cd6a001c2c76e826b9e1710e0fe17dfc3412de3a28df6a5"]
+  },
+  "vad": {
+    "id": "vad",
+    "title": "语音分段模型",
+    "name": "silero_vad.onnx",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+    "bytes": 643854,
+    "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+    "root": "",
+    "files": ["silero_vad.onnx"]
+  },
+  "models": [
+    {
+      "id": "x-asr-zh-en-streaming", "title": "X-ASR 中英流式", "kind": "online",
+      "description": "支持中文、英文和标点；边说边显示识别结果",
+      "license": "Apache-2.0",
+      "name": "sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
+      "bytes": 133895136, "sha256": "fa5f63d618e5a01526e275a358bb7772e403f84808a4769fba52cffd8160bf74",
+      "root": "sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05",
+      "files": ["encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt"]
+    },
+    {
+      "id": "x-asr-zh-en-offline", "title": "X-ASR 中英整句", "kind": "offline",
+      "description": "支持中文、英文和标点；按语音停顿分句识别",
+      "license": "Apache-2.0",
+      "name": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+      "bytes": 136396739, "sha256": "5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224",
+      "root": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03",
+      "files": ["encoder-epoch-99-avg-1.int8.onnx", "decoder-epoch-99-avg-1.onnx", "joiner-epoch-99-avg-1.int8.onnx", "tokens.txt"]
+    },
+    {
+      "id": "sense-voice-small", "title": "SenseVoice Small", "kind": "sensevoice",
+      "description": "支持中文、英文、日语、韩语和粤语；自动识别语言",
+      "license": "FunASR Model License 1.1",
+      "name": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+      "bytes": 163002883, "sha256": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e",
+      "root": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+      "files": ["model.int8.onnx", "tokens.txt"]
+    },
+    {
+      "id": "fun-asr-nano", "title": "Fun-ASR-Nano", "kind": "funasr",
+      "description": "使用语言模型解码；识别较慢，建议电脑内存不少于 16 GB",
+      "license": "Apache-2.0",
+      "name": "sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",
+      "bytes": 841730611, "sha256": "eb43d7ccc2e86b243f6a03b7df361033dda66db9523d1a92bf6aca2b50c9476b",
+      "root": "sherpa-onnx-funasr-nano-int8-2025-12-30",
+      "files": ["encoder_adaptor.int8.onnx", "llm.int8.onnx", "embedding.int8.onnx", "Qwen3-0.6B/vocab.json", "Qwen3-0.6B/merges.txt", "Qwen3-0.6B/tokenizer.json"]
+    }
+  ]
+}

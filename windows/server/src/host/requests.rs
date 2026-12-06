@@ -4,6 +4,8 @@ use super::*;
 impl Host {
     /// 处理一条请求；里面出了 panic 时记日志、丢掉这个连接的输入状态，不让服务进程退出。
     pub fn handle(&mut self, id: ClientId, request: Request) -> Response {
+        #[cfg(windows)]
+        self.cancel_voice_for_request(id, &request);
         let trace_was_enabled = self.config.candidate_diagnostics;
         let trace_mode = self.effective(self.mode_of(&self.app_of(id))) == Mode::Chinese;
         if let Some(client) = self.clients.get_mut(&id) {
@@ -376,6 +378,22 @@ impl Host {
                     })
                 } else {
                     Response::ok()
+                }
+            }
+            Request::PollVoice { token } | Request::ReleaseVoice { token } => {
+                #[cfg(windows)]
+                {
+                    if matches!(request, Request::ReleaseVoice { .. })
+                        && self.voice.owner == Some(id)
+                    {
+                        self.voice.release(token);
+                    }
+                    self.voice_frame(id, token, false)
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = token;
+                    Response::error("语音输入只支持 Windows")
                 }
             }
             Request::SetConfig { config } => match self.save_config(config) {

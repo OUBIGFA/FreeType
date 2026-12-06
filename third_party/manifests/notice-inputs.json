@@ -66,6 +66,24 @@
       "file": "third_party/licenses/7paws-LICENSE.txt",
       "source": "https://raw.githubusercontent.com/7wdn/7paws/459fdb11000a060b0adc430065737555f91ba139/LICENSE",
       "sha256": "e9231ddf74490d61da6d483a881f98f81a5f99f6037b2c81bd5d3c9d8fe6d47a"
+    },
+    {
+      "file": "third_party/licenses/rime-stroke-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/rime/rime-stroke/1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48/LICENSE",
+      "gitBlob": "65c5ca88a67c30becee01c5a8816d964b03862f9",
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+    },
+    {
+      "file": "third_party/licenses/dasp_sample-LICENSE-APACHE.txt",
+      "source": "https://raw.githubusercontent.com/RustAudio/dasp/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-APACHE",
+      "gitBlob": "74c4f492b303bec6da5ec6af182865f664a4c4c0",
+      "sha256": "756c8d2ab2dc24f256e1455b5f03937f4933d83d7bc9f2d55009fc962377d512"
+    },
+    {
+      "file": "third_party/licenses/dasp_sample-LICENSE-MIT.txt",
+      "source": "https://raw.githubusercontent.com/RustAudio/dasp/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-MIT",
+      "gitBlob": "b35b54912ac435a64227b09c9347475caefa1cbd",
+      "sha256": "b1d6df41ed3aa96806e74c729444d7c121d90e6660a6aed01d298e03fde475a0"
     }
   ],
   "nsisSource": {

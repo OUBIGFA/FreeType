@@ -11,7 +11,7 @@
 - 支持范围为 Windows 10/11 x64。安装器包含 x64 应用及 x64/x86 输入法 DLL；包含 x86 DLL 不表示支持纯 32 位 Windows。
 - Windows 验收保留为可选的本地测试能力。测试环境、验收报告、用例执行状态或结果均不作为交付、打 tag 或发布 Release 的前置条件，不单独形成发布阻断。发布检查按本流程中的构建、自动测试、许可与产物核对执行。
 - 安装标识保持为 `io.github.oubigfa.freetype`，用户数据目录保持为 `%APPDATA%\FreeType`。不通过改变名称、版本规则或数据目录回避覆盖安装兼容。
-- 日常代码任务仍按固定测试安装器约定交付：版本 `0.0.1`，路径 `output/release/FreeType-0.0.1-Setup.exe`，同时更新校验文件与构建记录，再提交并普通推送 `origin/main`。这不自动授权公开发布。
+- 日常代码任务仍按固定测试安装器约定交付：默认运行 `windows/build.ps1` 时自动读取最新项目发布版本，输出 `output/release/FreeType-<最新版本>-Setup.exe` 并替换清理目录内旧版本产物，同时更新校验文件与构建记录，再提交并普通推送 `origin/main`。这不自动授权公开发布。
 - 正式版本与固定测试版本使用同一构建入口的不同参数及输出位置。正式版本通过临时构建配置注入，应用显示版本、安装器版本和 Release 版本一致；不修改已经打 tag 的源码，不把旧固定测试包改名上传。
 - 已实现入口：`windows/build.ps1 -Version X.Y.Z` 构建本地候选；`-Version X.Y.Z -ReleaseTag <已批准标签>` 仅接受该标签的干净检出且强制运行测试。输出分别为 `output/candidates/X.Y.Z/` 和 `output/releases/X.Y.Z/`。脚本不会创建标签、Release 或上传安装器。
 - 正式发布默认在本地通过 `-Version X.Y.Z -ReleaseTag <已批准标签>` 直接构建与验证，核对通过后上传本地安装器到 GitHub Release，不再等待或下载线上构建产物。
@@ -111,4 +111,4 @@ FreeType 0.1.4：降低词库内存占用、加快冷启动，支持本地备份
 ## 许可与随包核对边界
 
 - WowType 固定修订的 README 明确提供双许可，已选择 Apache-2.0 并保留标准全文与授权证据。默认数据对应源码、模型署名、Unicode CLDR 声明和其他随包义务已纳入收集与校验。该结论限于本次 Windows 包，不扩张到未打包的上游资源；每次发布仍须核对最终 `build-info.json` 中的清单与摘要，确认 `unresolved` 为空。
-- 2026-11-18 起改为本地通过 `windows/build.ps1 -Version X.Y.Z -ReleaseTag <已批准标签>` 构建并直接上传 Release 附件，不再等待或下载线上构建产物；不得用固定测试包（`0.0.1`）改名代替正式版本。
+- 2026-11-18 起改为本地通过 `windows/build.ps1 -Version X.Y.Z -ReleaseTag <已批准标签>` 构建并直接上传 Release 附件，不再等待或下载线上构建产物；不得用固定测试包代替正式版本。

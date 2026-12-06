@@ -272,6 +272,16 @@ pub(super) fn key_released(
         return;
     }
     state.borrow_mut().key_preview = None;
+    let voice = state.borrow().voice.clone();
+    if let Some((token, key, owner)) = voice {
+        if keys::named_keysym(vk).or_else(|| keys::shortcut_keysym(vk)) == Some(key)
+            && context.is_some_and(|c| same_object(c, &owner))
+        {
+            if let Some(frame) = call(state, &Request::ReleaseVoice { token }) {
+                apply(state, context, frame, false);
+            }
+        }
+    }
     if vk == 0x20 {
         state.borrow_mut().ctrl_space_toggled = None;
     }

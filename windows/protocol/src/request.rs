@@ -244,6 +244,14 @@ pub enum Request {
     RefreshEnhancement {
         revision: u64,
     },
+    /// 松开语音快捷键；不触发其他按键处理。
+    ReleaseVoice {
+        token: u64,
+    },
+    /// 返回本输入连接发起的语音任务，过期令牌不会上屏。
+    PollVoice {
+        token: u64,
+    },
     /// 词库更新包的本机状态（设置程序用）。
     DictionaryUpdateStatus,
     /// 设置程序已把校验过的更新包解到 `data-updates/<version>`：登记为下次启动生效。

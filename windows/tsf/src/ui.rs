@@ -84,6 +84,7 @@ const PREDICT_MS: u32 = 6000;
 const PREDICTION_SPACE_TIMER: usize = 5;
 const FOCUS_NOTICE_TIMER: usize = 6;
 const ENHANCEMENT_TIMER: usize = 7;
+const VOICE_TIMER: usize = 8;
 /// 按住多久算长按。
 const LONG_PRESS_MS: u32 = 500;
 /// 联想显示时，本线程里点到候选窗以外（见 [`watch_outside_clicks`]）。
@@ -97,6 +98,7 @@ pub enum Click {
     HostCandidateAction,
     HintTimeout,
     RefreshEnhancement(u64),
+    PollVoice,
     LanguageMenu(i32, i32),
     Candidate {
         action: CandidateAction,
@@ -370,6 +372,7 @@ impl CandidateWindow {
         unsafe {
             let _ = KillTimer(Some(self.hwnd), PREDICT_TIMER);
             let _ = KillTimer(Some(self.hwnd), ENHANCEMENT_TIMER);
+            let _ = KillTimer(Some(self.hwnd), VOICE_TIMER);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
         watch_outside_clicks(self.hwnd, false);
@@ -464,6 +467,18 @@ impl CandidateWindow {
                 SetTimer(Some(self.hwnd), ENHANCEMENT_TIMER, 100, None);
             } else {
                 let _ = KillTimer(Some(self.hwnd), ENHANCEMENT_TIMER);
+            }
+        }
+    }
+
+    /// Speech polling also runs when the application owns the candidate UI.
+    pub fn poll_voice(&self, pending: bool) {
+        unsafe {
+            if pending {
+                let _ = KillTimer(Some(self.hwnd), HINT_TIMER);
+                SetTimer(Some(self.hwnd), VOICE_TIMER, 100, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), VOICE_TIMER);
             }
         }
     }

@@ -15,6 +15,22 @@ type nativeTriangle struct {
 	Texture bool
 }
 
+// nativeStrokePoint is one sample along a projected 3D thin curve such as a
+// whisker. Coordinates and Radius are in sample-grid pixels.
+type nativeStrokePoint struct {
+	X, Y, Z, Radius, T float32
+}
+
+// nativeStroke renders sub-pixel 3D curves with analytic distance coverage
+// against the rasterized depth buffer so thin whiskers stay smooth and stable
+// across breathing frames instead of flickering on a 2×2 sample grid.
+type nativeStroke struct {
+	Points     []nativeStrokePoint
+	InnerColor color.NRGBA
+	OuterColor color.NRGBA
+	SplitT     float32
+}
+
 func edge(ax, ay, bx, by, x, y float32) float32 { return (x-ax)*(by-ay) - (y-ay)*(bx-ax) }
 
 // rasterInto draws triangles with one sample at each pixel centre. Only

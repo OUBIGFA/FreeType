@@ -490,6 +490,13 @@ pub(super) unsafe extern "system" fn window_proc(
             }
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == VOICE_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), VOICE_TIMER);
+            }
+            dispatch(Click::PollVoice);
+            LRESULT(0)
+        }
         WM_NCDESTROY => unsafe {
             let _ = windows::Win32::UI::WindowsAndMessaging::RemovePropW(
                 hwnd,

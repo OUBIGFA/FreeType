@@ -95,7 +95,15 @@ def collect_rust(output):
         if package["source"] is None or (package["name"], package["version"]) not in selected:
             continue
         source = Path(package["manifest_path"]).parent
-        component = copy_component(output, "rust:" + package["name"], package["version"], source)
+        if (package["name"], package["version"]) == ("dasp_sample", "0.11.0") and not notice_files(source):
+            vcs = json.loads((source / ".cargo_vcs_info.json").read_text(encoding="utf-8"))
+            if vcs.get("git", {}).get("sha1") != "97c3bb9b2363c0b46ac1633858bf1054fd02a980":
+                raise ValueError("dasp_sample commit changed; re-verify pinned upstream license texts")
+            component = copy_component(output, "rust:" + package["name"], package["version"],
+                                       ROOT / "third_party/licenses",
+                                       ["dasp_sample-LICENSE-APACHE.txt", "dasp_sample-LICENSE-MIT.txt"])
+        else:
+            component = copy_component(output, "rust:" + package["name"], package["version"], source)
         component["licenseExpression"] = package["license"]
         component["sourceUrl"] = package["repository"]
         components.append(component)
@@ -330,6 +338,18 @@ def collect(output):
     components.append(copy_component(output, "data:opencc", "1.4.1",
                                      ROOT / "third_party/licenses", ["OpenCC-LICENSE.txt", "OpenCC-AUTHORS.txt"],
                                      ROOT / "core/data/s2t.tsv"))
+    rime_stroke = copy_component(output, "data:rime-stroke", "1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48",
+                                 ROOT / "third_party/licenses", ["rime-stroke-LICENSE.txt"],
+                                 ROOT / "core/data/stroke.dict.yaml")
+    rime_stroke["licenseExpression"] = "LGPL-3.0-only"
+    rime_stroke["sourceUrl"] = "https://github.com/rime/rime-stroke"
+    components.append(rime_stroke)
+    sherpa_ffi = copy_component(output, "engine:sherpa-onnx-ffi", "1.13.8",
+                                ROOT / "third_party/licenses", ["Apache-2.0-LICENSE.txt"],
+                                ROOT / "windows/server/src/voice/ffi/mod.rs")
+    sherpa_ffi["licenseExpression"] = "Apache-2.0"
+    sherpa_ffi["sourceUrl"] = "https://github.com/k2-fsa/sherpa-onnx"
+    components.append(sherpa_ffi)
     licenses = ROOT / "third_party/licenses"
     symbols = json.loads((ROOT / "third_party/manifests/symbols.json").read_text(encoding="utf-8"))
     symbol_source = ROOT / symbols["path"]

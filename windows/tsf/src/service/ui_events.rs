@@ -8,6 +8,26 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
     let request = match click {
         Click::HostCandidateAction => return candidate_ui::dispatch_pending(&state),
         Click::HintTimeout => return candidate_ui::end_hint(&state),
+        Click::PollVoice => {
+            let Some((token, _, owner)) = state.borrow().voice.clone() else {
+                return;
+            };
+            let current = state.borrow().context.clone();
+            if !current.as_ref().is_some_and(|c| same_object(c, &owner))
+                || check_sensitive(&state, Some(&owner))
+            {
+                return;
+            }
+            let Some(frame) = call(&state, &Request::PollVoice { token }) else {
+                return;
+            };
+            if !frame.handled && frame.voice_token == token {
+                with_window(&state, |window| window.poll_voice(true));
+            } else {
+                apply(&state, Some(&owner), frame, false);
+            }
+            return;
+        }
         Click::RefreshEnhancement(revision) => {
             let Some(frame) = call(&state, &Request::RefreshEnhancement { revision }) else {
                 return;

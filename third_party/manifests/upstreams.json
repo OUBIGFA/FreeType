@@ -136,6 +136,28 @@
           "sha256": "e9231ddf74490d61da6d483a881f98f81a5f99f6037b2c81bd5d3c9d8fe6d47a"
         }
       ]
+    },
+    {
+      "name": "rime-stroke",
+      "repository": "https://github.com/rime/rime-stroke",
+      "revision": "1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48",
+      "use": "完整五笔画单字码表 core/data/stroke.dict.yaml，构建期由 core/build.rs 生成只读查询索引，供候选窗反引号笔画筛选（参考 Fcitx 5.1.16 筛选模式行为）使用",
+      "license": "LGPL-3.0；见 third_party/licenses/rime-stroke-LICENSE.txt",
+      "trackedEvidence": [
+        {
+          "path": "third_party/licenses/rime-stroke-LICENSE.txt",
+          "bytes": 7651,
+          "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+        }
+      ]
+    },
+    {
+      "name": "sherpa-onnx",
+      "repository": "https://github.com/k2-fsa/sherpa-onnx",
+      "version": "v1.13.8",
+      "revision": "11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf",
+      "use": "可选离线语音子进程动态加载的 C ABI 结构体与函数布局（windows/server/src/voice/ffi/）；运行库 DLL、Silero VAD 与语音模型由用户按需下载或本地导入，不随安装器分发；模型清单参考水杉输入法公开目录",
+      "license": "Apache-2.0；见 third_party/licenses/Apache-2.0-LICENSE.txt"
     }
   ]
 }

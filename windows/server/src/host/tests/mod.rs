@@ -12,6 +12,8 @@ mod phrases;
 mod prediction;
 mod sentence;
 mod sync;
+#[cfg(windows)]
+mod voice;
 
 fn host(name: &str) -> Host {
     let dir = std::env::temp_dir().join(format!("freetype-host-{name}-{}", std::process::id()));

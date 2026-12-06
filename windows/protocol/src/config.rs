@@ -238,6 +238,10 @@ pub struct Config {
     pub english_gloss: bool,
     pub hotkey_english: String,
     pub hotkey_radical: String,
+    /// 离线语音默认关闭；模型文件仅在本机按需安装。
+    pub voice_enabled: bool,
+    pub voice_model: String,
+    pub hotkey_voice: String,
 
     // —— 实用功能 ——
     /// 快捷短语混入候选（编码完整对上时排第一）。
@@ -386,6 +390,9 @@ impl Default for Config {
             english_gloss: true,
             hotkey_english: "off".into(),
             hotkey_radical: "off".into(),
+            voice_enabled: false,
+            voice_model: "x-asr-zh-en-streaming".into(),
+            hotkey_voice: "off".into(),
             quick_phrases: true,
             emoji_suggest: true,
             date_time: true,
@@ -638,6 +645,7 @@ impl Config {
             &mut self.hotkey_toolbar,
             &mut self.hotkey_english,
             &mut self.hotkey_radical,
+            &mut self.hotkey_voice,
             &mut self.hotkey_punct,
             &mut self.hotkey_traditional,
             &mut self.hotkey_mode,
@@ -650,6 +658,16 @@ impl Config {
                     used.push(value.clone());
                 }
             }
+        }
+        if ![
+            "x-asr-zh-en-streaming",
+            "x-asr-zh-en-offline",
+            "sense-voice-small",
+            "fun-asr-nano",
+        ]
+        .contains(&self.voice_model.as_str())
+        {
+            self.voice_model = d.voice_model;
         }
         // 同一个程序只留最先的一条：匹配时不分大小写，重复的规则没有意义
         let mut rules: Vec<AppPreset> = Vec::new();

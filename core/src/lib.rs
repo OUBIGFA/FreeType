@@ -35,6 +35,7 @@ pub mod sentence;
 pub mod session;
 pub mod session_ffi;
 pub mod shuangpin;
+mod strokes;
 pub mod syllable;
 pub mod symbol_candidates;
 pub mod symbols;

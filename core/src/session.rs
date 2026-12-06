@@ -27,6 +27,7 @@ mod compose;
 mod keys;
 mod paging;
 mod sentence;
+mod strokes;
 #[path = "session_trace.rs"]
 mod trace;
 
@@ -454,6 +455,7 @@ const EMOJI_SLOT: usize = 2;
 /// 引擎是后台载入的，载入好之前 `engine` 是 None（照样能打字，只是没有候选）。
 #[derive(Clone)]
 pub struct Session<'e> {
+    stroke_filter: Option<strokes::StrokeFilter>,
     enhancement_key: Option<String>,
     sentence: crate::sentence::State,
     trace: trace::Trace,
@@ -497,6 +499,7 @@ pub struct Session<'e> {
 impl Default for Session<'_> {
     fn default() -> Self {
         Self {
+            stroke_filter: None,
             sentence: crate::sentence::State::default(),
             enhancement_key: None,
             trace: trace::Trace::default(),
@@ -757,8 +760,21 @@ impl<'e> Session<'e> {
         let n = self.candidates().len();
         let selected = self.selected_text();
         let (shown, shown_caret) = self.segmented_remaining();
-        let preedit_cursor = selected.len() + shown_caret;
-        let preedit = selected + &shown;
+        let mut preedit_cursor = selected.len() + shown_caret;
+        let mut preedit = selected + &shown;
+        if let Some(filter) = &self.stroke_filter {
+            preedit.push('`');
+            for c in filter.codes.chars() {
+                preedit.push(match c {
+                    'h' => '一',
+                    's' => '丨',
+                    'p' => '丿',
+                    'n' => '丶',
+                    _ => '乛',
+                });
+            }
+            preedit_cursor = preedit.len();
+        }
         let mut frame = Frame {
             handled,
             commit: self.pending.take(),
@@ -827,6 +843,7 @@ impl<'e> Session<'e> {
     }
 
     fn clear(&mut self) {
+        self.stroke_filter = None;
         self.enhancement_key = None;
         self.sentence = crate::sentence::State::default();
         self.trace_abandon();

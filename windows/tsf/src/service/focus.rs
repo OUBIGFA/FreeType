@@ -44,6 +44,20 @@ pub(super) fn resume_composition(state: &Rc<RefCell<State>>, context: ITfContext
 pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr>) {
     state.borrow_mut().key_preview = None;
     let context = focus.and_then(|doc| unsafe { doc.GetTop().ok() });
+    // Hosts may reannounce the same input field while updating its composition.
+    // Speech remains bound to that field; switching fields cancels it below.
+    let voice = state.borrow().voice.clone();
+    if let Some((_, _, owner)) = voice {
+        if context
+            .as_ref()
+            .is_some_and(|current| same_object(current, &owner))
+        {
+            return;
+        }
+        if let Some(frame) = call(state, &Request::Reset { commit: false }) {
+            apply(state, Some(&owner), frame, false);
+        }
+    }
     focus_notice::observe(state, context.as_ref());
     // A rich editor can reassert the same focus during the commit, before
     // the prediction has even painted. Don't clear the new page or its range.
@@ -107,6 +121,7 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
         s.prediction_escape = PredictionEscape::Free;
         if !same_context {
             s.pairs.clear();
+            s.voice = None;
         }
         s.undo = None;
         s.last_caret = None;

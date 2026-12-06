@@ -5,9 +5,13 @@
 .DESCRIPTION
   Runs the tests, builds the Rust server and TSF DLLs (x64 and x86), the mygo
   settings/tray app and its NSIS installer, then writes
-    output/release/FreeType-0.0.1-Setup.exe
-    output/release/FreeType-0.0.1-Setup.exe.sha256
+    output/release/FreeType-<latest>-Setup.exe
+    output/release/FreeType-<latest>-Setup.exe.sha256
+    output/release/FreeType-<latest>-Sources.tar.xz
+    output/release/FreeType-<latest>-Sources.tar.xz.sha256
     output/release/build-info.json
+  and moves any previous-version fixed test artifacts in output/release to the
+  Recycle Bin so no stale versions remain.
 
   Toolchains are taken from .local/toolchains when present (Rust via rustup,
   Go 1.27.4). Dictionary data must already be in .local/data (see
@@ -17,8 +21,10 @@
   Build without running the test suites (not allowed with ReleaseTag).
 
 .PARAMETER Version
-  Product version. 0.0.1 keeps the fixed test output; other versions use
-  output/candidates/<version> and a temporary copy of the app configuration.
+  Optional explicit product version. When omitted without ReleaseTag, the fixed
+  test build resolves the latest project release version from git tags, writes
+  output/release/FreeType-<version>-Setup.exe, and replaces older versions.
+  Explicit versions without ReleaseTag write output/candidates/<version>.
 
 .PARAMETER ReleaseTag
   Build an existing matching tag from a clean checkout into output/releases/<version>.
@@ -26,8 +32,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$')]
-    [string]$Version = '0.0.1',
+    [ValidatePattern('^$|^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$')]
+    [string]$Version = '',
     [string]$ReleaseTag = '',
     [switch]$SkipTests
 )
@@ -37,6 +43,50 @@ $env:PYTHONUTF8 = '1'
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
+
+function Resolve-LatestProjectVersion([string]$FallbackConfigPath) {
+    # Match FreeType release tags (freetype-X.Y.Z or bare X.Y.Z) and ignore
+    # dictionary tags (freetype-data-*) or upstream WowType tags (v*).
+    $TagOutput = @(& git tag --list 'freetype-*' '[0-9]*.[0-9]*.[0-9]*' 2>$null)
+    $Best = $null
+    $BestParts = @(-1, -1, -1)
+    foreach ($Tag in $TagOutput) {
+        $Trimmed = $Tag.Trim()
+        if ($Trimmed -match '^(?:freetype-)?(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$') {
+            $Parts = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+            if (@($Parts | Where-Object { $_ -gt 65535 }).Count -gt 0) { continue }
+            $IsNewer = ($Parts[0] -gt $BestParts[0]) -or
+                ($Parts[0] -eq $BestParts[0] -and $Parts[1] -gt $BestParts[1]) -or
+                ($Parts[0] -eq $BestParts[0] -and $Parts[1] -eq $BestParts[1] -and $Parts[2] -gt $BestParts[2])
+            if ($IsNewer) {
+                $Best = "$($Parts[0]).$($Parts[1]).$($Parts[2])"
+                $BestParts = $Parts
+            }
+        }
+    }
+    if ($Best) { return $Best }
+    $Fallback = (Get-Content -Raw -Encoding UTF8 $FallbackConfigPath | ConvertFrom-Json).version
+    if ($Fallback) { return $Fallback }
+    throw 'Cannot resolve the latest FreeType version from git tags or windows/app/mygo.json'
+}
+
+$AppDir = Join-Path $Root 'windows\app'
+$SourceAppDir = $AppDir
+$SourceAppVersion = (Get-Content -Raw -Encoding UTF8 (Join-Path $SourceAppDir 'mygo.json') | ConvertFrom-Json).version
+$BuildKind = 'fixed-test'
+$Release = Join-Path $Root 'output\release'
+if ($ReleaseTag) {
+    $BuildKind = 'release'
+    if (-not $Version) { $Version = $ReleaseTag -replace '^freetype-', '' }
+    $Release = Join-Path $Root "output\releases\$Version"
+} elseif ([string]::IsNullOrWhiteSpace($Version)) {
+    $BuildKind = 'fixed-test'
+    $Version = Resolve-LatestProjectVersion (Join-Path $SourceAppDir 'mygo.json')
+    $Release = Join-Path $Root 'output\release'
+} else {
+    $BuildKind = 'candidate'
+    $Release = Join-Path $Root "output\candidates\$Version"
+}
 
 if (@($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count -gt 0) {
     throw 'Each Windows version component must be between 0 and 65535'
@@ -48,20 +98,8 @@ $Identifier = 'io.github.oubigfa.freetype'
 $MygoVersion = 'v0.11.1'
 $SelfUpdateVersion = 'v1.7.1'
 $BuildNumber = Get-Date -Format 'yyyyMMddHHmmss'
-$AppDir = Join-Path $Root 'windows\app'
-$SourceAppDir = $AppDir
 $Resources = Join-Path $AppDir 'resources'
 $Data = Join-Path $Root '.local\data'
-$Release = Join-Path $Root 'output\release'
-$BuildKind = 'fixed-test'
-if ($Version -ne '0.0.1') {
-    $BuildKind = 'candidate'
-    $Release = Join-Path $Root "output\candidates\$Version"
-}
-if ($ReleaseTag) {
-    $BuildKind = 'release'
-    $Release = Join-Path $Root "output\releases\$Version"
-}
 $Installer = Join-Path $Release "FreeType-$Version-Setup.exe"
 $Scratch = Join-Path $Root "_temp\build-$BuildNumber"
 $SourceBundleName = "FreeType-$Version-Sources.tar.xz"
@@ -130,6 +168,31 @@ function Recycle-GeneratedDirectory([string]$Path) {
         [Microsoft.VisualBasic.FileIO.UICancelOption]::ThrowException)
 }
 
+function Recycle-StaleFixedTestArtifacts([string]$Directory, [string]$CurrentVersion) {
+    if (-not (Test-Path -LiteralPath $Directory -PathType Container)) { return }
+    $Resolved = (Resolve-Path -LiteralPath $Directory).Path
+    $ExpectedDir = (Resolve-Path -LiteralPath (Join-Path $Root 'output\release')).Path
+    if ($Resolved -ne $ExpectedDir -or ((Get-Item -LiteralPath $Resolved).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing to clean stale artifacts outside output\release: $Resolved"
+    }
+    $Keep = @(
+        "FreeType-$CurrentVersion-Setup.exe",
+        "FreeType-$CurrentVersion-Setup.exe.sha256",
+        "FreeType-$CurrentVersion-Sources.tar.xz",
+        "FreeType-$CurrentVersion-Sources.tar.xz.sha256"
+    )
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    foreach ($Item in @(Get-ChildItem -LiteralPath $Resolved -File)) {
+        if ($Item.Name -match '^FreeType-.+-(Setup\.exe(\.sha256)?|Sources\.tar\.xz(\.sha256)?)$' -and ($Keep -notcontains $Item.Name)) {
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
+                $Item.FullName,
+                [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
+                [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin,
+                [Microsoft.VisualBasic.FileIO.UICancelOption]::ThrowException)
+        }
+    }
+}
+
 # Project-local toolchains (not tracked by Git).
 $Toolchains = Join-Path $Root '.local\toolchains'
 if (Test-Path (Join-Path $Toolchains 'cargo\bin\cargo.exe')) {
@@ -182,14 +245,16 @@ $Source = Invoke-Native python @('-X', 'utf8', 'tools/capture_build_source.py', 
 $SourceTree = $Source.tree
 $Head = $Source.baseCommit
 
-if ($Version -ne '0.0.1') {
+if ($Version -ne $SourceAppVersion) {
     Step "Preparing isolated app configuration for $Version"
     $AppDir = Join-Path $Scratch 'app'
-    foreach ($Tracked in (Invoke-Native git @('-c', 'core.quotepath=false', 'ls-files', '--', 'windows/app'))) {
+    foreach ($Tracked in (Invoke-Native git @('-c', 'core.quotepath=false', 'ls-files', '--cached', '--others', '--exclude-standard', '--', 'windows/app'))) {
+        $SourceFile = Join-Path $Root $Tracked
+        if (-not (Test-Path -LiteralPath $SourceFile -PathType Leaf)) { continue }
         $Relative = $Tracked.Substring('windows/app/'.Length)
         $Destination = Join-Path $AppDir $Relative
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destination) | Out-Null
-        Copy-Item -LiteralPath (Join-Path $Root $Tracked) -Destination $Destination
+        Copy-Item -LiteralPath $SourceFile -Destination $Destination
     }
     # Production view tests read the brand originals relative to the isolated app.
     $TestAssets = Join-Path $Scratch 'assets'
@@ -197,6 +262,9 @@ if ($Version -ne '0.0.1') {
     foreach ($Asset in 'freetype-logo.png', 'freetype-white-logo.png') {
         Copy-Item -LiteralPath (Join-Path $Root "windows/assets/$Asset") -Destination (Join-Path $TestAssets $Asset)
     }
+    $ProtocolFixtures = Join-Path $Scratch 'protocol\tests\fixtures'
+    New-Item -ItemType Directory -Force -Path $ProtocolFixtures | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Root 'windows/protocol/tests/fixtures/config-default.json') -Destination (Join-Path $ProtocolFixtures 'config-default.json')
     $ConfigPath = Join-Path $AppDir 'mygo.json'
     $Config = Get-Content -Raw -Encoding UTF8 $ConfigPath | ConvertFrom-Json
     $Config.version = $Version
@@ -387,6 +455,9 @@ $SourceBundleHash = Sha256 (Join-Path $Release $SourceBundleName)
 Write-Utf8 (Join-Path $Release "$SourceBundleName.sha256") "$SourceBundleHash *$SourceBundleName`n"
 $InstallerHash = Sha256 $Installer
 Write-Utf8 "$Installer.sha256" "$InstallerHash *FreeType-$Version-Setup.exe`n"
+if ($BuildKind -eq 'fixed-test') {
+    Recycle-StaleFixedTestArtifacts $Release $Version
+}
 
 $DataManifest = Get-Content -Raw -Encoding UTF8 (Join-Path $Data 'MANIFEST.json') | ConvertFrom-Json
 $Pillow = (& python -c 'import PIL; print(PIL.__version__)').Trim()

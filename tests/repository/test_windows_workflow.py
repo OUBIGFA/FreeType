@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/windows-build.yml"
 PREPARE = ROOT / "windows/prepare-ci.ps1"
+BUILD_SCRIPT = ROOT / "windows/build.ps1"
 
 
 class WindowsWorkflowTests(unittest.TestCase):
@@ -63,6 +64,25 @@ class WindowsWorkflowTests(unittest.TestCase):
         result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
             env={**os.environ, "FT_CI_SCRIPT": str(PREPARE)},
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell parser is required")
+    def test_build_script_parses_and_resolves_latest_version_without_001_default(self):
+        build_text = BUILD_SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("[string]$Version = '0.0.1'", build_text)
+        self.assertIn("Resolve-LatestProjectVersion", build_text)
+        self.assertIn("Recycle-StaleFixedTestArtifacts", build_text)
+        command = (
+            "$tokens=$null; $errors=$null; "
+            "[System.Management.Automation.Language.Parser]::ParseFile($env:FT_BUILD_SCRIPT,"
+            "[ref]$tokens,[ref]$errors) | Out-Null; "
+            "if ($errors.Count) { $errors | Out-String | Write-Output; exit 1 }"
+        )
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+            env={**os.environ, "FT_BUILD_SCRIPT": str(BUILD_SCRIPT)},
             capture_output=True, timeout=20,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

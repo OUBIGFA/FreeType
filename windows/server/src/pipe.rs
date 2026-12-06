@@ -152,6 +152,8 @@ fn input_request(request: &Request) -> bool {
             | Request::Status
             | Request::GetBrandIcon { .. }
             | Request::RefreshEnhancement { .. }
+            | Request::ReleaseVoice { .. }
+            | Request::PollVoice { .. }
     )
 }
 

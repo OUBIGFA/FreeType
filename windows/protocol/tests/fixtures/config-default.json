@@ -71,6 +71,7 @@
   "hotkey_radical": "off",
   "hotkey_toolbar": "off",
   "hotkey_traditional": "off",
+  "hotkey_voice": "off",
   "inline_preedit": "segmented",
   "lexicon": "",
   "long_word_completion": true,
@@ -115,5 +116,7 @@
   "typo_kinds": 15,
   "typo_mark": false,
   "update_proxy": "",
-  "vim_mode_apps": []
+  "vim_mode_apps": [],
+  "voice_enabled": false,
+  "voice_model": "x-asr-zh-en-streaming"
 }

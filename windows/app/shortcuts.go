@@ -17,6 +17,7 @@ type shortcutSetting struct {
 
 func (s *settings) shortcutSettings() []shortcutSetting {
 	return []shortcutSetting{
+		{"voice", "语音输入", &s.config.HotkeyVoice, []choice{{"off", "关闭"}, {"ctrl+shift+space", "Ctrl + Shift + 空格"}, {"f8", "F8"}}},
 		{"toolbar", "打开工具栏", &s.config.HotkeyToolbar, []choice{{"off", "关闭"}, {"ctrl+shift+v", "Ctrl + Shift + V"}, {"ctrl+alt+v", "Ctrl + Alt + V"}}},
 		{"emoji", "表情面板", &s.config.HotkeyEmoji, hotkeysEmoji},
 		{"english", "英文候选", &s.config.HotkeyEnglish, []choice{{"off", "关闭"}, {"ctrl+shift+y", "Ctrl + Shift + Y"}, {"ctrl+alt+y", "Ctrl + Alt + Y"}}},

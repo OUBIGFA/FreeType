@@ -24,6 +24,7 @@ var outlineColor = [3]uint32{241, 238, 226}
 // does not touch triangles, texture or out until the worker returns it.
 type nativeJob struct {
 	triangles []nativeTriangle
+	strokes   []nativeStroke
 	texture   *image.NRGBA
 	picture   image.Image // a custom picture, drawn instead of triangles
 	w, h      int         // model area in output pixels
@@ -110,7 +111,136 @@ func (r *nativeRenderer) resolve(job *nativeJob) image.Rectangle {
 			job.out.Pix[i+3], r.alpha[o] = a, a
 		}
 	}
-	return image.Rect(x0+job.pad, y0+job.pad, x1+job.pad, y1+job.pad)
+	box := image.Rect(x0+job.pad, y0+job.pad, x1+job.pad, y1+job.pad)
+	if len(job.strokes) > 0 {
+		box = r.drawStrokes(job, box)
+	}
+	return box
+}
+
+// drawStrokes composites analytically anti-aliased 3D polylines (whiskers)
+// onto job.out using the 2×2 sample depth buffer for occlusion.
+func (r *nativeRenderer) drawStrokes(job *nativeJob, box image.Rectangle) image.Rectangle {
+	n := job.samples
+	invN := float32(1) / float32(n)
+	sw := job.w * n
+	width := job.w + 2*job.pad
+	minX, minY, maxX, maxY := job.w, job.h, -1, -1
+	for _, stroke := range job.strokes {
+		pts := stroke.Points
+		if len(pts) < 2 {
+			continue
+		}
+		bx0, by0 := float32(job.w), float32(job.h)
+		bx1, by1 := float32(-1), float32(-1)
+		maxRad := float32(0)
+		for _, pt := range pts {
+			x, y, rad := pt.X*invN, pt.Y*invN, pt.Radius*invN
+			if x < bx0 {
+				bx0 = x
+			}
+			if y < by0 {
+				by0 = y
+			}
+			if x > bx1 {
+				bx1 = x
+			}
+			if y > by1 {
+				by1 = y
+			}
+			if rad > maxRad {
+				maxRad = rad
+			}
+		}
+		margin := maxRad + 1.0
+		ix0 := max(0, int(math.Floor(float64(bx0-margin))))
+		iy0 := max(0, int(math.Floor(float64(by0-margin))))
+		ix1 := min(job.w-1, int(math.Ceil(float64(bx1+margin))))
+		iy1 := min(job.h-1, int(math.Ceil(float64(by1+margin))))
+		for y := iy0; y <= iy1; y++ {
+			py := float32(y) + 0.5
+			for x := ix0; x <= ix1; x++ {
+				px := float32(x) + 0.5
+				bestD2 := float32(1e30)
+				var bestZ, bestR, bestT float32
+				for k := 0; k < len(pts)-1; k++ {
+					a, b := pts[k], pts[k+1]
+					ax, ay := a.X*invN, a.Y*invN
+					dx, dy := b.X*invN-ax, b.Y*invN-ay
+					len2 := dx*dx + dy*dy
+					var u float32
+					if len2 > 1e-12 {
+						u = ((px-ax)*dx + (py-ay)*dy) / len2
+						if u < 0 {
+							u = 0
+						} else if u > 1 {
+							u = 1
+						}
+					}
+					cx, cy := ax+u*dx, ay+u*dy
+					ddx, ddy := px-cx, py-cy
+					d2 := ddx*ddx + ddy*ddy
+					if d2 < bestD2 {
+						bestD2 = d2
+						bestZ = a.Z + u*(b.Z-a.Z)
+						bestR = (a.Radius + u*(b.Radius-a.Radius)) * invN
+						bestT = a.T + u*(b.T-a.T)
+					}
+				}
+				d := float32(math.Sqrt(float64(bestD2)))
+				lo := max(-bestR, d-0.5)
+				hi := min(bestR, d+0.5)
+				cov := hi - lo
+				if cov <= 0 {
+					continue
+				}
+				visible := 0
+				for sy := y * n; sy < y*n+n; sy++ {
+					row := sy * sw
+					for sx := x * n; sx < x*n+n; sx++ {
+						if bestZ > r.depth[row+sx] {
+							visible++
+						}
+					}
+				}
+				if visible == 0 {
+					continue
+				}
+				srcA := cov * float32(visible) / float32(n*n)
+				if srcA > 1 {
+					srcA = 1
+				}
+				blend := float32(0)
+				if bestT > stroke.SplitT-0.05 {
+					if bestT >= stroke.SplitT+0.05 {
+						blend = 1
+					} else {
+						blend = (bestT - (stroke.SplitT - 0.05)) / 0.1
+					}
+				}
+				sr := float32(stroke.InnerColor.R)*(1-blend) + float32(stroke.OuterColor.R)*blend
+				sg := float32(stroke.InnerColor.G)*(1-blend) + float32(stroke.OuterColor.G)*blend
+				sb := float32(stroke.InnerColor.B)*(1-blend) + float32(stroke.OuterColor.B)*blend
+				o := (y+job.pad)*width + x + job.pad
+				i := o * 4
+				invA := 1 - srcA
+				job.out.Pix[i] = uint8(min(255.0, float64(sr*srcA+float32(job.out.Pix[i])*invA+0.5)))
+				job.out.Pix[i+1] = uint8(min(255.0, float64(sg*srcA+float32(job.out.Pix[i+1])*invA+0.5)))
+				job.out.Pix[i+2] = uint8(min(255.0, float64(sb*srcA+float32(job.out.Pix[i+2])*invA+0.5)))
+				outA := uint8(min(255.0, float64(255*srcA+float32(job.out.Pix[i+3])*invA+0.5)))
+				job.out.Pix[i+3], r.alpha[o] = outA, outA
+				minX, minY, maxX, maxY = min(minX, x), min(minY, y), max(maxX, x), max(maxY, y)
+			}
+		}
+	}
+	if maxX >= minX {
+		strokeBox := image.Rect(minX+job.pad, minY+job.pad, maxX+1+job.pad, maxY+1+job.pad)
+		if box.Empty() {
+			return strokeBox
+		}
+		return box.Union(strokeBox)
+	}
+	return box
 }
 
 // drawPicture scales a custom picture into the model area, keeping its

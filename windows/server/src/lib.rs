@@ -19,6 +19,8 @@ pub mod store;
 mod sync_merge;
 pub mod tasks;
 pub mod tools;
+#[cfg(windows)]
+pub mod voice;
 
 #[cfg(windows)]
 pub mod brand_icon;

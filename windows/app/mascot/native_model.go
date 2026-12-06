@@ -94,6 +94,8 @@ func (s *NativeScene) slab(width, depth, radius, height float64) modelMesh {
 func (s *NativeScene) model(width, height int) []nativeTriangle {
 	s.camera = makeNativeCamera(width, height, s.spin)
 	s.triangles = s.triangles[:0]
+	s.strokes = s.strokes[:0]
+	s.strokePts = s.strokePts[:0]
 	for i := range s.regions {
 		s.regions[i] = [4]float64{1, 1, 0, 0}
 	}
@@ -264,20 +266,34 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 		for i := 0; i < 3; i++ {
 			x, y := sign*.4, .31*.35-.2+.08-float64(i)*.085
 			z := .7 * math.Sqrt(max(.03, 1-math.Pow(x/.86, 2)-math.Pow(y/.66, 2)))
-			for part := 0; part < 2; part++ {
-				lo, hi := 0., .5
-				tint := c.Whisker
-				if part == 1 {
-					lo, hi = .5, 1
-					tint = orColor(c.WhiskerOut, c.Line)
-				}
-				hair := s.tube(func(t float64) vec3 {
-					return quadratic(vec3{}, v3(sign*.24, .005, 0), v3(sign*.44, -.075, 0), mix(lo, hi, t))
-				}, func(float64) float64 { return .008 }, v3(0, 1, 0))
-				add(hair, func(p vec3) vec3 {
-					return head(p.mul(.78).rotate(0, -sign*.52, sign*(.2-float64(i)*.2)).add(v3(x, y, z+.008)))
-				}, hexColor(tint), -1, 0, 0)
+			const steps = 16
+			start := len(s.strokePts)
+			worldRadius := 0.008 * 0.78 * 0.86
+			for k := 0; k <= steps; k++ {
+				t := float64(k) / steps
+				local := quadratic(vec3{}, v3(sign*.24, .005, 0), v3(sign*.44, -.075, 0), t)
+				wp := head(local.mul(.78).rotate(0, -sign*.52, sign*(.2-float64(i)*.2)).add(v3(x, y, z+.008)))
+				p := s.camera.project(wp)
+				r := &s.regions[0]
+				rx, ry := float64(p.X)/float64(width), float64(p.Y)/float64(height)
+				r[0] = min(r[0], rx)
+				r[1] = min(r[1], ry)
+				r[2] = max(r[2], rx)
+				r[3] = max(r[3], ry)
+				s.strokePts = append(s.strokePts, nativeStrokePoint{
+					X:      p.X,
+					Y:      p.Y,
+					Z:      p.Z,
+					Radius: float32(worldRadius*s.camera.focal) * p.Z,
+					T:      float32(t),
+				})
 			}
+			s.strokes = append(s.strokes, nativeStroke{
+				Points:     s.strokePts[start : start+steps+1],
+				InnerColor: hexColor(c.Whisker),
+				OuterColor: hexColor(orColor(c.WhiskerOut, c.Line)),
+				SplitT:     0.5,
+			})
 		}
 	}
 	for i, p := range s.paws {

@@ -48,7 +48,6 @@ jobs:
           }
           $Output = "output/candidates/$Version"
           if ($ReleaseTag) { $Output = "output/releases/$Version" }
-          elseif ($Version -eq '0.0.1') { $Output = 'output/release' }
           "version=$Version" >> $env:GITHUB_OUTPUT
           "tag=$ReleaseTag" >> $env:GITHUB_OUTPUT
           "output=$Output" >> $env:GITHUB_OUTPUT

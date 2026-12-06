@@ -270,10 +270,12 @@ version = "0.0.1"
 dependencies = [
  "embed-resource",
  "freetype-protocol",
+ "libloading",
  "serde",
  "serde_json",
  "windows 0.62.2",
  "wowtype-core",
+ "wowtype-voice",
 ]
 
 [[package]]

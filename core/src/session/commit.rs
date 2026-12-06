@@ -32,6 +32,8 @@ impl<'e> Session<'e> {
         let Some(chosen) = self.candidates().get(index).cloned() else {
             return false;
         };
+        // After choosing a prefix, the next syllable starts with all candidates.
+        self.stroke_filter = None;
         self.trace_step(Some(index), Some(&chosen));
         let remaining = self.remaining().len();
         match chosen.kind {

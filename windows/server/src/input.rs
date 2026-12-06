@@ -847,6 +847,9 @@ impl ClientState {
 
     /// 要不要进入带符号的原样输入、邮箱网址补全，或让小键盘的点直接上屏。
     fn maybe_raw(&mut self, key: &Key, env: &Env, double_symbol: bool) -> Option<Out> {
+        if self.session.stroke_filter_active() {
+            return None;
+        }
         // V 模式的负号和小数点交给核心，不能把负数或小数当成英文、网址。
         if matches!(key.keysym, 0x2d | 0x2e | keysym::KP_DECIMAL) && self.session.calc_active() {
             return None;

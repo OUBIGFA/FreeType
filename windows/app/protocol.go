@@ -94,6 +94,9 @@ type Config struct {
 	EnglishGloss         bool        `json:"english_gloss"`
 	HotkeyEnglish        string      `json:"hotkey_english"`
 	HotkeyRadical        string      `json:"hotkey_radical"`
+	VoiceEnabled         bool        `json:"voice_enabled"`
+	VoiceModel           string      `json:"voice_model"`
+	HotkeyVoice          string      `json:"hotkey_voice"`
 
 	QuickPhrases           bool     `json:"quick_phrases"`
 	EmojiSuggest           bool     `json:"emoji_suggest"`
@@ -143,7 +146,8 @@ type Config struct {
 // defaultConfig 和服务进程的默认值一样（连不上服务进程时界面先按它画）。
 func defaultConfig() Config {
 	return Config{
-		ThemeMode:         "system",
+		ThemeMode:  "system",
+		VoiceModel: "x-asr-zh-en-streaming", HotkeyVoice: "off",
 		EnglishCorrection: true, EnglishSpace: true, EnglishGloss: true, HotkeyEnglish: "off", HotkeyRadical: "off",
 		PageSize: 7, Horizontal: true, FontSize: 18, FontFamily: "Microsoft YaHei", CandidateStyle: "pink", CandidateSkin: defaultCandidateSkin(), BrandIcon: "default", PinBadge: "pushpin",
 		InlinePreedit: "segmented", CandidatePreedit: true, CandidateFollow: true, CandidateSingleLine: true, SentenceEditorPosition: "below",

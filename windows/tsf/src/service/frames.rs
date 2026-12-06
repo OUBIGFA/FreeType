@@ -212,6 +212,13 @@ pub(super) fn apply_document(
 pub(super) fn note_frame(state: &Rc<RefCell<State>>, frame: &Frame) {
     note_preview(state, frame);
     let mut s = state.borrow_mut();
+    s.voice = if frame.voice_token == 0 {
+        None
+    } else {
+        s.context
+            .clone()
+            .map(|c| (frame.voice_token, frame.voice_key, c))
+    };
     s.predicting = frame.predict && !frame.candidates.is_empty();
     s.predict_double_space = s.predicting && frame.predict_double_space;
     if !s.predicting {
@@ -299,6 +306,7 @@ pub(super) fn show_window(state: &Rc<RefCell<State>>, frame: &Frame) {
     } else {
         with_window(state, |window| window.update_host_frame(frame));
     }
+    with_window(state, |window| window.poll_voice(frame.voice_token != 0));
 }
 
 pub(super) fn paint_window(state: &Rc<RefCell<State>>, frame: &Frame) {

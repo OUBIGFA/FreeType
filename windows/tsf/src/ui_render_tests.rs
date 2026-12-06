@@ -2356,3 +2356,84 @@ fn solar_pin_and_paperclip_badges_render_crisply_across_skins_and_scales() {
         save_render(name, &layout, &pixels);
     }
 }
+
+#[test]
+fn stroke_filter_keeps_ordinary_candidate_window_layout_and_clicks_on_private_desktop() {
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    let _desktop = PrivateDesktop::new();
+    let instance = HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0);
+    let window = CandidateWindow::new(instance).unwrap();
+    for vertical in [false, true] {
+        window.hide();
+        let caret = rect(300, 400, 2, 24);
+        let base = Frame {
+            preedit: "shi".into(),
+            candidates: vec!["是".into(), "时".into(), "十".into(), "石".into()],
+            vertical,
+            font_size: 20,
+            font_family: "Microsoft YaHei".into(),
+            page_revision: 1,
+            ..Default::default()
+        };
+        window.update(&base, Some(caret));
+        let mut before_rect = RECT::default();
+        unsafe {
+            GetWindowRect(window.hwnd, &mut before_rect).unwrap();
+        }
+        let before_items = data_of(window.hwnd).unwrap().layout.items.clone();
+        let row_top = before_items[0].top;
+        let row_height = before_items[0].bottom - before_items[0].top;
+
+        let filtered = Frame {
+            preedit: "shi`一丿".into(),
+            candidates: vec!["石".into()],
+            page_revision: 2,
+            ..base.clone()
+        };
+        window.update(&filtered, Some(caret));
+        let mut filtered_rect = RECT::default();
+        unsafe {
+            GetWindowRect(window.hwnd, &mut filtered_rect).unwrap();
+        }
+        assert_eq!(
+            (filtered_rect.left, filtered_rect.top),
+            (before_rect.left, before_rect.top),
+            "笔画筛选不得移动普通候选窗位置"
+        );
+        let filtered_data = data_of(window.hwnd).unwrap();
+        assert_eq!(filtered_data.layout.items.len(), 1);
+        assert_eq!(
+            filtered_data.layout.items[0].top, row_top,
+            "笔画筛选不得改变候选行起始高度"
+        );
+        assert_eq!(
+            filtered_data.layout.items[0].bottom - filtered_data.layout.items[0].top,
+            row_height,
+            "笔画筛选不得改变候选行高"
+        );
+        let hit_item = filtered_data.layout.items[0];
+        let cx = (hit_item.left + hit_item.right) / 2;
+        let cy = (hit_item.top + hit_item.bottom) / 2;
+        assert!(
+            filtered_data
+                .layout
+                .items
+                .iter()
+                .position(|r| cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom)
+                == Some(0),
+            "笔画筛选后的候选点击区域必须有效"
+        );
+
+        let restored = Frame {
+            page_revision: 3,
+            ..base
+        };
+        window.update(&restored, Some(caret));
+        let mut after_rect = RECT::default();
+        unsafe {
+            GetWindowRect(window.hwnd, &mut after_rect).unwrap();
+        }
+        assert_eq!(after_rect, before_rect, "退出笔画筛选后候选窗应完全复原");
+        assert_eq!(data_of(window.hwnd).unwrap().layout.items, before_items);
+    }
+}

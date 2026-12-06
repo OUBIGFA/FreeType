@@ -93,6 +93,8 @@ struct Client {
 }
 
 pub struct Host {
+    #[cfg(windows)]
+    voice: crate::voice::Worker,
     enhancement: Arc<crate::enhancement::Worker>,
     clients: HashMap<ClientId, Client>,
     /// 会话借用它；见模块说明里的规则。
@@ -202,6 +204,8 @@ impl Host {
             stats.prepare();
         }
         let mut host = Self {
+            #[cfg(windows)]
+            voice: Default::default(),
             enhancement,
             clients: HashMap::new(),
             engine: None,
@@ -391,6 +395,10 @@ impl Host {
     }
 
     pub fn disconnect(&mut self, id: ClientId) {
+        #[cfg(windows)]
+        if self.voice.owner == Some(id) {
+            self.voice.cancel();
+        }
         if let Some(mut client) = self.clients.remove(&id) {
             client.state.clear();
             if self.config.candidate_diagnostics {
@@ -500,3 +508,5 @@ use settings_requests::*;
 mod data_requests;
 mod requests;
 mod sync_requests;
+#[cfg(windows)]
+mod voice_requests;

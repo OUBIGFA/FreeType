@@ -56,6 +56,16 @@ pub fn start<F>(device: Option<&str>, on_pcm: F) -> Result<Capture>
 where
     F: FnMut(Vec<i16>) + Send + 'static,
 {
+    start_with_error(device, on_pcm, |error| eprintln!("录音流错误: {error}"))
+}
+
+/// Hosts that expose a recording status must surface device failures to the
+/// session instead of continuing with a silently truncated recording.
+pub fn start_with_error<F, E>(device: Option<&str>, on_pcm: F, on_error: E) -> Result<Capture>
+where
+    F: FnMut(Vec<i16>) + Send + 'static,
+    E: FnMut(cpal::StreamError) + Send + 'static,
+{
     let host = cpal::default_host();
     let dev = pick_device(&host, device)?;
     // 设备能直接给 16kHz 就要 16kHz（PipeWire/PulseAudio 自己重采样，质量比我们好），
@@ -91,7 +101,7 @@ where
 
     // 三个分支都要用同一个回调，用 Arc<Mutex> 共享；每次回调只会在一个线程里跑。
     let sink = Arc::new(Mutex::new(on_pcm));
-    let err_fn = |e| eprintln!("录音流错误: {e}");
+    let err_fn = on_error;
 
     let stream = match format {
         cpal::SampleFormat::F32 => {

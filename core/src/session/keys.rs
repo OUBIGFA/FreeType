@@ -25,6 +25,9 @@ impl<'e> Session<'e> {
         if key.has_command_modifier() {
             return false;
         }
+        if let Some(handled) = self.stroke_key(key) {
+            return handled;
+        }
         if self.composing() {
             if let Some(handled) = self.composing_key(key) {
                 return handled;
@@ -52,7 +55,8 @@ impl<'e> Session<'e> {
         let sym = key.keysym;
         // 先把候选算好：候选重算时候选框回到开头，别在读页和光标以后才重算
         let n = self.candidates().len();
-        if self.config.sentence_editor
+        if self.stroke_filter.is_none()
+            && self.config.sentence_editor
             && !self.calc_active()
             && !self.expanded
             && !self.sentence.view.blocks.is_empty()

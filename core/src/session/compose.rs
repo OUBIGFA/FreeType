@@ -79,6 +79,12 @@ impl<'e> Session<'e> {
             self.expanded = false;
             self.grid_cursor = 0;
             self.queue_enhancement();
+            if let Some(filter) = &mut self.stroke_filter {
+                filter.original = self.candidates.clone();
+                self.candidates.retain(|c| {
+                    filter.codes.is_empty() || crate::strokes::matches(&c.text, &filter.codes)
+                });
+            }
         }
         &self.candidates
     }

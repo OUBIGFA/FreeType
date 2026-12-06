@@ -1145,6 +1145,7 @@ func (s *settings) featuresPage(c *ui.Context) {
 			changed = s.settingSwitch(c, "features/左右方向键选联想词", true, &s.config.PredictArrows) || changed
 		})
 	})
+	s.voiceSection(c)
 	if s.config.PredictNext {
 		hint(c, "联想词来自内置语言模型和学习记录；常用搭配优先显示；搭配记录随学习备份导入导出")
 	}
@@ -1172,6 +1173,7 @@ func (s *settings) shortcutsPage(c *ui.Context) {
 	section(c, "固定按键", func() {
 		s.settingBlock(c, "shortcuts/固定按键", func() {
 			for _, k := range [][2]string{
+				{"`  h s p n z", "输入拼音后按反引号进入笔画筛选；横、竖、撇、捺、折；退格删除笔画；Esc 返回原候选"},
 				{"Shift", "切换中英文；可在常规中修改"},
 				{"空格 / 1–9 / 0", "空格选择当前候选；数字选择对应候选；每页有 10 项时，0 选择第 10 项；回车上屏原始输入"},
 				{"- =  PgUp PgDn", "翻页；其他翻页键可在「拼音与按键」中设置"},

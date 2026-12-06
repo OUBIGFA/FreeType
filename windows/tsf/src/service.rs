@@ -141,6 +141,8 @@ struct State {
     caret_move: Option<keys::CaretMove>,
     pair_delivery: pair::Delivery,
     sensitive: bool,
+    /// 发起录音的任务、按键和输入框；异步结果不可改投新焦点。
+    voice: Option<(u64, u32, ITfContext)>,
     /// Only an observed password/PIN scope is cached, and only for its context.
     /// A temporary EMPTYCONTEXT/KEYBOARD_DISABLED flag is never sticky.
     sensitive_context: Option<ITfContext>,
@@ -238,6 +240,7 @@ impl TextService {
                 caret_move: None,
                 pair_delivery: Default::default(),
                 sensitive: false,
+                voice: None,
                 sensitive_context: None,
                 undo: None,
                 predict_double_space: false,

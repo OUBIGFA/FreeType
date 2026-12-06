@@ -182,6 +182,13 @@ impl Host {
     }
 
     pub(super) fn set_config(&mut self, config: Config) {
+        #[cfg(windows)]
+        if !config.voice_enabled
+            || config.voice_model != self.config.voice_model
+            || config.hotkey_voice != self.config.hotkey_voice
+        {
+            self.voice.cancel();
+        }
         // 保存设置、改变范围时只迁移基础状态，不能把当前软件的临时模式变成全局记忆。
         let current_mode = self.base_mode_of(self.current_app());
         let old_scope = self.config.mode_scope.clone();

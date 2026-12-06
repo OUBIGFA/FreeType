@@ -18,6 +18,14 @@ import (
 // settings 是设置窗口的状态。界面在主线程上画；找服务进程的事放到 goroutine 里做，
 // 做完用 apply 回到主线程改状态。
 type settings struct {
+	voiceBusy                                             bool
+	voiceCancel                                           context.CancelFunc
+	voiceProgress                                         modelProgress
+	voiceInstalled                                        map[string]bool
+	voiceChecked                                          time.Time
+	voiceRefreshing                                       bool
+	voiceMessage                                          string
+	openVoiceFolder                                       func(string) string
 	checkShortcut                                         func(string) error
 	shortcutOpen, shortcutBusy                            bool
 	shortcutTarget, shortcutDraft, shortcutError          string

@@ -377,6 +377,10 @@ impl Host {
     }
 
     pub(super) fn focus(&mut self, id: ClientId, active: bool, before: Option<String>) -> Response {
+        #[cfg(windows)]
+        if active && self.voice.owner == Some(id) && self.focused == Some(id) {
+            return self.voice_frame(id, self.voice.token, true);
+        }
         if active {
             self.refresh_foreground();
             // TSF 的异步编辑会话可能在应用已退到后台后才报告焦点，不能抢占当前输入框。

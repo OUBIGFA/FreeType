@@ -1,5 +1,5 @@
 {
-  "lockSha256": "14bfc4ef564e0b06298d3b3a376da6d2b376589abf51f80bed1c94f68eb7e085",
+  "lockSha256": "8ebbe6ebc1a6db7b92a9de35317e08195388300a571467e0f5f72fc5a06900c6",
   "packages": [
     {
       "name": "aho-corasick",
