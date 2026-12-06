@@ -37,6 +37,6 @@ func TestNativeRasterTextureAndClipping(t *testing.T) {
 
 func rasterNative(size image.Point, triangles []nativeTriangle, texture *image.NRGBA) *image.NRGBA {
 	frame := image.NewNRGBA(image.Rectangle{Max: size})
-	rasterInto(frame, make([]float32, size.X*size.Y), triangles, texture)
+	rasterInto(frame, make([]float32, size.X*size.Y), triangles, texture, frame.Rect)
 	return frame
 }

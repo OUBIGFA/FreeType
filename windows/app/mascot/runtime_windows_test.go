@@ -439,6 +439,17 @@ func testFollowingWindow(t *testing.T) {
 				t.Errorf("mascot must follow gradually: %d,%d -> %d,%d (target x=%d)", x, y, movedX, movedY, x+80)
 			}
 			mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 640, 500, 360, 120, swpNoActivate) })
+			// Moves come once per display refresh while the mascot is still
+			// more than a pixel per refresh from its target, not every other
+			// 15.6 ms timer tick.
+			var moves []time.Time
+			lastX, _, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+			for begin := time.Now(); time.Since(begin) < 250*time.Millisecond; time.Sleep(time.Millisecond) {
+				if nowX, _, _, _, _ := windowPhysicalRect(testHost.hwnd.Load()); nowX != lastX {
+					lastX, moves = nowX, append(moves, time.Now())
+				}
+			}
+			desktoptest.CheckSmoothFrames(t, mode+" following moves", moves, 200*time.Millisecond, 10, 40*time.Millisecond)
 			await("mascot did not reach the latest target", func() bool {
 				actualX, actualY, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
 				return settled() && actualX == x+100 && actualY == y

@@ -103,9 +103,12 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 	if s.reduceMotion {
 		breath = 0
 	}
-	// add projects one mesh and records the exact displayed hit bounds. Back
-	// shells are used only for the thin dark borders around paws and the mouse.
-	add := func(mesh modelMesh, transform func(vec3) vec3, tint color.NRGBA, texture int, group int, backOnly bool) {
+	// add projects one mesh and records the exact displayed hit bounds. keep
+	// is the screen winding of the triangles to draw: closed meshes skip the
+	// faces turned away, about half of the triangles, and back shells, the
+	// thin dark borders around paws and the mouse, keep only those. Tubes,
+	// open where they join the body, draw both sides (0).
+	add := func(mesh modelMesh, transform func(vec3) vec3, tint color.NRGBA, texture int, group int, keep float32) {
 		if cap(s.projected) < len(mesh.vertices) {
 			s.projected = make([]nativeVertex, len(mesh.vertices))
 			s.world = make([]vec3, len(mesh.vertices))
@@ -128,9 +131,9 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 			r[3] = max(r[3], y)
 		}
 		for _, ix := range mesh.indices {
-			if backOnly {
-				a, b, d := world[ix[0]], world[ix[1]], world[ix[2]]
-				if b.sub(a).cross(d.sub(a)).dot(s.camera.eye.sub(a)) >= 0 {
+			if keep != 0 {
+				a, b, d := vertices[ix[0]], vertices[ix[1]], vertices[ix[2]]
+				if edge(a.X, a.Y, b.X, b.Y, d.X, d.Y)*keep < 0 {
 					continue
 				}
 			}
@@ -138,19 +141,23 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 		}
 	}
 	ball := func(at, size vec3, tint string, group int, back bool, parent func(vec3) vec3) {
+		keep := float32(1)
+		if back {
+			keep = -1
+		}
 		add(unitSphere, func(p vec3) vec3 {
 			p = scaleVec(p, size).add(at)
 			if parent != nil {
 				p = parent(p)
 			}
 			return p
-		}, hexColor(tint), -1, group, back)
+		}, hexColor(tint), -1, group, keep)
 	}
 	cat := func(p vec3) vec3 { return p.add(v3(0, 0, .08)) }
 	upper := func(p vec3) vec3 { return v3(p.x+s.sx*p.y, p.y*(1-s.fwd*s.fwd*.35), p.z+s.fwd*p.y+.08) }
 	squat := 1 - .3*s.loaf - .2*s.curl - .16*s.low
 	bodyScale := v3(.86*(1+.1*s.loaf+.18*s.curl+breath*(.012+.012*s.loaf)), .98*squat*(1+breath*.012-s.thump*.012), 1+.08*s.loaf+.16*s.curl+breath*.02)
-	add(bodyMesh, func(p vec3) vec3 { return upper(scaleVec(p, bodyScale)) }, white, 0, 1, false)
+	add(bodyMesh, func(p vec3) vec3 { return upper(scaleVec(p, bodyScale)) }, white, 0, 1, -1)
 	for _, sign := range []float64{-1, 1} {
 		at := v3(sign*.6*.86*(1-.12*s.loaf-.28*s.curl), .1, .25-.22*s.loaf-.12*s.curl)
 		ball(at.add(v3(0, -.012, .022)), v3(.216, .118, .325).mul(.89), c.Line, 1, true, cat)
@@ -169,11 +176,11 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 	}
 	tail := s.tube(func(t float64) vec3 { return catmull(points, t) }, func(t float64) float64 { return .16 * .73 * (1 + .7*math.Pow(1-smooth(0, .16, t), 2)) }, v3(0, 0, 1))
 	tailRotation := rotation(0, 0, math.Sin(s.now/900)*.05*(1-s.tailDown))
-	add(tail, func(p vec3) vec3 { return cat(tailRotation(p)) }, hexColor(orColor(c.Tail, c.Fur)), -1, 2, false)
+	add(tail, func(p vec3) vec3 { return cat(tailRotation(p)) }, hexColor(orColor(c.Tail, c.Fur)), -1, 2, 0)
 	headAt := s.headCenter()
 	headRotation := rotation(s.nod+s.thump*.05, s.turn, s.tilt)
 	head := func(p vec3) vec3 { return headRotation(scaleVec(p, v3(.86*.94, .86*1.01, .86))).add(headAt) }
-	add(unitSphere, func(p vec3) vec3 { return head(scaleVec(p, v3(.86, .66, .7))) }, white, 1, 0, false)
+	add(unitSphere, func(p vec3) vec3 { return head(scaleVec(p, v3(.86, .66, .7))) }, white, 1, 0, 1)
 	flick := 0.
 	if s.act == "ear" {
 		flick = math.Sin((s.actUntil-s.now)/420*math.Pi*2) * .28
@@ -188,8 +195,8 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 			}
 			return head(p.mul(1.05).rotate(0, 0, angle).add(v3(sign*.46*.95, .3, -.04)))
 		}
-		add(earMesh, ear, hexColor(orColor(c.Ear, c.Fur)), -1, 0, false)
-		add(earInner, ear, hexColor(c.Inner), -1, 0, false)
+		add(earMesh, ear, hexColor(orColor(c.Ear, c.Fur)), -1, 0, 1)
+		add(earInner, ear, hexColor(c.Inner), -1, 0, 1)
 	}
 	patch := func(cx, cy, rx, ry, turn, lift float64, tint string) {
 		cz := .7 * math.Sqrt(max(.03, 1-math.Pow(cx/.86, 2)-math.Pow(cy/.66, 2)))
@@ -211,7 +218,7 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 			normal := v3(p.x/(.86*.86), p.y/(.66*.66), p.z/(.7*.7)).unit()
 			return p.add(normal.mul(lift))
 		})
-		add(mesh, head, hexColor(tint), -1, 0, false)
+		add(mesh, head, hexColor(tint), -1, 0, -1)
 	}
 	for _, x := range []float64{-.2, 0, .2} {
 		patch(x*.8, .5-math.Abs(x)*.25, .04, .09, 0, .006, c.Stripe)
@@ -269,7 +276,7 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 				}, func(float64) float64 { return .008 }, v3(0, 1, 0))
 				add(hair, func(p vec3) vec3 {
 					return head(p.mul(.78).rotate(0, -sign*.52, sign*(.2-float64(i)*.2)).add(v3(x, y, z+.008)))
-				}, hexColor(tint), -1, 0, false)
+				}, hexColor(tint), -1, 0, 0)
 			}
 		}
 	}
@@ -300,7 +307,11 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 				tint = c.Line
 			}
 			begin := len(s.triangles)
-			add(limb, func(v vec3) vec3 { return v }, hexColor(tint), -1, 1, shell == 0)
+			keep := float32(0)
+			if shell == 0 {
+				keep = -1
+			}
+			add(limb, func(v vec3) vec3 { return v }, hexColor(tint), -1, 1, keep)
 			if shell == 1 && c.Leg != "" {
 				base, end := hexColor(c.Fur), hexColor(c.Leg)
 				for j := begin; j < len(s.triangles); j++ {
@@ -315,7 +326,7 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 		ball(p.pos, v3(.2, .11, .31).mul(.89), c.Patch, 1, false, nil)
 	}
 	center := (.2825 + (7.5-s.layout.Units/2)*.18) * s.dir()
-	add(s.slab(s.layout.Units*.18+.2, s.layout.Rows*.18+.2, .11, .1), func(p vec3) vec3 { return p.add(v3(center, 0, .92+s.layout.Rows/2*.18)) }, hexColor("#22231f"), -1, 3, false)
+	add(s.slab(s.layout.Units*.18+.2, s.layout.Rows*.18+.2, .11, .1), func(p vec3) vec3 { return p.add(v3(center, 0, .92+s.layout.Rows/2*.18)) }, hexColor("#22231f"), -1, 3, -1)
 	for _, k := range s.keys {
 		at := k.at
 		at.y -= .045
@@ -329,7 +340,7 @@ func (s *NativeScene) model(width, height int) []nativeTriangle {
 			tint = "#e3dfce"
 		}
 		col := blendColor(hexColor(tint), hexColor(c.Eye), k.glow)
-		add(s.slab(k.spec.Width*.18-.03, k.spec.Height*.18-.03, .035, .09), func(p vec3) vec3 { return p.add(at) }, col, -1, 3, false)
+		add(s.slab(k.spec.Width*.18-.03, k.spec.Height*.18-.03, .035, .09), func(p vec3) vec3 { return p.add(at) }, col, -1, 3, -1)
 	}
 	mpos := s.mousePosition()
 	wheelK := max(0, 1-(s.now-s.wheelAt)/260)

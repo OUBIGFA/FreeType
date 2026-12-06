@@ -8,12 +8,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/image/draw"
 )
 
 // NativeView is shared by the floating window and the settings preview. Its
-// bitmaps belong to mygo; it has no browser, script bridge or background frame
-// loop. Invisible/unmounted views request no frames.
+// bitmaps belong to mygo; it has no browser or script bridge. A render worker
+// draws its pixels; invisible or unmounted views request no frames.
 type NativeView struct {
 	Scene                             *NativeScene
 	Preview                           bool
@@ -23,11 +22,13 @@ type NativeView struct {
 	dataDir                           string
 	imageName                         string
 	imageSource                       image.Image
+	worker                            *nativeWorker
+	job                               *nativeJob // in flight on the worker
 	bitmap                            *ui.Bitmap
-	pixels                            *image.NRGBA
-	depth                             []float32
-	outlined                          *image.RGBA
-	alpha                             []uint8
+	pixels, spare                     *image.RGBA // shown by bitmap; free for the next job
+	cols, rows                        int         // output size of the newest job
+	inline                            bool        // tests: wait for every frame
+	fresh                             bool        // shown again: draw before showing an old pose
 	dirty, paused, destroyed, pressed bool
 	lastFrame                         time.Time
 	pending                           []struct {
@@ -38,6 +39,16 @@ type NativeView struct {
 	Frames  uint64
 	Error   error
 }
+
+// Busy poses draw at the upstream 60 FPS. Quiet poses only breathe: with
+// anti-aliased edges moving a fraction of a pixel per frame, 15 frames a
+// second while idle and 12 while asleep, as upstream, look continuous. Every
+// frame costs a present, so the quiet rates also bound the idle CPU use.
+const (
+	busyFrameRate     = 60
+	idleFrameRate     = 15
+	sleepingFrameRate = 12
+)
 
 func NewNativeView(settings Settings, cats []CustomCat, dataDir string, now time.Time) *NativeView {
 	v := &NativeView{Scene: NewNativeScene(settings, cats, now), dataDir: dataDir, dirty: true}
@@ -88,7 +99,7 @@ func (v *NativeView) Input(input CatInput, now time.Time) {
 		return
 	}
 	v.Scene.Input(input, now)
-	// Input wakes an idle view but never bypasses the 30 FPS drawing budget.
+	// Input wakes an idle view but never bypasses the busy drawing budget.
 	v.Scene.busy = true
 }
 func (v *NativeView) Action(action string, now time.Time) {
@@ -103,6 +114,7 @@ func (v *NativeView) SetVisible(visible bool, now time.Time) {
 	}
 	v.paused = !visible
 	if visible {
+		v.fresh = true
 		v.Scene.last = v.Scene.at(now)
 		for _, p := range v.pending {
 			if now.Sub(p.at) < 250*time.Millisecond {
@@ -112,6 +124,9 @@ func (v *NativeView) SetVisible(visible bool, now time.Time) {
 		v.pending = nil
 		v.dirty = true
 	} else {
+		// A hidden view keeps no worker or sample buffers.
+		v.stopWorker()
+		v.spare = nil
 		v.Scene.clearInput()
 		// Hiding can swallow the pointer release. Do not resume a held pet or
 		// its effectively unlimited purr after the window is shown again.
@@ -125,11 +140,8 @@ func (v *NativeView) SetVisible(visible bool, now time.Time) {
 }
 func (v *NativeView) Destroy() {
 	v.destroyed = true
-	v.bitmap = nil
-	v.pixels = nil
-	v.outlined = nil
-	v.depth = nil
-	v.alpha = nil
+	v.stopWorker()
+	v.bitmap, v.pixels, v.spare = nil, nil, nil
 	v.pending = nil
 	v.imageSource = nil
 	v.Scene = nil
@@ -218,156 +230,132 @@ func (v *NativeView) paint(p *ui.Painter, r ui.Rect) {
 		width, height = float32(bw*s.Scale*fit), float32(bh*s.Scale*fit)
 	}
 	v.content = ui.Rect{X: r.X + (r.W-width)/2, Y: r.Y + (r.H-height)/2, W: width, H: height}
-	// Match the former renderer's one-pixel budget. Supersampling quadruples
-	// raster work without changing the character's actual displayed dimensions.
-	samples := 1
-	w, h := max(1, int(math.Round(float64(width)*float64(samples)))), max(1, int(math.Round(float64(height)*float64(samples))))
-	interval := time.Second / 6
-	if v.Scene.busy {
-		interval = time.Second / 30
-	} else if v.Scene.State() == "sleeping" {
-		interval = time.Second / 2
+	outer := ui.Rect{X: v.content.X - padding, Y: v.content.Y - padding, W: width + 2*padding, H: height + 2*padding}
+	// Draw device pixels, capped as upstream caps its WebGL pixel ratio, on
+	// whole device-pixel edges, so the bitmap shows 1:1 without resampling.
+	scale := p.Scale()
+	density := min(scale, maxNativeDensity)
+	cols, rows := int(math.Round(float64(outer.W*density))), int(math.Round(float64(outer.H*density)))
+	if density == scale {
+		x0, y0 := float32(math.Round(float64(outer.X*scale))), float32(math.Round(float64(outer.Y*scale)))
+		x1, y1 := float32(math.Round(float64((outer.X+outer.W)*scale))), float32(math.Round(float64((outer.Y+outer.H)*scale)))
+		cols, rows = int(x1-x0), int(y1-y0)
+		outer = ui.Rect{X: x0 / scale, Y: y0 / scale, W: (x1 - x0) / scale, H: (y1 - y0) / scale}
 	}
-	if v.bitmap == nil || v.dirty || p.Now().Sub(v.lastFrame) >= interval || v.pixels.Rect.Dx() != w || v.pixels.Rect.Dy() != h {
-		v.Scene.Advance(p.Now())
-		if v.pixels == nil || v.pixels.Rect.Dx() != w || v.pixels.Rect.Dy() != h {
-			v.pixels = image.NewNRGBA(image.Rect(0, 0, w, h))
-			v.depth = make([]float32, w*h)
-		}
-		if s.Appearance == "image" && v.imageSource != nil {
-			v.Scene.regions = [5][4]float64{{0, 0, 1, 1}}
-			clear(v.pixels.Pix)
-			source := v.imageSource.Bounds()
-			scale := min(float64(w)/float64(source.Dx()), float64(h)/float64(source.Dy()))
-			iw, ih := int(float64(source.Dx())*scale), int(float64(source.Dy())*scale)
-			target := image.Rect((w-iw)/2, (h-ih)/2, (w+iw)/2, (h+ih)/2)
-			draw.BiLinear.Scale(v.pixels, target, v.imageSource, source, draw.Src, nil)
-		} else {
-			rasterInto(v.pixels, v.depth, v.Scene.model(w, h), v.Scene.texture)
-		}
-		v.outline(float64(samples)*s.OutlineWidth, int(padding)*samples)
-		if v.bitmap == nil {
-			v.bitmap = ui.NewBitmap(v.outlined)
-		} else {
-			v.bitmap.Update(v.outlined)
-		}
-		v.lastFrame = p.Now()
-		v.dirty = false
-		v.Frames++
-		if v.OnState != nil {
-			v.OnState(v.Scene.State())
-		}
-		if v.OnFrame != nil {
-			v.OnFrame()
-		}
+	cols, rows = max(1, cols), max(1, rows)
+	now := p.Now()
+	// The first frame, a resized one, the first after showing again and one
+	// for changed settings or a requested action must not leave an old pose
+	// on screen: they draw at once, after any frame still in flight. Other
+	// frames are pipelined: a paint shows what the worker drew since the
+	// previous paint and starts the next frame, so the UI thread never waits
+	// and each present shows a new pose.
+	resized := cols != v.cols || rows != v.rows
+	urgent := v.bitmap == nil || v.fresh || resized || v.dirty
+	v.collect(urgent || v.inline)
+	rate := v.frameRate()
+	interval := time.Second / time.Duration(rate)
+	due := now.Sub(v.lastFrame) >= interval-min(interval/4, 4*time.Millisecond)
+	if v.job == nil && (urgent || due) {
+		pad := min(int(math.Round(float64(padding*density))), (min(cols, rows)-1)/2)
+		v.start(now, cols, rows, pad, float64(density))
+		v.collect(urgent || v.inline)
+		v.fresh, due = false, false
 	}
-	p.Image(v.bitmap, ui.Rect{X: v.content.X - padding, Y: v.content.Y - padding, W: width + 2*padding, H: height + 2*padding}, ui.Contain)
-	v.paintLabels(p)
-	interval = time.Second / 6
-	if v.Scene.busy {
-		interval = time.Second / 30
-	} else if v.Scene.State() == "sleeping" {
-		interval = time.Second / 2
+	if v.bitmap != nil {
+		p.ImageRegion(v.bitmap, ui.Rect{}, outer, ui.ImageOptions{})
 	}
-	p.After(max(time.Millisecond, interval-p.Now().Sub(v.lastFrame)))
+	v.paintLabels(p, now)
+	switch {
+	case v.job != nil && due:
+		p.AnimationFrame() // the worker is late: show its frame at the next refresh
+	default:
+		// The frame just started may have woken or settled the scene.
+		p.AnimationFrameRate(float32(v.frameRate()))
+	}
 }
 
-// outline adds transparent padding before dilating alpha. The original model's
-// pixels and position stay unchanged when the user changes border thickness.
-func (v *NativeView) outline(radius float64, pad int) {
-	w, h := v.pixels.Rect.Dx()+2*pad, v.pixels.Rect.Dy()+2*pad
-	if v.outlined == nil || v.outlined.Rect.Dx() != w || v.outlined.Rect.Dy() != h {
-		v.outlined = image.NewRGBA(image.Rect(0, 0, w, h))
-		v.alpha = make([]uint8, w*h)
+func (v *NativeView) frameRate() int {
+	switch {
+	case v.Scene.busy:
+		return busyFrameRate
+	case v.Scene.State() == "sleeping":
+		return sleepingFrameRate
 	}
-	clear(v.outlined.Pix)
-	clear(v.alpha)
-	rad := int(math.Ceil(radius))
-	fraction := radius - math.Floor(radius)
-	// Most of the window is transparent. Track the occupied rectangle during
-	// the horizontal pass so dilation/compositing do not rescan empty margins.
-	x0, y0, x1, y1 := w, h, 0, 0
-	for y := 0; y < v.pixels.Rect.Dy(); y++ {
-		for x := 0; x < v.pixels.Rect.Dx(); x++ {
-			i := y*v.pixels.Stride + x*4
-			a := v.pixels.Pix[i+3]
-			if a == 0 {
-				continue
-			}
-			if rad == 0 {
-				j := (y+pad)*v.outlined.Stride + (x+pad)*4
-				v.outlined.Pix[j] = uint8(uint32(v.pixels.Pix[i]) * uint32(a) / 255)
-				v.outlined.Pix[j+1] = uint8(uint32(v.pixels.Pix[i+1]) * uint32(a) / 255)
-				v.outlined.Pix[j+2] = uint8(uint32(v.pixels.Pix[i+2]) * uint32(a) / 255)
-				v.outlined.Pix[j+3] = a
-				continue
-			}
-			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x+1), max(y1, y+1)
-			for dx := -rad; dx <= rad; dx++ {
-				at := (y+pad)*w + x + pad + dx
-				if at < 0 || at >= len(v.alpha) {
-					continue
-				}
-				aa := a
-				if fraction > 0 && abs(dx) == rad {
-					aa = uint8(float64(a) * fraction)
-				}
-				v.alpha[at] = max(v.alpha[at], aa)
-			}
-		}
+	return idleFrameRate
+}
+
+// start advances the scene and hands its triangles to the worker. The scene
+// does not build triangles again until the worker returns them (collect).
+func (v *NativeView) start(now time.Time, cols, rows, pad int, density float64) {
+	s := v.Scene.settings
+	v.Scene.Advance(now)
+	job := &nativeJob{w: max(1, cols-2*pad), h: max(1, rows-2*pad), pad: pad, samples: nativeSamples, outline: s.OutlineWidth * density, out: v.spare}
+	v.spare = nil
+	if s.Appearance == "image" && v.imageSource != nil {
+		v.Scene.regions = [5][4]float64{{0, 0, 1, 1}}
+		job.picture, job.samples = v.imageSource, 1
+	} else {
+		job.triangles, job.texture = v.Scene.model(job.w*job.samples, job.h*job.samples), v.Scene.texture
 	}
-	if x1 == 0 || y1 == 0 {
+	if v.worker == nil {
+		v.worker = startNativeWorker()
+	}
+	v.worker.jobs <- job
+	v.job, v.lastFrame, v.dirty, v.cols, v.rows = job, now, false, cols, rows
+}
+
+// collect shows the worker's finished frame, waiting for it if asked. The
+// pixels the bitmap showed before become the next job's.
+func (v *NativeView) collect(wait bool) {
+	if v.job == nil {
 		return
 	}
-	for y := max(0, y0+pad-rad); y < min(h, y1+pad+rad); y++ {
-		for x := max(0, x0+pad-rad); x < min(w, x1+pad+rad); x++ {
-			a := uint8(0)
-			for dy := -rad; dy <= rad; dy++ {
-				yy := y + dy
-				if yy < 0 || yy >= h {
-					continue
-				}
-				aa := v.alpha[yy*w+x]
-				if fraction > 0 && abs(dy) == rad {
-					aa = uint8(float64(aa) * fraction)
-				}
-				a = max(a, aa)
-			}
-			i := y*v.outlined.Stride + x*4
-			v.outlined.Pix[i], v.outlined.Pix[i+1], v.outlined.Pix[i+2], v.outlined.Pix[i+3] = uint8(uint32(241)*uint32(a)/255), uint8(uint32(238)*uint32(a)/255), uint8(uint32(226)*uint32(a)/255), a
+	var job *nativeJob
+	if wait {
+		job = <-v.worker.done
+	} else {
+		select {
+		case job = <-v.worker.done:
+		default:
+			return
 		}
 	}
-	for y := y0; y < y1; y++ {
-		for x := x0; x < x1; x++ {
-			j := y*v.pixels.Stride + x*4
-			a := uint32(v.pixels.Pix[j+3])
-			if a == 0 {
-				continue
-			}
-			i := (y+pad)*v.outlined.Stride + (x+pad)*4
-			inv := 255 - a
-			v.outlined.Pix[i] = uint8((uint32(v.pixels.Pix[j])*a + uint32(v.outlined.Pix[i])*inv) / 255)
-			v.outlined.Pix[i+1] = uint8((uint32(v.pixels.Pix[j+1])*a + uint32(v.outlined.Pix[i+1])*inv) / 255)
-			v.outlined.Pix[i+2] = uint8((uint32(v.pixels.Pix[j+2])*a + uint32(v.outlined.Pix[i+2])*inv) / 255)
-			v.outlined.Pix[i+3] = uint8(a + uint32(v.outlined.Pix[i+3])*inv/255)
-		}
+	if v.bitmap == nil {
+		v.bitmap = ui.NewBitmap(job.out)
+	} else {
+		v.bitmap.Update(job.out)
 	}
-}
-func abs(n int) int {
-	if n < 0 {
-		return -n
+	v.job, v.pixels, v.spare = nil, job.out, v.pixels
+	v.Frames++
+	if v.OnState != nil {
+		v.OnState(v.Scene.State())
 	}
-	return n
+	if v.OnFrame != nil {
+		v.OnFrame()
+	}
 }
 
-func (v *NativeView) paintLabels(p *ui.Painter) {
+func (v *NativeView) stopWorker() {
+	if v.worker == nil {
+		return
+	}
+	v.collect(true)
+	v.worker.stop()
+	v.worker = nil
+}
+
+// paintLabels draws key letters and sleep letters as text over the model,
+// at the time of the paint.
+func (v *NativeView) paintLabels(p *ui.Painter, at time.Time) {
 	s := v.Scene
+	now := s.at(at)
 	camera := makeNativeCamera(int(v.content.W), int(v.content.H), s.spin)
 	if s.State() == "sleeping" {
 		at := camera.project(s.headCenter().add(v3(.5, .5, 0)))
 		size := v.content.W * .063
 		for i, factor := range []float32{1, .8, .65} {
-			phase := (s.now/1000 - float64(i)*.45) / 2.4 * 2 * math.Pi
+			phase := (now/1000 - float64(i)*.45) / 2.4 * 2 * math.Pi
 			rise := float32((1 - math.Cos(phase)) * 4)
 			x, y := v.content.X+at.X+float32(i)*size*.7, v.content.Y+at.Y-rise
 			p.Text(x+1, y+2, "Z", size*factor, ui.RGBA(30, 24, 10, .22))
@@ -375,14 +363,14 @@ func (v *NativeView) paintLabels(p *ui.Painter) {
 		}
 	}
 	for _, label := range s.labels {
-		age := (s.now - label.born) / 780
+		age := (now - label.born) / 780
 		if age < 0 || age > 1 {
 			continue
 		}
 		at := camera.project(label.at)
 		alpha := min(1, age/.18) * (1 - age)
 		if label.gone > 0 {
-			alpha *= 1 - clamp((s.now-label.gone)/240, 0, 1)
+			alpha *= 1 - clamp((now-label.gone)/240, 0, 1)
 		}
 		size := float32(12)
 		span := ui.Span{Text: label.text, Size: size, Weight: 700, Color: ui.RGBA(34, 33, 29, float32(alpha))}

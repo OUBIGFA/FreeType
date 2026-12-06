@@ -268,6 +268,7 @@ type mascotHost struct {
 	followTimer      *time.Timer
 	followMotion     followMotion
 	followMoving     bool
+	followGeneration uint64 // a new motion's pacing ends the previous one's
 	followLastFrame  time.Time
 	placementChanged chan struct{}
 	rendererReady    atomic.Bool

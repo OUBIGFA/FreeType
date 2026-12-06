@@ -11,15 +11,6 @@ import (
 
 var followHost *mascotHost
 
-const followMotionTimerID = 0x465450
-
-var followMotionCallback = syscall.NewCallback(func(hwnd uintptr, message uint32, timer uintptr, tick uint32) uintptr {
-	if followHost != nil && followHost.hwnd.Load() == hwnd && timer == followMotionTimerID {
-		followHost.advanceFollowMotion()
-	}
-	return 0
-})
-
 var candidateEvent = syscall.NewCallback(func(_ uintptr, event uint32, hwnd uintptr, object, child int32, thread, timestamp uint32) uintptr {
 	if followHost == nil || object != 0 || child != 0 {
 		return 0
@@ -149,10 +140,28 @@ func (h *mascotHost) setFollowTarget(x, y int) {
 	h.followMotion.targetX, h.followMotion.targetY = float64(x), float64(y)
 	if !h.followMoving {
 		h.followLastFrame = time.Now()
-		if timer, _, _ := user32.NewProc("SetTimer").Call(h.hwnd.Load(), followMotionTimerID, uintptr(followFrameInterval.Milliseconds()), followMotionCallback); timer != 0 {
-			h.followMoving = true
-		} else {
-			h.RendererFailed("无法启动宠物跟随计时器")
+		h.followMoving = true
+		h.followGeneration++
+		go h.paceFollowMotion(h.followGeneration, h.hwnd.Load())
+	}
+}
+
+// paceFollowMotion steps the motion once per display refresh until it stops.
+// Each step runs on the main thread, which the render worker keeps free.
+func (h *mascotHost) paceFollowMotion(generation uint64, hwnd uintptr) {
+	refresh := openDisplayRefresh(hwnd)
+	defer refresh.close()
+	for {
+		refresh.wait()
+		moving := false
+		mygo.RunOnMain(func() {
+			if h.followMoving && h.followGeneration == generation {
+				h.advanceFollowMotion()
+				moving = h.followMoving && h.followGeneration == generation
+			}
+		})
+		if !moving {
+			return
 		}
 	}
 }
@@ -177,12 +186,7 @@ func (h *mascotHost) advanceFollowMotion() {
 	}
 }
 
-func (h *mascotHost) stopFollowMotion() {
-	if h.followMoving {
-		user32.NewProc("KillTimer").Call(h.hwnd.Load(), followMotionTimerID)
-		h.followMoving = false
-	}
-}
+func (h *mascotHost) stopFollowMotion() { h.followMoving = false }
 
 func (h *mascotHost) cancelFollowDelay() {
 	if h.followTimer != nil {

@@ -5,7 +5,9 @@ import (
 	"time"
 )
 
-const followFrameInterval = 16 * time.Millisecond
+// followFrameInterval is one 60 Hz refresh. Real motion steps at each
+// vertical blank of the display (paceFollowMotion) with its measured time.
+const followFrameInterval = time.Second / 60
 
 type followMotion struct {
 	x, y, targetX, targetY float64

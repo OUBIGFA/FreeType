@@ -10,22 +10,35 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestNativeViewInputBurstRespectsFrameBudget(t *testing.T) {
+// testView mounts a view in a Tester. It waits for each frame, so frame
+// counts follow the Tester's clock; the worker's own timing is covered by
+// TestNativeViewWorkerDrawsOffTheCallingThread and the real-window tests.
+func testView(width, height int, settings func(*Settings)) (*ui.Tester, *NativeView) {
 	var view *NativeView
 	tt := ui.NewTester(func(c *ui.Context) {
 		if view == nil {
-			view = NewNativeView(DefaultSettings(), nil, "", c.Now())
+			s := DefaultSettings()
+			if settings != nil {
+				settings(&s)
+			}
+			view = NewNativeView(s, nil, "", c.Now())
+			view.inline = true
 		}
 		view.View(c)
-	}, 132, 96)
+	}, width, height)
+	return tt, view
+}
+
+func TestNativeViewInputBurstRespectsFrameBudget(t *testing.T) {
+	tt, view := testView(132, 96, nil)
 	start := view.Frames
 	for i := 0; i < 100; i++ {
 		tt.Advance(time.Millisecond)
 		view.Input(CatInput{Kind: "mouseMoved", NX: float64(i) / 100, NY: .5}, tt.Now())
 		tt.Frame()
 	}
-	if frames := view.Frames - start; frames > 4 || frames < 2 {
-		t.Fatalf("100 mouse events in 100 ms drew %d frames; want 2..4", frames)
+	if frames := view.Frames - start; frames > 8 || frames < 5 {
+		t.Fatalf("100 mouse events in 100 ms drew %d frames; want 5..8 at 60 FPS", frames)
 	}
 }
 
@@ -45,19 +58,11 @@ func TestNativeMouseButtonsReleaseIndependently(t *testing.T) {
 }
 
 // These cases exercise the same scheduled paint path used by both hosts.
-// A state-name-only check misses transitions that are still drawing at 6 FPS.
+// A state-name-only check misses transitions that still draw quiet keyframes.
 func TestNativeViewWakeAndIdleActionsStaySmooth(t *testing.T) {
 	for _, action := range []string{"wake", "lookL", "lookR", "tilt", "ear", "lick", "groom", "loaf", "curl", "stretch", "yawn", "tail"} {
 		t.Run(action, func(t *testing.T) {
-			var view *NativeView
-			tt := ui.NewTester(func(c *ui.Context) {
-				if view == nil {
-					settings := DefaultSettings()
-					settings.Scale, settings.IdleActions = .2, false
-					view = NewNativeView(settings, nil, "", c.Now())
-				}
-				view.View(c)
-			}, 132, 96)
+			tt, view := testView(132, 96, func(s *Settings) { s.Scale, s.IdleActions = .2, false })
 			if action == "wake" {
 				view.Action("sleep", tt.Now())
 				tt.Frame()
@@ -67,8 +72,8 @@ func TestNativeViewWakeAndIdleActionsStaySmooth(t *testing.T) {
 			tt.Frame()
 			start := view.Frames
 			tt.Advance(500 * time.Millisecond)
-			if frames := view.Frames - start; frames < 10 || frames > 16 {
-				t.Errorf("%s drew %d frames in 500 ms; visible motion needs 10..16", action, frames)
+			if frames := view.Frames - start; frames < 27 || frames > 32 {
+				t.Errorf("%s drew %d frames in 500 ms; busy motion needs 27..32 at 60 FPS", action, frames)
 			}
 			if action != "wake" && view.Scene.act != action {
 				t.Errorf("requested action %s disappeared before its duration elapsed", action)
@@ -100,16 +105,8 @@ func TestNativeSceneLowFrameRateKeepsElapsedTime(t *testing.T) {
 }
 
 func TestNativeViewRandomIdleActionAndReturnKeepFrameBudget(t *testing.T) {
-	var view *NativeView
-	tt := ui.NewTester(func(c *ui.Context) {
-		if view == nil {
-			s := DefaultSettings()
-			s.Scale = .2
-			view = NewNativeView(s, nil, "", c.Now())
-		}
-		view.View(c)
-	}, 132, 96)
-	// The first idle action is due 6..11 s after start, chosen on a 6 FPS frame.
+	tt, view := testView(132, 96, func(s *Settings) { s.Scale = .2 })
+	// The first idle action is due 6..11 s after start, chosen on a quiet keyframe.
 	for i := 0; i < 120 && view.Scene.act == ""; i++ {
 		tt.Advance(100 * time.Millisecond)
 	}
@@ -121,10 +118,10 @@ func TestNativeViewRandomIdleActionAndReturnKeepFrameBudget(t *testing.T) {
 	tt.Advance(3210 * time.Millisecond)
 	before := view.Frames
 	tt.Advance(500 * time.Millisecond)
-	if count := view.Frames - before; count < 10 || count > 16 {
+	if count := view.Frames - before; count < 27 || count > 32 {
 		t.Fatalf("return from curl drew %d frames in 500 ms", count)
 	}
-	// Once settled, no action or interaction should keep a 30 FPS loop alive.
+	// Once settled, no action or interaction should keep a 60 FPS loop alive.
 	settings := view.Scene.settings
 	settings.IdleActions = false
 	view.Apply(settings, nil)
@@ -133,8 +130,8 @@ func TestNativeViewRandomIdleActionAndReturnKeepFrameBudget(t *testing.T) {
 	view.Scene.blinkAt = view.Scene.now + 10000
 	before = view.Frames
 	tt.Advance(time.Second)
-	if count := view.Frames - before; count > 7 {
-		t.Fatalf("settled pose retained high frame rate: %d frames/s", count)
+	if count := view.Frames - before; count < 13 || count > 16 {
+		t.Fatalf("settled pose drew %d frames/s; want 15", count)
 	}
 }
 
@@ -144,7 +141,7 @@ func TestNativeSceneWakeDoesNotApplySleepingIntervalToNewPose(t *testing.T) {
 	settings.IdleActions = false
 	s := NewNativeScene(settings, nil, start)
 	s.Action("sleep", start)
-	// Settle at the 2 FPS sleeping rate, then wake just before the next frame.
+	// Settle at a slow sleeping rate, then wake just before the next frame.
 	for i := 1; i <= 12; i++ {
 		s.Advance(start.Add(time.Duration(i) * 500 * time.Millisecond))
 	}
@@ -181,7 +178,7 @@ func TestNativeViewPreviewPointerUsesContentCoordinates(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		if view == nil {
 			view = NewNativeView(DefaultSettings(), nil, "", c.Now())
-			view.Preview = true
+			view.Preview, view.inline = true, true
 		}
 		ui.Box(c).Fill().Padding(40).Children(func() { view.View(c) })
 	}, 480, 240)
@@ -199,30 +196,144 @@ func TestNativeViewPreviewPointerUsesContentCoordinates(t *testing.T) {
 	}
 }
 
-func TestNativeViewOutlinePixelsAndReuse(t *testing.T) {
-	view := &NativeView{pixels: image.NewNRGBA(image.Rect(0, 0, 5, 5))}
-	view.pixels.SetNRGBA(2, 2, color.NRGBA{R: 100, G: 60, B: 20, A: 128})
-	view.outline(1.5, 4)
-	for _, tc := range []struct {
-		x, y int
-		want color.RGBA
-	}{{6, 6, color.RGBA{109, 89, 66, 191}}, {7, 6, color.RGBA{120, 119, 113, 128}}, {8, 6, color.RGBA{60, 59, 56, 64}}, {8, 8, color.RGBA{30, 29, 28, 32}}, {9, 6, color.RGBA{}}} {
-		if got := view.outlined.RGBAAt(tc.x, tc.y); got != tc.want {
-			t.Errorf("outline at %d,%d = %v, want %v", tc.x, tc.y, got, tc.want)
+// The border dilates the model's coverage by a disc: it reaches exactly its
+// width along the axes, rounds diagonals and keeps anti-aliased coverage
+// instead of cutting a square around corners.
+func TestNativeOutlineIsRoundAndAntialiased(t *testing.T) {
+	var r nativeRenderer
+	render := func(radius float64, alpha uint8, out *image.RGBA) *nativeJob {
+		picture := image.NewNRGBA(image.Rect(0, 0, 9, 9))
+		if alpha > 0 {
+			picture.SetNRGBA(4, 4, color.NRGBA{R: 100, G: 60, B: 20, A: alpha})
 		}
+		job := &nativeJob{picture: picture, w: 9, h: 9, pad: 4, samples: 1, outline: radius, out: out}
+		r.render(job)
+		return job
 	}
-	clear(view.pixels.Pix)
-	view.outline(1.5, 4)
-	for _, value := range view.outlined.Pix {
+	coverage := func(job *nativeJob, dx, dy int) uint8 { return job.out.RGBAAt(8+dx, 8+dy).A }
+	job := render(3, 255, nil)
+	if coverage(job, 3, 0) != 255 || coverage(job, 0, -3) != 255 || coverage(job, 4, 0) != 0 {
+		t.Fatalf("a 3 px border must reach exactly 3 px along the axes: %d %d %d", coverage(job, 3, 0), coverage(job, 0, -3), coverage(job, 4, 0))
+	}
+	if coverage(job, 2, 2) != 255 || coverage(job, 3, 3) != 0 {
+		t.Fatalf("border corners must be round: (2,2)=%d (3,3)=%d", coverage(job, 2, 2), coverage(job, 3, 3))
+	}
+	if got := job.out.RGBAAt(8, 8); got != (color.RGBA{100, 60, 20, 255}) {
+		t.Fatalf("the model must cover its border: %v", got)
+	}
+	if got := job.out.RGBAAt(9, 8); got != (color.RGBA{241, 238, 226, 255}) {
+		t.Fatalf("border colour = %v", got)
+	}
+	if a := coverage(render(2.5, 255, nil), 3, 0); a < 120 || a > 135 {
+		t.Fatalf("half a pixel of border must cover half a pixel: %d", a)
+	}
+	if a := coverage(render(2, 128, nil), 2, 0); a != 128 {
+		t.Fatalf("the border must keep the model's partial coverage: %d", a)
+	}
+	empty := render(3, 0, job.out)
+	for _, value := range empty.out.Pix {
 		if value != 0 {
-			t.Fatal("empty frame retained outline pixels from the previous pose")
+			t.Fatal("an empty frame kept pixels of the previous one")
 		}
 	}
-	view.pixels.SetNRGBA(0, 0, color.NRGBA{R: 100, G: 60, B: 20, A: 128})
-	view.outline(0, 0)
-	if got := view.outlined.RGBAAt(0, 0); got != (color.RGBA{50, 30, 10, 128}) {
+	if got := render(0, 128, nil).out.RGBAAt(8, 8); got != (color.RGBA{50, 30, 10, 128}) {
 		t.Fatalf("disabled outline changed premultiplied pixels: %v", got)
 	}
+}
+
+// Edges average 2×2 samples: a half-covered pixel is half transparent, so
+// silhouettes are smooth and sub-pixel motion changes coverage gradually.
+func TestNativeResolveAntialiasesEdges(t *testing.T) {
+	white := color.NRGBA{255, 255, 255, 255}
+	edgeAt := func(x float32) uint8 {
+		var r nativeRenderer
+		// Two triangles cover the samples left of x in a 4×4 sample frame.
+		quad := []nativeTriangle{
+			{V: [3]nativeVertex{{X: 0, Y: 0, Z: 1}, {X: x, Y: 0, Z: 1}, {X: 0, Y: 4, Z: 1}}, Color: white},
+			{V: [3]nativeVertex{{X: x, Y: 0, Z: 1}, {X: x, Y: 4, Z: 1}, {X: 0, Y: 4, Z: 1}}, Color: white},
+		}
+		job := &nativeJob{triangles: quad, w: 2, h: 2, samples: 2}
+		r.render(job)
+		if got := job.out.RGBAAt(0, 0); got != (color.RGBA{255, 255, 255, 255}) {
+			t.Fatalf("covered pixel = %v", got)
+		}
+		return job.out.RGBAAt(1, 0).A
+	}
+	if a := edgeAt(3); a != 128 {
+		t.Fatalf("a pixel with half of its samples covered has alpha %d", a)
+	}
+	if edgeAt(2) != 0 || edgeAt(4) != 255 {
+		t.Fatal("edge coverage must follow the edge position")
+	}
+}
+
+// Breathing and sleep draw at the upstream 15 and 12 FPS; busy motion at 60.
+func TestNativeViewKeyframeRates(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		action   string
+		min, max uint64
+	}{{"idle", "", 14, 16}, {"sleeping", "sleep", 11, 13}, {"typing", "typing", 57, 61}} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, view := testView(132, 96, func(s *Settings) { s.Scale, s.IdleActions = .2, false })
+			tt.Advance(4 * time.Second)
+			if tc.action != "" {
+				// Lying down takes about three seconds to settle.
+				view.Action(tc.action, tt.Now())
+				tt.Frame()
+				tt.Advance(3 * time.Second)
+			}
+			if tc.action == "typing" {
+				view.Action("typing", tt.Now())
+				tt.Frame()
+			}
+			view.Scene.blinkAt = view.Scene.now + 1e6
+			tt.Advance(100 * time.Millisecond)
+			before := view.Frames
+			tt.Advance(time.Second)
+			if count := view.Frames - before; count < tc.min || count > tc.max {
+				t.Fatalf("%s drew %d frames in a second; want %d..%d", tc.name, count, tc.min, tc.max)
+			}
+			if !tt.FramePending() {
+				t.Fatal("a shown view must keep painting its motion")
+			}
+		})
+	}
+}
+
+// The worker draws while the UI thread keeps painting; a paint waits only
+// for the first frame and for changes.
+func TestNativeViewWorkerDrawsOffTheCallingThread(t *testing.T) {
+	var view *NativeView
+	tt := ui.NewTester(func(c *ui.Context) {
+		if view == nil {
+			s := DefaultSettings()
+			s.Scale, s.IdleActions = .2, false
+			view = NewNativeView(s, nil, "", c.Now())
+		}
+		view.View(c)
+	}, 132, 96)
+	if view.Frames != 1 || view.job != nil {
+		t.Fatalf("the first frame must show at once: frames %d, in flight %v", view.Frames, view.job != nil)
+	}
+	view.Action("typing", tt.Now())
+	tt.Advance(time.Second / 60)
+	if view.job == nil && view.Frames < 2 {
+		t.Fatal("a busy frame did not go to the worker")
+	}
+	deadline := time.Now().Add(time.Minute)
+	for view.Frames < 6 && time.Now().Before(deadline) {
+		tt.Advance(time.Second / 60)
+		time.Sleep(time.Millisecond)
+	}
+	if view.Frames < 6 {
+		t.Fatal("worker frames never reached the view")
+	}
+	view.SetVisible(false, tt.Now())
+	if view.worker != nil || view.job != nil || view.spare != nil {
+		t.Fatal("a hidden view kept its worker or buffers")
+	}
+	view.Destroy()
 }
 
 func BenchmarkNativeViewFrame(b *testing.B) {
@@ -231,20 +342,12 @@ func BenchmarkNativeViewFrame(b *testing.B) {
 		scale float64
 	}{{"default", .6}, {"maximum", 1.5}} {
 		b.Run(tc.name, func(b *testing.B) {
-			var view *NativeView
-			tt := ui.NewTester(func(c *ui.Context) {
-				if view == nil {
-					settings := DefaultSettings()
-					settings.Scale, settings.IdleActions = tc.scale, false
-					view = NewNativeView(settings, nil, "", c.Now())
-				}
-				view.View(c)
-			}, int(660*tc.scale), int(480*tc.scale))
+			tt, view := testView(int(660*tc.scale), int(480*tc.scale), func(s *Settings) { s.Scale, s.IdleActions = tc.scale, false })
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				view.Input(CatInput{Kind: "mouseMoved", NX: .5, NY: .5}, tt.Now())
-				tt.Advance(time.Second / 30)
+				tt.Advance(time.Second / busyFrameRate)
 			}
 		})
 	}
