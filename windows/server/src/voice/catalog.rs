@@ -37,9 +37,9 @@ pub fn model(id: &str) -> Result<&'static Asset, String> {
 pub fn ready(root: &Path, asset: &Asset) -> Result<PathBuf, String> {
     let dir = root.join(&asset.id);
     let marker = std::fs::read_to_string(dir.join(".installed"))
-        .map_err(|_| "请先在语音输入设置中下载或导入模型及运行库".to_string())?;
+        .map_err(|_| "语音模型未下载；请在设置的「语音输入」中下载".to_string())?;
     if marker.trim() != asset.sha256 || asset.files.iter().any(|p| !dir.join(p).is_file()) {
-        return Err("语音模型文件不完整；请重新导入或下载".into());
+        return Err("语音模型文件不完整；请在设置的「语音输入」中重新下载".into());
     }
     Ok(dir)
 }

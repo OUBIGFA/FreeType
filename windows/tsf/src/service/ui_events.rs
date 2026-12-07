@@ -9,22 +9,49 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
         Click::HostCandidateAction => return candidate_ui::dispatch_pending(&state),
         Click::HintTimeout => return candidate_ui::end_hint(&state),
         Click::PollVoice => {
-            let Some((token, _, owner)) = state.borrow().voice.clone() else {
+            let Some(task) = state.borrow().voice.clone() else {
                 return;
             };
             let current = state.borrow().context.clone();
-            if !current.as_ref().is_some_and(|c| same_object(c, &owner))
-                || check_sensitive(&state, Some(&owner))
+            if !current
+                .as_ref()
+                .is_some_and(|c| same_object(c, &task.context))
+                || check_sensitive(&state, Some(&task.context))
             {
                 return;
             }
-            let Some(frame) = call(&state, &Request::PollVoice { token }) else {
+            // A mouse recording ends when the button is up again. Polling the
+            // physical state also covers a release outside this thread's windows.
+            let request = if task.key == 0 && !crate::ui::primary_button_down() {
+                Request::ReleaseVoice { token: task.token }
+            } else {
+                Request::PollVoice { token: task.token }
+            };
+            let Some(frame) = call(&state, &request) else {
                 return;
             };
-            if !frame.handled && frame.voice_token == token {
+            let same = frame.voice_token == task.token;
+            if !frame.handled && same {
                 with_window(&state, |window| window.poll_voice(true));
+            } else if same && frame.commit.is_none() && frame.preedit == task.preedit {
+                // Only the meter or status changed: repaint the hint, leave the document alone.
+                note_frame(&state, &frame);
+                show_window(&state, &frame);
             } else {
-                apply(&state, Some(&owner), frame, false);
+                apply(&state, Some(&task.context), frame, false);
+            }
+            return;
+        }
+        Click::VoicePress => {
+            let context = state.borrow().context.clone();
+            let Some(context) = context.filter(|c| !disabled(Some(c))) else {
+                return;
+            };
+            if composing(&state) || check_sensitive(&state, Some(&context)) {
+                return;
+            }
+            if let Some(frame) = call(&state, &Request::StartVoice) {
+                apply(&state, Some(&context), frame, false);
             }
             return;
         }

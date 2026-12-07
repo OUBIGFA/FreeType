@@ -106,6 +106,16 @@ struct PredictionSpace {
     deadline_ms: u64,
 }
 
+/// 正在进行的语音任务：令牌、触发键（鼠标长按为零）、发起的输入框和编辑区文字。
+#[derive(Clone)]
+struct VoiceTask {
+    token: u64,
+    key: u32,
+    context: ITfContext,
+    /// 上次写进文档的识别文字；只有音量变化时只重画提示，不改文档。
+    preedit: String,
+}
+
 struct KeyPreview {
     key: Key,
     context: ITfContext,
@@ -142,7 +152,9 @@ struct State {
     pair_delivery: pair::Delivery,
     sensitive: bool,
     /// 发起录音的任务、按键和输入框；异步结果不可改投新焦点。
-    voice: Option<(u64, u32, ITfContext)>,
+    voice: Option<VoiceTask>,
+    /// 鼠标长按触发语音的时长；零表示未开启（不装鼠标钩子）。
+    voice_press_ms: u32,
     /// Only an observed password/PIN scope is cached, and only for its context.
     /// A temporary EMPTYCONTEXT/KEYBOARD_DISABLED flag is never sticky.
     sensitive_context: Option<ITfContext>,
@@ -241,6 +253,7 @@ impl TextService {
                 pair_delivery: Default::default(),
                 sensitive: false,
                 voice: None,
+                voice_press_ms: 0,
                 sensitive_context: None,
                 undo: None,
                 predict_double_space: false,

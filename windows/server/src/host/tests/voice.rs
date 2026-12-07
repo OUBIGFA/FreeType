@@ -51,7 +51,7 @@ fn pending_voice(h: &mut Host) {
     h.voice.snapshot = crate::voice::Snapshot {
         state: "done".into(),
         text: "语音结果".into(),
-        error: String::new(),
+        ..Default::default()
     };
 }
 
@@ -136,5 +136,122 @@ fn continuing_to_type_cancels_speech_and_keeps_new_pinyin() {
         .unwrap()
         .commit
         .is_none());
+    cleanup(&h);
+}
+
+#[test]
+fn shortcut_starts_speech_for_a_reconnected_client_without_a_new_focus_report() {
+    // The TSF client only says Hello after reconnecting; Focus is sent on the
+    // next field change. The key itself proves which field owns the keyboard.
+    let mut h = host("voice-reconnect");
+    configure(&mut h, |config| {
+        config.voice_enabled = true;
+        config.hotkey_voice = "ctrl+shift+space".into();
+    });
+    let chord = modifier::CTRL | modifier::SHIFT;
+    let preview = h
+        .handle(
+            1,
+            Request::Key {
+                key: Key {
+                    keysym: 0x20,
+                    modifiers: chord,
+                    test: true,
+                },
+                before: None,
+            },
+        )
+        .frame
+        .unwrap();
+    assert!(
+        preview.handled,
+        "the shortcut must be taken, not passed to the app"
+    );
+    let frame = key_with(&mut h, 1, 0x20, chord);
+    assert!(frame.handled);
+    assert_ne!(
+        frame.voice_token, 0,
+        "TSF needs a token to poll the recorder"
+    );
+    assert!(frame.hint.is_some(), "starting speech must be visible");
+    h.voice.cancel();
+    cleanup(&h);
+}
+
+fn enable_voice(h: &mut Host, change: impl FnOnce(&mut Config)) {
+    configure(h, |config| {
+        config.voice_enabled = true;
+        config.hotkey_voice = "f8".into();
+        change(config);
+    });
+}
+
+#[test]
+fn password_fields_never_start_speech() {
+    let mut h = host("voice-sensitive");
+    enable_voice(&mut h, |_| {});
+    assert!(h.handle(1, Request::SensitiveFocus { active: true }).ok);
+    let frame = press(&mut h, keysym::F1 + 7);
+    assert_eq!(frame.voice_token, 0);
+    assert!(h.voice.owner.is_none());
+    cleanup(&h);
+}
+
+#[test]
+fn mouse_long_press_starts_speech_only_when_enabled() {
+    let mut h = host("voice-mouse");
+    enable_voice(&mut h, |_| {});
+    let frame = h.handle(1, Request::StartVoice).frame.unwrap();
+    assert_eq!((frame.voice_token, frame.voice_press_ms), (0, 0));
+    enable_voice(&mut h, |config| {
+        config.voice_mouse_hold = true;
+        config.voice_mouse_hold_ms = 1200;
+    });
+    assert_eq!(press(&mut h, b'n' as u32).voice_press_ms, 1200);
+    h.handle(1, Request::Reset { commit: false });
+    let frame = h.handle(1, Request::StartVoice).frame.unwrap();
+    assert_ne!(frame.voice_token, 0);
+    assert_eq!(
+        frame.voice_key, 0,
+        "keyboard releases must not end a mouse recording"
+    );
+    assert_eq!(frame.voice_press_ms, 1200);
+    h.voice.cancel();
+    cleanup(&h);
+}
+
+#[test]
+fn finished_speech_reports_errors_and_follows_traditional_output() {
+    let mut h = host("voice-result");
+    enable_voice(&mut h, |config| config.traditional = true);
+    h.engine.as_deref().unwrap().install_converter(
+        wowtype_core::Converter::from_tsv_str("语\t語\n音\t音\n结\t結\n果\t果\n").unwrap(),
+    );
+    pending_voice(&mut h);
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert_eq!(frame.commit.as_deref(), Some("語音結果"));
+    assert!(frame.hint.is_some(), "completion is visible");
+    pending_voice(&mut h);
+    h.voice.snapshot = crate::voice::Snapshot {
+        state: "error".into(),
+        error: "没有听到声音；请检查麦克风".into(),
+        ..Default::default()
+    };
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert!(frame.commit.is_none());
+    assert_eq!(frame.hint.as_deref(), Some("没有听到声音；请检查麦克风"));
+    assert!(h.voice.owner.is_none());
+    cleanup(&h);
+}
+
+#[test]
+fn escape_cancels_speech_with_visible_feedback() {
+    let mut h = host("voice-escape");
+    pending_voice(&mut h);
+    h.voice.snapshot.state = "recording".into();
+    let frame = press(&mut h, keysym::ESCAPE);
+    assert!(frame.handled);
+    assert!(frame.hint.is_some());
+    assert!(h.voice.owner.is_none());
     cleanup(&h);
 }

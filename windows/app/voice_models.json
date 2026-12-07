@@ -23,7 +23,7 @@
   "models": [
     {
       "id": "x-asr-zh-en-streaming", "title": "X-ASR 中英流式", "kind": "online",
-      "description": "支持中文、英文和标点；边说边显示识别结果",
+      "description": "中英文；边说边出字",
       "license": "Apache-2.0",
       "name": "sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
@@ -33,7 +33,7 @@
     },
     {
       "id": "x-asr-zh-en-offline", "title": "X-ASR 中英整句", "kind": "offline",
-      "description": "支持中文、英文和标点；按语音停顿分句识别",
+      "description": "中英文；按停顿分句识别",
       "license": "Apache-2.0",
       "name": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
@@ -43,7 +43,7 @@
     },
     {
       "id": "sense-voice-small", "title": "SenseVoice Small", "kind": "sensevoice",
-      "description": "支持中文、英文、日语、韩语和粤语；自动识别语言",
+      "description": "中、英、日、韩和粤语",
       "license": "FunASR Model License 1.1",
       "name": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
@@ -53,7 +53,7 @@
     },
     {
       "id": "fun-asr-nano", "title": "Fun-ASR-Nano", "kind": "funasr",
-      "description": "使用语言模型解码；识别较慢，建议电脑内存不少于 16 GB",
+      "description": "识别较慢，建议内存 16 GB 以上",
       "license": "Apache-2.0",
       "name": "sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",

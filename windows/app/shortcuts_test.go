@@ -157,6 +157,13 @@ func TestShortcutSelectsShareTheWidthOfTheLongestOption(t *testing.T) {
 		view.Frame()
 		var widths []float32
 		for _, item := range s.shortcutSettings() {
+			if item.id == voiceShortcut {
+				// 语音快捷键在「语音输入」页，见 TestVoicePageGathersTriggersAndModels。
+				if _, ok := view.Find(item.name + "快捷键"); ok {
+					t.Fatal("voice shortcut is duplicated on the shortcut page")
+				}
+				continue
+			}
 			r, ok := view.Find(item.name + "快捷键")
 			if !ok {
 				t.Fatalf("missing %s快捷键", item.name)
@@ -189,6 +196,9 @@ func TestShortcutPageKeepsPresetAndRecordingControlsVisible(t *testing.T) {
 		view.SetPreferences(ui.Preferences{TextScale: 1.5})
 		view.Frame()
 		for _, item := range s.shortcutSettings() {
+			if item.id == voiceShortcut {
+				continue
+			}
 			for _, label := range []string{item.name + "快捷键", "录入" + item.name + "快捷键"} {
 				r, ok := view.Find(label)
 				if !ok || r.X < 0 || r.X+r.W > width {

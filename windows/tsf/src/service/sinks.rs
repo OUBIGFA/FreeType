@@ -65,6 +65,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         s.prediction_escape = PredictionEscape::Free;
         s.sink = None;
         s.layout_sink = None;
+        // The hook belongs to the destroyed window; the next frame reinstalls it.
+        s.voice_press_ms = 0;
+        s.voice = None;
         s.window = None;
         s.client.disconnect();
         Ok(())

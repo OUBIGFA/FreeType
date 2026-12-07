@@ -244,6 +244,8 @@ pub enum Request {
     RefreshEnhancement {
         revision: u64,
     },
+    /// 文本光标处长按鼠标左键：为本输入连接开始语音，松开由 [`Request::ReleaseVoice`] 报告。
+    StartVoice,
     /// 松开语音快捷键；不触发其他按键处理。
     ReleaseVoice {
         token: u64,

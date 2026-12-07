@@ -95,6 +95,12 @@ impl Host {
         frame.vertical = !frame.annotations.is_empty() || !self.config.horizontal;
         frame.hint_position = self.config.hint_position.clone();
         frame.want_before = self.config.autospace;
+        // The TSF client installs its thread mouse hook only while this is set.
+        frame.voice_press_ms = if self.config.voice_enabled && self.config.voice_mouse_hold {
+            self.config.voice_mouse_hold_ms
+        } else {
+            0
+        };
     }
 
     pub(super) fn remember_emoji(&mut self, emoji: &str) {

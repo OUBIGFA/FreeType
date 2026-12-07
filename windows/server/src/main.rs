@@ -122,16 +122,31 @@ mod app {
                         if command == "--voice-transcribe" && wav.is_none() {
                             return 1;
                         }
+                        // The live worker receives the chosen microphone as its
+                        // optional fourth argument; empty means the default.
+                        let microphone = if command == "--voice-worker" {
+                            rest.first().map(String::as_str)
+                        } else {
+                            None
+                        };
                         freetype_server::voice::run(
                             std::path::Path::new(root),
                             model,
                             wav,
+                            microphone,
                             command == "--check-voice",
                         )
                     }
                     _ => Err("需要模型名称和语音模型目录".into()),
                 };
                 if let Err(error) = result {
+                    eprintln!("{error}");
+                    return 1;
+                }
+                return 0;
+            }
+            Some("--list-microphones") => {
+                if let Err(error) = freetype_server::voice::list_microphones() {
                     eprintln!("{error}");
                     return 1;
                 }

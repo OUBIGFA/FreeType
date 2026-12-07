@@ -65,7 +65,7 @@ func (s *settings) restartService() {
 	if s.restarting || s.resetting || s.onRestartService == nil {
 		return
 	}
-	if s.syncBusy != "" || s.enhancementBusy || s.modelBusy || s.dictionaryBusy || s.voiceBusy {
+	if s.syncBusy != "" || s.enhancementBusy || s.modelBusy || s.dictionaryBusy || s.voiceBusy() {
 		s.notice = "正在处理数据，请稍后重启服务"
 		return
 	}

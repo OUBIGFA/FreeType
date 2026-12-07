@@ -380,6 +380,16 @@ impl Host {
                     Response::ok()
                 }
             }
+            Request::StartVoice => {
+                #[cfg(windows)]
+                {
+                    self.voice_press(id)
+                }
+                #[cfg(not(windows))]
+                {
+                    Response::error("语音输入只支持 Windows")
+                }
+            }
             Request::PollVoice { token } | Request::ReleaseVoice { token } => {
                 #[cfg(windows)]
                 {

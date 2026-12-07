@@ -44,4 +44,4 @@ mygo 当前固定版本见 [第三方来源登记](../third_party/README.md#mygo
 
 系统没有安装相应字体的生僻字和较新表情，仍受 Windows 字体覆盖范围限制。
 
-语音和互译尚未接入 Windows 外壳。上游 Linux / macOS 实现继续作为参考，不计入 Windows 已支持功能。
+离线语音输入已接入 Windows，见 [Windows 版说明的「语音输入」](WINDOWS.md#语音输入)；互译尚未接入。上游 Linux / macOS 实现继续作为参考。

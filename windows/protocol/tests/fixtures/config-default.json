@@ -118,5 +118,9 @@
   "update_proxy": "",
   "vim_mode_apps": [],
   "voice_enabled": false,
-  "voice_model": "x-asr-zh-en-streaming"
+  "voice_microphone": "",
+  "voice_model": "x-asr-zh-en-streaming",
+  "voice_mouse_hold": false,
+  "voice_mouse_hold_ms": 800,
+  "voice_sound": true
 }

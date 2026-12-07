@@ -193,6 +193,14 @@ impl Engine {
         Ok(len)
     }
 
+    /// 把整段文字转成繁体（语音等不经候选的上屏用）；没有映射表时原样返回。
+    pub fn to_traditional(&self, text: &str) -> String {
+        match self.converter.read() {
+            Ok(slot) if !slot.is_empty() => slot.convert(text),
+            _ => text.to_string(),
+        }
+    }
+
     /// 直接装载一张映射表（测试或程序内生成时用）。
     pub fn install_converter(&self, conv: Converter) {
         if let Ok(mut slot) = self.converter.write() {

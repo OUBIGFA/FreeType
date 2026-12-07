@@ -53,32 +53,41 @@ func shortcutSelectWidth(c *ui.Context, items []shortcutSetting) float32 {
 	return float32(math.Ceil(float64(widest))) + 2*t.Space(3.5) + t.Space(1.5) + t.Space(2.5) + t.Space(1) + 2
 }
 
+// voiceShortcut 在「语音输入」页设置，其余快捷键在「快捷键」页；冲突检查仍看全部按键。
+const voiceShortcut = "voice"
+
 func (s *settings) shortcutRows(c *ui.Context) {
 	section(c, "可以设置的快捷键", func() {
 		items := s.shortcutSettings()
 		width := shortcutSelectWidth(c, items)
 		for _, item := range items {
-			s.settingRow(c, "shortcuts/"+item.name, func() {
-				options := shortcutOptions(item)
-				ui.Row(c).Gap(space2).Wrap().MaxWidthPercent(100).Shrink(1).AlignItems(ui.Center).Children(func() {
-					previous := *item.value
-					if choose(c, item.name+"快捷键", options, item.value, width) {
-						if conflict := s.shortcutConflict(item.id, *item.value); conflict != "" {
-							*item.value, s.notice = previous, conflict
-						} else {
-							selected := *item.value
-							s.saveConfigResult(func(err error) {
-								if err != nil && *item.value == selected {
-									*item.value = previous
-								}
-							})
-						}
-					}
-					if ui.Button(c, "录入").Label("录入" + item.name + "快捷键").Clicked() {
-						s.openShortcut(item.id)
+			if item.id == voiceShortcut {
+				continue
+			}
+			s.settingRow(c, "shortcuts/"+item.name, func() { s.shortcutControl(c, item, width) })
+		}
+	})
+}
+
+// shortcutControl 是一行快捷键的下拉框和「录入」按钮；冲突或保存失败时恢复原值。
+func (s *settings) shortcutControl(c *ui.Context, item shortcutSetting, width float32) {
+	options := shortcutOptions(item)
+	ui.Row(c).Gap(space2).Wrap().MaxWidthPercent(100).Shrink(1).AlignItems(ui.Center).Children(func() {
+		previous := *item.value
+		if choose(c, item.name+"快捷键", options, item.value, width) {
+			if conflict := s.shortcutConflict(item.id, *item.value); conflict != "" {
+				*item.value, s.notice = previous, conflict
+			} else {
+				selected := *item.value
+				s.saveConfigResult(func(err error) {
+					if err != nil && *item.value == selected {
+						*item.value = previous
 					}
 				})
-			})
+			}
+		}
+		if ui.Button(c, "录入").Label("录入" + item.name + "快捷键").Clicked() {
+			s.openShortcut(item.id)
 		}
 	})
 }

@@ -2437,3 +2437,39 @@ fn stroke_filter_keeps_ordinary_candidate_window_layout_and_clicks_on_private_de
         assert_eq!(data_of(window.hwnd).unwrap().layout.items, before_items);
     }
 }
+
+#[test]
+fn voice_meter_hint_keeps_its_width_while_the_level_moves() {
+    let _desktop = PrivateDesktop::new();
+    // Every bar the service may send (see voice::meter) at every position.
+    let mut sizes = Vec::new();
+    for (name, bars) in [
+        ("voice-quiet", "▁▁▁▁▁"),
+        ("voice-mid", "▂▃▃▃▂"),
+        ("voice-loud", "▃▅▇▅▃"),
+        ("voice-peak", "▆▆▆▆▆"),
+    ] {
+        let view = View {
+            hint: Some(format!("正在聆听 {bars}")),
+            font_size: 18,
+            font_family: "Microsoft YaHei".into(),
+            ..View::default()
+        };
+        let (layout, pixels) = rendered(view, 1.5);
+        save_render(name, &layout, &pixels);
+        // Hint text uses the accent colour; count its saturated pixels (BGRA).
+        let ink = pixels
+            .chunks_exact(4)
+            .filter(|p| p[2] as i32 - p[1] as i32 > 60)
+            .count();
+        sizes.push((layout.width, layout.height, ink));
+    }
+    assert!(
+        sizes.iter().all(|s| (s.0, s.1) == (sizes[0].0, sizes[0].1)),
+        "the hint must not resize at every level update: {sizes:?}"
+    );
+    assert!(
+        sizes[2].2 > sizes[0].2,
+        "louder bars must be taller: {sizes:?}"
+    );
+}

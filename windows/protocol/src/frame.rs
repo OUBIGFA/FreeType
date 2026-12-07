@@ -30,6 +30,9 @@ pub struct Frame {
     pub voice_token: u64,
     #[serde(default)]
     pub voice_key: u32,
+    /// 鼠标长按触发语音的时长（毫秒）；零表示未开启，文本服务据此装卸本线程鼠标钩子。
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub voice_press_ms: u32,
     #[serde(default)]
     pub enhancement_pending: bool,
     /// Optional sentence editing metadata; offsets refer to the original keys.
@@ -191,5 +194,9 @@ pub struct SentenceView {
 }
 
 pub(super) fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+pub(super) fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }

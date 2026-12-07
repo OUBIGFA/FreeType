@@ -17,6 +17,7 @@ var pages = []struct {
 	{"general", "常规", &icons.general},
 	{"candidates", "候选窗与外观", &icons.candidates},
 	{"typing", "拼音与按键", &icons.typing},
+	{"voice", "语音输入", &icons.voice},
 	{"features", "实用功能", &icons.features},
 	{"shortcuts", "快捷键", &icons.shortcuts},
 	{"dicts", "词库", &icons.dicts},
@@ -86,6 +87,10 @@ func (s *settings) body(c *ui.Context, p palette) {
 							if pg.ID == "mascot" {
 								s.loadMascot()
 							}
+							if pg.ID == "voice" {
+								// 每次进入重新枚举，刚插上的麦克风也能选。
+								s.voiceMics = nil
+							}
 						}
 					}
 				})
@@ -108,6 +113,8 @@ func (s *settings) body(c *ui.Context, p palette) {
 					s.candidatesPage(c)
 				case "typing":
 					s.typingPage(c)
+				case "voice":
+					s.voicePage(c)
 				case "features":
 					s.featuresPage(c)
 				case "shortcuts":
@@ -1145,7 +1152,6 @@ func (s *settings) featuresPage(c *ui.Context) {
 			changed = s.settingSwitch(c, "features/左右方向键选联想词", true, &s.config.PredictArrows) || changed
 		})
 	})
-	s.voiceSection(c)
 	if s.config.PredictNext {
 		hint(c, "联想词来自内置语言模型和学习记录；常用搭配优先显示；搭配记录随学习备份导入导出")
 	}

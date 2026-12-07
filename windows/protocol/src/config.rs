@@ -1,6 +1,9 @@
 //! 用户设置 Config：字段、默认值、取值白名单与规范化。
 use super::*;
 
+/// 鼠标长按触发语音的可选时长（毫秒）。
+pub const VOICE_MOUSE_HOLD_MS: std::ops::RangeInclusive<u32> = 300..=5000;
+
 /// 默认状态和正在输入的状态分开：Global 是记忆策略，不能作为中/英文状态发给 DLL。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -242,6 +245,14 @@ pub struct Config {
     pub voice_enabled: bool,
     pub voice_model: String,
     pub hotkey_voice: String,
+    /// 开始、结束和出错时播放短提示音；默认开启。
+    pub voice_sound: bool,
+    /// 文本光标（I 形指针）处按住鼠标左键达到时长后开始语音；默认关闭。
+    pub voice_mouse_hold: bool,
+    /// 鼠标长按触发时长，毫秒，范围见 [`VOICE_MOUSE_HOLD_MS`]。
+    pub voice_mouse_hold_ms: u32,
+    /// 录音设备名称；空串使用系统默认麦克风，设备不在时也回到默认。
+    pub voice_microphone: String,
 
     // —— 实用功能 ——
     /// 快捷短语混入候选（编码完整对上时排第一）。
@@ -393,6 +404,10 @@ impl Default for Config {
             voice_enabled: false,
             voice_model: "x-asr-zh-en-streaming".into(),
             hotkey_voice: "off".into(),
+            voice_sound: true,
+            voice_mouse_hold: false,
+            voice_mouse_hold_ms: 800,
+            voice_microphone: String::new(),
             quick_phrases: true,
             emoji_suggest: true,
             date_time: true,
@@ -668,6 +683,13 @@ impl Config {
         .contains(&self.voice_model.as_str())
         {
             self.voice_model = d.voice_model;
+        }
+        self.voice_mouse_hold_ms = self
+            .voice_mouse_hold_ms
+            .clamp(*VOICE_MOUSE_HOLD_MS.start(), *VOICE_MOUSE_HOLD_MS.end());
+        if self.voice_microphone.len() > 256 || self.voice_microphone.chars().any(char::is_control)
+        {
+            self.voice_microphone.clear();
         }
         // 同一个程序只留最先的一条：匹配时不分大小写，重复的规则没有意义
         let mut rules: Vec<AppPreset> = Vec::new();

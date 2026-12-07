@@ -273,11 +273,11 @@ pub(super) fn key_released(
     }
     state.borrow_mut().key_preview = None;
     let voice = state.borrow().voice.clone();
-    if let Some((token, key, owner)) = voice {
-        if keys::named_keysym(vk).or_else(|| keys::shortcut_keysym(vk)) == Some(key)
-            && context.is_some_and(|c| same_object(c, &owner))
+    if let Some(task) = voice.filter(|task| task.key != 0) {
+        if keys::named_keysym(vk).or_else(|| keys::shortcut_keysym(vk)) == Some(task.key)
+            && context.is_some_and(|c| same_object(c, &task.context))
         {
-            if let Some(frame) = call(state, &Request::ReleaseVoice { token }) {
+            if let Some(frame) = call(state, &Request::ReleaseVoice { token: task.token }) {
                 apply(state, context, frame, false);
             }
         }

@@ -37,6 +37,86 @@ pub(super) fn watch_outside_clicks(hwnd: HWND, on: bool) {
     });
 }
 
+/// 鼠标长按触发语音：`ms` 非零时装本线程鼠标钩子（换时长只改记录），为零时卸下。
+/// 钩子只记按下位置和计时，点击照常交给应用；不吞任何鼠标消息。
+pub(super) fn watch_voice_press(hwnd: HWND, ms: u32) {
+    VOICE_PRESS.with(|cell| match (cell.get(), ms) {
+        (None, 0) => {}
+        (None, _) => {
+            let hook = unsafe {
+                SetWindowsHookExW(WH_MOUSE, Some(voice_press_proc), None, GetCurrentThreadId())
+            };
+            match hook {
+                Ok(hook) => cell.set(Some((hook, hwnd, ms))),
+                // Sandboxed hosts may refuse hooks; the keyboard shortcut still works.
+                Err(error) => {
+                    static LOGGED: std::sync::Once = std::sync::Once::new();
+                    LOGGED.call_once(|| {
+                        crate::log::write("语音长按监视安装失败", &error.to_string())
+                    });
+                }
+            }
+        }
+        (Some((hook, owner, _)), 0) => {
+            unsafe {
+                let _ = UnhookWindowsHookEx(hook);
+                let _ = KillTimer(Some(owner), VOICE_PRESS_TIMER);
+            }
+            cell.set(None);
+            VOICE_PRESS_AT.with(|at| at.set(None));
+        }
+        (Some((hook, owner, _)), _) => cell.set(Some((hook, owner, ms))),
+    });
+}
+
+/// 左键在 I 形文本指针下按下时开始计时；移动超过系统拖动阈值（在选字）或松开就作废。
+pub(super) unsafe extern "system" fn voice_press_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        if let Some((_, owner, ms)) = VOICE_PRESS.with(Cell::get) {
+            let info = unsafe { &*(lparam.0 as *const MOUSEHOOKSTRUCT) };
+            match wparam.0 as u32 {
+                WM_LBUTTONDOWN
+                    if info.hwnd != owner && MENU.with(|m| *m.borrow()) != Some(info.hwnd) =>
+                {
+                    let text = unsafe {
+                        LoadCursorW(None, IDC_IBEAM).is_ok_and(|beam| GetCursor() == beam)
+                    };
+                    if text {
+                        VOICE_PRESS_AT.with(|at| at.set(Some(info.pt)));
+                        unsafe {
+                            SetTimer(Some(owner), VOICE_PRESS_TIMER, ms, None);
+                        }
+                    }
+                }
+                WM_MOUSEMOVE => {
+                    let moved = VOICE_PRESS_AT.with(Cell::get).is_some_and(|start| unsafe {
+                        (info.pt.x - start.x).abs() > GetSystemMetrics(SM_CXDRAG)
+                            || (info.pt.y - start.y).abs() > GetSystemMetrics(SM_CYDRAG)
+                    });
+                    if moved {
+                        VOICE_PRESS_AT.with(|at| at.set(None));
+                        unsafe {
+                            let _ = KillTimer(Some(owner), VOICE_PRESS_TIMER);
+                        }
+                    }
+                }
+                WM_LBUTTONUP | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                    VOICE_PRESS_AT.with(|at| at.set(None));
+                    unsafe {
+                        let _ = KillTimer(Some(owner), VOICE_PRESS_TIMER);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
 /// 按下落在候选窗和它的右键菜单以外就通知候选窗。钩子里不直接收起：
 /// 收起要找服务进程，放回消息循环再做，点击照常交给应用（光标照常挪过去）。
 pub(super) unsafe extern "system" fn outside_click_proc(
@@ -490,6 +570,16 @@ pub(super) unsafe extern "system" fn window_proc(
             }
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == VOICE_PRESS_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), VOICE_PRESS_TIMER);
+            }
+            // The hook saw no release or drag; confirm the button is still held.
+            if VOICE_PRESS_AT.with(Cell::take).is_some() && primary_button_down() {
+                dispatch(Click::VoicePress);
+            }
+            LRESULT(0)
+        }
         WM_TIMER if wparam.0 == VOICE_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), VOICE_TIMER);
@@ -507,6 +597,12 @@ pub(super) unsafe extern "system" fn window_proc(
                 .is_some_and(|(_, owner)| owner == hwnd)
             {
                 watch_outside_clicks(hwnd, false);
+            }
+            if VOICE_PRESS
+                .with(Cell::get)
+                .is_some_and(|(_, owner, _)| owner == hwnd)
+            {
+                watch_voice_press(hwnd, 0);
             }
             let ptr = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut Data;
             if !ptr.is_null() {

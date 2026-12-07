@@ -47,7 +47,7 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
     // Hosts may reannounce the same input field while updating its composition.
     // Speech remains bound to that field; switching fields cancels it below.
     let voice = state.borrow().voice.clone();
-    if let Some((_, _, owner)) = voice {
+    if let Some(VoiceTask { context: owner, .. }) = voice {
         if context
             .as_ref()
             .is_some_and(|current| same_object(current, &owner))

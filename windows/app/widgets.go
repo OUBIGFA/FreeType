@@ -171,11 +171,12 @@ func solar(name string) *ui.SVG {
 
 // 侧边栏图标，按页面含义选取 Solar Linear 图标。
 var icons = struct {
-	general, candidates, typing, features, shortcuts, dicts, phrases, common, learned, stats, mascot, sync, about *ui.SVG
+	general, candidates, typing, voice, features, shortcuts, dicts, phrases, common, learned, stats, mascot, sync, about *ui.SVG
 }{
 	general:    solar("settings"),
 	candidates: solar("palette"),
 	typing:     solar("keyboard"),
+	voice:      solar("microphone"),
 	features:   solar("stars-minimalistic"),
 	shortcuts:  solar("command"),
 	dicts:      solar("book"),

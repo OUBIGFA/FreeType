@@ -215,10 +215,15 @@ pub(super) fn note_frame(state: &Rc<RefCell<State>>, frame: &Frame) {
     s.voice = if frame.voice_token == 0 {
         None
     } else {
-        s.context
-            .clone()
-            .map(|c| (frame.voice_token, frame.voice_key, c))
+        s.context.clone().map(|context| VoiceTask {
+            token: frame.voice_token,
+            key: frame.voice_key,
+            context,
+            preedit: frame.preedit.clone(),
+        })
     };
+    let press = (s.voice_press_ms != frame.voice_press_ms).then_some(frame.voice_press_ms);
+    s.voice_press_ms = frame.voice_press_ms;
     s.predicting = frame.predict && !frame.candidates.is_empty();
     s.predict_double_space = s.predicting && frame.predict_double_space;
     if !s.predicting {
@@ -231,6 +236,11 @@ pub(super) fn note_frame(state: &Rc<RefCell<State>>, frame: &Frame) {
     }
     s.busy = !s.predicting
         && (!frame.preedit.is_empty() || !frame.candidates.is_empty() || frame.title.is_some());
+    drop(s);
+    // The thread mouse hook exists only while the long-press trigger is enabled.
+    if let Some(ms) = press {
+        with_window(state, |window| window.watch_voice_press(ms));
+    }
 }
 
 pub(super) fn clear_prediction(state: &Rc<RefCell<State>>) -> bool {

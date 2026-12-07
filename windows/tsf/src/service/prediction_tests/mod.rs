@@ -893,3 +893,4 @@ thread_local! {
 mod prediction;
 mod typing;
 mod uiless;
+mod voice;

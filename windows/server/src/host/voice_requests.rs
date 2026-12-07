@@ -25,6 +25,7 @@ impl Host {
                 !config.voice_enabled
                     || config.voice_model != self.config.voice_model
                     || config.hotkey_voice != self.config.hotkey_voice
+                    || config.voice_microphone != self.config.voice_microphone
             }
             Request::Reload | Request::Shutdown => true,
             _ => false,
@@ -34,36 +35,61 @@ impl Host {
         }
     }
 
+    /// Passwords cannot acquire a recorder. A key or press that reaches the
+    /// service already comes from the focused TSF document, so ownership does
+    /// not depend on a Focus report (a reconnected client sends none).
+    fn voice_allowed(&self, id: ClientId) -> bool {
+        self.clients
+            .get(&id)
+            .is_some_and(|c| !c.state.session.learning_disabled())
+    }
+
+    /// Starts or (in tap mode) stops speech for this connection.
+    fn start_voice(&mut self, id: ClientId, key: u32) -> Response {
+        if self.voice.owner != Some(id) {
+            // Starting speech must not silently discard a composed pinyin phrase.
+            if self.clients.get(&id).is_some_and(|c| c.state.busy()) {
+                let mut response = self.with_client(id, |state, env| state.current(true, env));
+                if let Some(frame) = &mut response.frame {
+                    frame.hint = Some("请先完成当前输入，再开始语音输入".into());
+                }
+                return response;
+            }
+        }
+        self.voice.press(
+            id,
+            key,
+            crate::voice::Options {
+                root: self.store.dir().join("voice"),
+                model: self.config.voice_model.clone(),
+                microphone: self.config.voice_microphone.clone(),
+                sound: self.config.voice_sound,
+            },
+        );
+        self.voice_frame(id, self.voice.token, true)
+    }
+
+    /// Mouse long press at a text caret; the TSF client reports the release.
+    pub(super) fn voice_press(&mut self, id: ClientId) -> Response {
+        if !self.config.voice_enabled || !self.config.voice_mouse_hold || !self.voice_allowed(id) {
+            return self.with_client(id, |state, env| state.current(false, env));
+        }
+        self.start_voice(id, 0)
+    }
+
     pub(super) fn voice_key(&mut self, id: ClientId, key: &Key) -> Option<Response> {
         let shortcut = self.config.voice_enabled
             && freetype_protocol::Hotkey::parse(&self.config.hotkey_voice)
                 .is_some_and(|h| h.matches(key));
         if shortcut {
-            // Passwords and unfocused/stale connections cannot acquire a recorder.
-            if self.focused != Some(id) {
+            if !self.voice_allowed(id) {
                 return None;
             }
             if key.test {
                 return Some(self.with_client(id, |state, env| state.current(true, env)));
             }
             if key.modifiers & modifier::REPEAT == 0 {
-                if self.voice.owner != Some(id) {
-                    // Starting speech must not silently discard a composed pinyin phrase.
-                    if self.clients.get(&id).is_some_and(|c| c.state.busy()) {
-                        let mut response =
-                            self.with_client(id, |state, env| state.current(true, env));
-                        if let Some(frame) = &mut response.frame {
-                            frame.hint = Some("请先完成当前输入，再开始语音输入".into());
-                        }
-                        return Some(response);
-                    }
-                }
-                self.voice.press(
-                    id,
-                    key.keysym,
-                    self.store.dir().join("voice"),
-                    self.config.voice_model.clone(),
-                );
+                return Some(self.start_voice(id, key.keysym));
             }
             return Some(self.voice_frame(id, self.voice.token, true));
         }
@@ -78,7 +104,11 @@ impl Host {
             } else {
                 self.voice.cancel();
                 if key.keysym == keysym::ESCAPE {
-                    return Some(self.with_client(id, |state, env| state.current(true, env)));
+                    let mut response = self.with_client(id, |state, env| state.current(true, env));
+                    if let Some(frame) = &mut response.frame {
+                        frame.hint = Some("已取消语音输入".into());
+                    }
+                    return Some(response);
                 }
             }
         }
@@ -86,26 +116,29 @@ impl Host {
     }
 
     pub(super) fn voice_frame(&mut self, id: ClientId, token: u64, initial: bool) -> Response {
-        if token == 0
-            || self.voice.owner != Some(id)
-            || self.voice.token != token
-            || self.focused != Some(id)
-        {
+        if token == 0 || self.voice.owner != Some(id) || self.voice.token != token {
             return self.with_client(id, |state, env| state.current(false, env));
         }
         let changed = self.voice.poll() || initial;
         let status = self.voice.snapshot.clone();
+        let hint = self.voice.hint();
         let key = self.voice.key;
         let finished = matches!(status.state.as_str(), "done" | "error");
+        let text = match self.engine.as_deref() {
+            // Speech follows the same simplified/traditional output as typing.
+            Some(engine) if self.config.traditional => engine.to_traditional(&status.text),
+            _ => status.text.clone(),
+        };
         let mut response =
             self.with_client(id, |state, env| state.current(changed || finished, env));
         if let Some(frame) = &mut response.frame {
             if finished {
-                if status.state == "done" && !status.text.trim().is_empty() {
-                    frame.commit = Some(status.text);
+                if status.state == "done" && !text.trim().is_empty() {
+                    frame.commit = Some(text);
+                    frame.hint = Some("语音输入完成".into());
                 } else {
                     frame.hint = Some(if status.error.is_empty() {
-                        "未识别到语音".into()
+                        "没有识别出文字".into()
                     } else {
                         status.error
                     });
@@ -114,12 +147,8 @@ impl Host {
                 frame.voice_token = token;
                 frame.voice_key = key;
                 // Reuse the existing status hint. Pinyin candidate layout stays intact.
-                frame.hint = Some(match status.state.as_str() {
-                    "recording" => "正在录音；Esc 取消".into(),
-                    "recognizing" => "正在识别；Esc 取消".into(),
-                    _ => "正在加载语音模型；Esc 取消".into(),
-                });
-                frame.preedit = status.text;
+                frame.hint = Some(hint);
+                frame.preedit = text;
                 frame.preedit_cursor = frame.preedit.encode_utf16().count();
             }
         }

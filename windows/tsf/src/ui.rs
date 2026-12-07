@@ -48,17 +48,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
-    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, KillTimer, LoadCursorW, PostMessageW,
-    RegisterClassExW, SetCursor, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
-    ShowWindow, UnhookWindowsHookEx, CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW, GWLP_HWNDPARENT,
-    GWLP_USERDATA, HC_ACTION, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND, MA_NOACTIVATE,
-    MOUSEHOOKSTRUCT, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WH_MOUSE, WM_ACTIVATEAPP, WM_APP,
-    WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCMBUTTONDOWN,
-    WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursor, GetCursorPos,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, KillTimer, LoadCursorW,
+    PostMessageW, RegisterClassExW, SetCursor, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW,
+    GWLP_HWNDPARENT, GWLP_USERDATA, HC_ACTION, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM,
+    MA_NOACTIVATE, MOUSEHOOKSTRUCT, SM_CXDRAG, SM_CYDRAG, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    WH_MOUSE, WM_ACTIVATEAPP, WM_APP, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDOWN,
+    WM_NCMBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 const CLASS_NAME: PCWSTR = w!("FreeTypeCandidateWindow");
@@ -85,6 +85,8 @@ const PREDICTION_SPACE_TIMER: usize = 5;
 const FOCUS_NOTICE_TIMER: usize = 6;
 const ENHANCEMENT_TIMER: usize = 7;
 const VOICE_TIMER: usize = 8;
+/// 鼠标左键在文本光标处按住到期（见 [`CandidateWindow::watch_voice_press`]）。
+const VOICE_PRESS_TIMER: usize = 9;
 /// 按住多久算长按。
 const LONG_PRESS_MS: u32 = 500;
 /// 联想显示时，本线程里点到候选窗以外（见 [`watch_outside_clicks`]）。
@@ -99,6 +101,8 @@ pub enum Click {
     HintTimeout,
     RefreshEnhancement(u64),
     PollVoice,
+    /// 文本光标处按住鼠标左键达到设定时长。
+    VoicePress,
     LanguageMenu(i32, i32),
     Candidate {
         action: CandidateAction,
@@ -129,6 +133,10 @@ thread_local! {
     static CARET_HANDLER: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
     /// 联想显示期间装着的本线程鼠标钩子，和要通知的候选窗。
     static OUTSIDE: Cell<Option<(HHOOK, HWND)>> = const { Cell::new(None) };
+    /// 鼠标长按触发语音：钩子、接收计时器的候选窗、时长。
+    static VOICE_PRESS: Cell<Option<(HHOOK, HWND, u32)>> = const { Cell::new(None) };
+    /// 正在计时的左键按下位置；移动超出拖动阈值或松开即作废。
+    static VOICE_PRESS_AT: Cell<Option<POINT>> = const { Cell::new(None) };
 }
 
 pub fn set_click_handler(handler: Option<Box<dyn Fn(Click)>>) {
@@ -471,6 +479,13 @@ impl CandidateWindow {
         }
     }
 
+    /// 鼠标长按触发语音：`ms` 为零时卸下钩子。只装本线程钩子，不进别的进程。
+    pub fn watch_voice_press(&self, ms: u32) {
+        if self.alive.get() {
+            window_proc::watch_voice_press(self.hwnd, ms);
+        }
+    }
+
     /// Speech polling also runs when the application owns the candidate UI.
     pub fn poll_voice(&self, pending: bool) {
         unsafe {
@@ -482,6 +497,35 @@ impl CandidateWindow {
             }
         }
     }
+}
+
+#[cfg(test)]
+impl CandidateWindow {
+    /// The status hint the window currently shows, if it is visible.
+    pub(crate) fn shown_hint(&self) -> Option<String> {
+        self.visible()
+            .then(|| data_of(self.hwnd).and_then(|data| data.view.hint.clone()))
+            .flatten()
+    }
+}
+
+/// Whether this thread has the long-press mouse hook installed (tests).
+#[cfg(test)]
+pub(crate) fn voice_press_hooked() -> bool {
+    VOICE_PRESS.with(Cell::get).is_some()
+}
+
+/// 主键（通常是左键，交换左右键后是右键）现在是否按着；读物理状态，不依赖本线程消息。
+pub fn primary_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
+        0x02
+    } else {
+        0x01
+    };
+    let state = unsafe { GetAsyncKeyState(vk) };
+    state < 0
 }
 
 /// 整句编辑区只读取普通候选窗的最终矩形；空间不足就收起，不反向挪动候选窗。

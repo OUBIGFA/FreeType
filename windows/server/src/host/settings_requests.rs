@@ -186,6 +186,7 @@ impl Host {
         if !config.voice_enabled
             || config.voice_model != self.config.voice_model
             || config.hotkey_voice != self.config.hotkey_voice
+            || config.voice_microphone != self.config.voice_microphone
         {
             self.voice.cancel();
         }
