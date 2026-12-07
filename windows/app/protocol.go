@@ -117,6 +117,7 @@ type Config struct {
 	SymbolInputDoublePress bool     `json:"symbol_input_double_press"`
 	PredictNext            bool     `json:"predict_next"`
 	PredictDigits          bool     `json:"predict_digits"`
+	PredictDigitsMainOnly  bool     `json:"predict_digits_main_only"`
 	PredictSpace           bool     `json:"predict_space"`
 	PredictDoubleSpace     bool     `json:"predict_double_space"`
 	PredictArrows          bool     `json:"predict_arrows"`

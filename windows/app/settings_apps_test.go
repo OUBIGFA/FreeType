@@ -161,6 +161,53 @@ func TestPredictNextIsOffByDefaultAndSavedFromFeaturesPage(t *testing.T) {
 	}
 }
 
+func TestPredictionMainDigitsSubOptionVisibilityAndPersistence(t *testing.T) {
+	s, b := newTestSettings()
+	s.config.PredictNext = true
+	tt := open(t, s, "实用功能")
+	const label = "仅主键盘数字键选词"
+	const id = "features/" + label
+	if tt.HasText(label) {
+		t.Fatal("数字选词未开启时应隐藏主键盘子项")
+	}
+	if s.unavailableReason(id) == "" || len(findSettings("小键盘 联想")) == 0 {
+		t.Fatal("搜索应找到子项，并说明数字选词的前提")
+	}
+	if err := tt.Click("数字键选联想词"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(label) || s.unavailableReason(id) != "" {
+		t.Fatal("开启数字选词后应显示并启用主键盘子项")
+	}
+	if b.config.PredictDigitsMainOnly {
+		t.Fatal("主键盘子项必须默认关闭")
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !b.config.PredictDigitsMainOnly {
+		t.Fatal("子项开启后应保存")
+	}
+	for _, parent := range []string{"数字键选联想词", "上屏联想"} {
+		if err := tt.Click(parent); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasText(label) || s.unavailableReason(id) == "" {
+			t.Fatal("关闭父项后应隐藏子项，搜索中标明前提")
+		}
+		if err := tt.Click(parent); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText(label) || !b.config.PredictDigitsMainOnly {
+			t.Fatal("重新开启父项应保留主键盘偏好")
+		}
+	}
+}
+
 func TestSyncProblemClassificationAndRecoveryActions(t *testing.T) {
 	cases := []struct {
 		msg  string

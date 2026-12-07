@@ -138,23 +138,22 @@ public static class FreeTypeInstallFiles {
     if ($Remaining.Count -gt 0) { throw 'FreeType is still running in the installation directory.' }
     # A different process can also hold an executable open. Verify write access before
     # NSIS copies any files; opening an existing file here does not change its contents.
-    # Retry briefly so transient post-exit teardown or antivirus scan handles do not abort upgrades.
+    # Process exit can precede release of image/scan handles. Allow up to five seconds
+    # for write access; a persistent lock must still stop NSIS before any files are copied.
     foreach ($Path in $Paths) {
         if (Test-Path -LiteralPath $Path -PathType Leaf) {
-            $Opened = $false
-            for ($Attempt = 0; $Attempt -lt 10; $Attempt++) {
+            $WriteWait = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
                 try {
                     $File = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Write,
                         ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
                     $File.Dispose()
-                    $Opened = $true
                     break
                 } catch [IO.IOException], [UnauthorizedAccessException] {
-                    if ($Attempt -eq 9) { throw }
+                    if ($WriteWait.ElapsedMilliseconds -ge 5000) { throw }
                     Start-Sleep -Milliseconds 150
                 }
             }
-            if (-not $Opened) { throw "Cannot write $Path." }
         }
     }
     exit 0

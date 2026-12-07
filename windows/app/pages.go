@@ -1139,8 +1139,15 @@ func (s *settings) featuresPage(c *ui.Context) {
 	section(c, "联想", func() {
 		settingGroup(c, func() {
 			changed = s.settingSwitch(c, "features/上屏联想", false, &s.config.PredictNext) || changed
-		}, s.config.PredictNext || s.showSetting("features/数字键选联想词") || s.showSetting("features/空格选联想词") || s.showSetting("features/左右方向键选联想词") || s.showSetting("features/双击空格键选词"), func() {
-			changed = s.settingSwitch(c, "features/数字键选联想词", true, &s.config.PredictDigits) || changed
+		}, s.config.PredictNext || s.showSetting("features/数字键选联想词") || s.showSetting("features/仅主键盘数字键选词") || s.showSetting("features/空格选联想词") || s.showSetting("features/左右方向键选联想词") || s.showSetting("features/双击空格键选词"), func() {
+			ui.Column(c).FillWidth().Children(func() {
+				changed = s.settingSwitch(c, "features/数字键选联想词", true, &s.config.PredictDigits) || changed
+				if s.config.PredictDigits || s.showSetting("features/仅主键盘数字键选词") {
+					nestedSubGroup(c, func() {
+						changed = s.settingSwitch(c, "features/仅主键盘数字键选词", true, &s.config.PredictDigitsMainOnly) || changed
+					})
+				}
+			})
 			ui.Column(c).FillWidth().Children(func() {
 				changed = s.settingSwitch(c, "features/空格选联想词", true, &s.config.PredictSpace) || changed
 				if s.config.PredictSpace || s.showSetting("features/双击空格键选词") {

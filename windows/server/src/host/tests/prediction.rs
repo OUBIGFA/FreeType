@@ -41,6 +41,43 @@ fn prediction_follows_a_commit_and_chains_with_digits_space_and_mouse() {
 }
 
 #[test]
+fn prediction_main_digits_option_keeps_keypad_input_and_composition_independent() {
+    let mut host = predict_host("predict-main-digits");
+    for digits in [true, false] {
+        for main_only in [true, false] {
+            configure(&mut host, |config| {
+                config.predict_next = true;
+                config.predict_digits = digits;
+                config.predict_digits_main_only = main_only;
+                config.autospace = false;
+            });
+            for (sym, selects) in [
+                (u32::from(b'2'), digits),
+                (keysym::KP_0 + 2, digits && !main_only),
+            ] {
+                let shown = commit_today(&mut host);
+                assert!(shown.predict);
+                let frame = press(&mut host, sym);
+                if selects {
+                    assert!(frame.handled);
+                    assert_eq!(frame.commit.as_ref(), Some(&shown.candidates[1]));
+                } else {
+                    assert!(!frame.predict && frame.candidates.is_empty());
+                    assert!(
+                        !frame.handled && frame.commit.is_none(),
+                        "不选词的数字应交给应用：digits={digits} main_only={main_only} sym={sym:#x}"
+                    );
+                }
+            }
+            // 此开关只限制联想；正在组字时仍沿用原有的小键盘选词规则。
+            let first = typing(&mut host, "jintian").candidates[0].clone();
+            assert_eq!(press(&mut host, keysym::KP_0 + 1).commit, Some(first));
+        }
+    }
+    cleanup(&host);
+}
+
+#[test]
 fn prediction_double_space_is_enabled_by_default_and_selects_highlight() {
     let mut host = predict_host("predict-double-space");
     configure(&mut host, |config| config.predict_next = true);

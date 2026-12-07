@@ -110,6 +110,7 @@ var settingsItems = []settingItem{
 	{"features/输出繁体", "输出繁体", "候选和上屏的字都换成繁体", "智能输入", ""},
 	{"features/上屏联想", "上屏联想", "默认关闭；上屏一个词后显示常用搭配，选择后继续联想；输入文字、按 Esc 或空闲几秒后收起", "联想", "预测 下一个词 连续上屏 联想词 搭配"},
 	{"features/数字键选联想词", "数字键选联想词", "按 1–9、0 上屏对应的联想词；关闭后数字照常输入", "联想", "预测 选词 1 9"},
+	{"features/仅主键盘数字键选词", "仅主键盘数字键选词", "默认关闭；开启后小键盘数字照常输入", "联想", "联想 数字键盘 小键盘 数字选词"},
 	{"features/空格选联想词", "空格选联想词", "用空格上屏当前高亮的联想词；关闭后空格照常输入", "联想", "预测 选词 空格"},
 	{"features/双击空格键选词", "双击空格键选词", "", "联想", "两次空格 双按"},
 	{"features/左右方向键选联想词", "左右方向键选联想词", "默认开启；按 ← / → 移动联想词高亮；关闭后左右方向键照常移动正文光标", "联想", "预测 选词 方向键 左右 光标"},
@@ -421,6 +422,10 @@ func (s *settings) unavailableReason(id string) string {
 	case "features/双击空格键选词":
 		if !s.config.PredictNext || !s.config.PredictSpace {
 			return "请先开启空格选联想词"
+		}
+	case "features/仅主键盘数字键选词":
+		if !s.config.PredictNext || !s.config.PredictDigits {
+			return "请先开启数字键选联想词"
 		}
 	case "features/数字键选联想词", "features/空格选联想词", "features/左右方向键选联想词":
 		if !s.config.PredictNext {

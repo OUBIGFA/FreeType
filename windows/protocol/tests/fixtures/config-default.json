@@ -85,6 +85,7 @@
   "pin_badge": "pushpin",
   "predict_arrows": true,
   "predict_digits": false,
+  "predict_digits_main_only": false,
   "predict_double_space": true,
   "predict_next": false,
   "predict_space": true,

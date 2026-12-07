@@ -284,6 +284,8 @@ pub struct Config {
     pub predict_next: bool,
     /// 上屏联想时数字键选联想词（默认关，数字照常输入）。
     pub predict_digits: bool,
+    /// 仅在数字键选联想词时生效；小键盘数字照常输入，默认关闭。
+    pub predict_digits_main_only: bool,
     /// 上屏联想时允许用空格选当前高亮的联想词（默认开）。
     pub predict_space: bool,
     /// 默认开；仅在允许空格选词时生效，单次空格照常交给应用。
@@ -434,6 +436,7 @@ impl Default for Config {
             symbol_input_double_press: false,
             predict_next: false,
             predict_digits: false,
+            predict_digits_main_only: false,
             predict_space: true,
             predict_double_space: true,
             predict_arrows: true,

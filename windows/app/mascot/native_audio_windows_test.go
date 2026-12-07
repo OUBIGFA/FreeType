@@ -12,16 +12,18 @@ import (
 )
 
 func TestReminderEnglishSelectsInstalledRegionalVoice(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	run := func(script string, input []byte) string {
 		t.Helper()
+		// Each helper has its own hang guard; earlier PowerShell startups must not
+		// consume the time available to select a voice in a later independent call.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
 		command := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
 		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 		command.Stdin = bytes.NewReader(input)
 		output, err := command.CombinedOutput()
 		if err != nil {
-			t.Fatalf("local voice selection failed: %v; %s", err, output)
+			t.Fatalf("local voice selection failed: %v; context: %v; %s", err, ctx.Err(), output)
 		}
 		return strings.TrimSpace(string(output))
 	}

@@ -276,9 +276,11 @@ mod tests {
         assert!(!defaults.predict_next);
         let old: Config = serde_json::from_str(r#"{"predict_next":true}"#).unwrap();
         assert!(!old.predict_digits);
+        assert!(!old.predict_digits_main_only);
         assert!(old.predict_space && old.predict_double_space && old.predict_arrows);
         let explicit = Config {
             predict_digits: true,
+            predict_digits_main_only: true,
             predict_space: false,
             predict_double_space: false,
             predict_arrows: false,

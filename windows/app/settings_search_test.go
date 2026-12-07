@@ -31,7 +31,7 @@ func TestSettingsSearchLocatesMatchingRowAcrossPages(t *testing.T) {
 }
 
 func TestSettingsSearchRevealsHiddenOptionsWithoutChangingConfig(t *testing.T) {
-	for _, title := range []string{"汉字和字母之间", "双拼方案", "双拼展示键位", "自动隐藏", "中英文状态", "左右方向键选联想词"} {
+	for _, title := range []string{"汉字和字母之间", "双拼方案", "双拼展示键位", "自动隐藏", "中英文状态", "左右方向键选联想词", "仅主键盘数字键选词"} {
 		s, b := newTestSettings()
 		s.config.Autospace, s.config.Shuangpin, s.config.StatusBar = false, false, false
 		s.config.DefaultMode = "global"
@@ -43,7 +43,7 @@ func TestSettingsSearchRevealsHiddenOptionsWithoutChangingConfig(t *testing.T) {
 		page := "拼音与按键"
 		if title == "自动隐藏" || title == "中英文状态" {
 			page = "常规"
-		} else if title == "左右方向键选联想词" {
+		} else if title == "左右方向键选联想词" || title == "仅主键盘数字键选词" {
 			page = "实用功能"
 		}
 		if err := tt.Click("定位 " + page + " / " + title); err != nil {

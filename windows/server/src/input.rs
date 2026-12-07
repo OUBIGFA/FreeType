@@ -418,7 +418,8 @@ impl ClientState {
         }
         let digit = printable(key)
             .filter(char::is_ascii_digit)
-            .or_else(|| keypad_digit(key));
+            // 只限制上屏联想；普通组字仍使用独立的小键盘设置。
+            .or_else(|| keypad_digit(key).filter(|_| !env.config.predict_digits_main_only));
         let index = if !plain {
             None
         } else if key.keysym == 0x20 && env.config.predict_space {

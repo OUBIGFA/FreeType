@@ -52,6 +52,13 @@ class InstallerPreparationTests(unittest.TestCase):
             ' System.IO.File.WriteAllText(System.IO.Path.Combine('
             ' System.AppDomain.CurrentDomain.BaseDirectory, name),'
             ' "1|" + string.Join(" ", args)); return 0; }'
+            ' if (args.Length > 1 && args[0] == "--hold-exited-image") {'
+            ' string folder = System.IO.Path.GetDirectoryName(args[1]);'
+            ' using (var file = System.IO.File.Open(args[1], System.IO.FileMode.Open,'
+            ' System.IO.FileAccess.Read, System.IO.FileShare.Read)) {'
+            ' System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "image-lock-ready.txt"), "ready");'
+            ' while (!System.IO.File.Exists(System.IO.Path.Combine(folder, "stop-requested.txt"))) Thread.Sleep(10);'
+            ' Thread.Sleep(2500); } return 0; }'
             ' if (args.Length > 0 && args[0] == "--ignore-stop") { Thread.Sleep(Timeout.Infinite); return 0; }'
             ' if (args.Length > 0 && args[0] == "--limited-query") {'
             # Match the relevant elevated-process boundary without a UAC prompt: the
@@ -180,6 +187,20 @@ class InstallerPreparationTests(unittest.TestCase):
         self.assertIsNotNone(server.poll(), "A junction must not hide the server from preparation")
         self.assertIsNone(unrelated.poll(), "A different installation must stay running")
         self.assertEqual((self.target / "bin" / "stop-requested.txt").read_text(), "requested")
+
+    def test_brief_file_lock_after_server_exit_does_not_abort_preparation(self):
+        server_path = self.target / "bin" / "FreeTypeServer.exe"
+        server = self.start(server_path)
+        reader = self.start(self.directory / "ImageReader.exe", "--hold-exited-image", str(server_path))
+        ready = server_path.parent / "image-lock-ready.txt"
+        deadline = time.monotonic() + 10
+        while not ready.exists() and time.monotonic() < deadline:
+            self.assertIsNone(reader.poll(), "The test reader exited before holding the image")
+            time.sleep(0.02)
+        self.assertTrue(ready.exists())
+        self.run_preparation()
+        self.assertIsNotNone(server.poll(), "Preparation must still wait for the service to stop")
+        self.assertIsNotNone(reader.poll(), "Preparation must wait until the executable is writable")
 
     def test_limited_query_server_is_stopped_without_reading_its_modules(self):
         server = self.start(self.target / "bin" / "FreeTypeServer.exe", "--limited-query")

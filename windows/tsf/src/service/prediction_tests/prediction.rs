@@ -4,6 +4,15 @@ use super::*;
 /// Exercise the TSF callbacks and the real prediction engine together. Older
 /// popup-only tests could not detect a text snapshot cancelling the server page.
 fn commit_prediction(editor: &Editor, state: &Rc<RefCell<State>>, sink: &ITfKeyEventSink) {
+    commit_prediction_configured(editor, state, sink, |_| {});
+}
+
+fn commit_prediction_configured(
+    editor: &Editor,
+    state: &Rc<RefCell<State>>,
+    sink: &ITfKeyEventSink,
+    configure: impl FnOnce(&mut freetype_protocol::Config),
+) {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let data = std::env::temp_dir().join(format!(
         "freetype-prediction-{}-{}-{}",
@@ -35,6 +44,7 @@ fn commit_prediction(editor: &Editor, state: &Rc<RefCell<State>>, sink: &ITfKeyE
         .unwrap();
     config.predict_next = true;
     config.predict_double_space = false;
+    configure(&mut config);
     assert!(
         state
             .borrow_mut()
@@ -56,6 +66,82 @@ fn commit_prediction(editor: &Editor, state: &Rc<RefCell<State>>, sink: &ITfKeyE
         }
     }
     assert!(state.borrow().predicting);
+}
+
+#[test]
+fn prediction_main_digits_preserve_key_ownership_and_candidate_geometry() {
+    let mut baseline = None;
+    for autospace in [false, true] {
+        for main_only in [false, true] {
+            for vk in [0x32, 0x62] {
+                for previews in [0, 2] {
+                    in_editor(|editor, state, sink| unsafe {
+                        editor.store.extent.set(Some(RECT {
+                            left: 260,
+                            top: 160,
+                            right: 262,
+                            bottom: 182,
+                        }));
+                        commit_prediction_configured(editor, &state, &sink, |config| {
+                            config.predict_digits = true;
+                            config.predict_digits_main_only = main_only;
+                            config.autospace = autospace;
+                        });
+                        let geometry = crate::ui::render_tests::candidate_geometry(
+                            state.borrow().window.as_ref().unwrap(),
+                        );
+                        assert_eq!(
+                            baseline.get_or_insert_with(|| geometry.clone()),
+                            &geometry,
+                            "主键盘限制不能改变联想窗位置、尺寸、行高和点击区域"
+                        );
+                        let selects = vk == 0x32 || !main_only;
+                        // 自动加空格仍可接管数字，但只能上屏数字，不能误选联想词。
+                        let handled = selects || autospace;
+                        for _ in 0..previews {
+                            assert_eq!(
+                                sink.OnTestKeyDown(&editor.context, WPARAM(vk), LPARAM(0))
+                                    .unwrap()
+                                    .as_bool(),
+                                handled,
+                                "preview: main_only={main_only}, vk={vk:#x}, autospace={autospace}"
+                            );
+                            assert_eq!(
+                                crate::ui::render_tests::candidate_geometry(
+                                    state.borrow().window.as_ref().unwrap(),
+                                ),
+                                geometry,
+                                "重复按键预判不能移动候选窗或提前选词"
+                            );
+                        }
+                        assert_eq!(
+                            sink.OnKeyDown(&editor.context, WPARAM(vk), LPARAM(0))
+                                .unwrap()
+                                .as_bool(),
+                            handled,
+                            "delivery: main_only={main_only}, vk={vk:#x}, autospace={autospace}"
+                        );
+                        let expected = if selects {
+                            "今天天气"
+                        } else if autospace {
+                            "今天 2"
+                        } else {
+                            "今天"
+                        };
+                        assert_eq!(
+                            String::from_utf16_lossy(&editor.store.text.borrow()),
+                            expected,
+                            "main_only={main_only}, vk={vk:#x}, autospace={autospace}"
+                        );
+                        if !selects {
+                            assert!(!state.borrow().predicting);
+                            assert!(!state.borrow().window.as_ref().unwrap().visible());
+                        }
+                    });
+                }
+            }
+        }
+    }
 }
 
 #[test]
