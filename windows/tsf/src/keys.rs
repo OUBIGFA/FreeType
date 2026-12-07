@@ -101,6 +101,11 @@ pub fn shortcut_keysym(vk: u16) -> Option<u32> {
     })
 }
 
+/// 键码对应的虚拟键（[`named_keysym`]、[`shortcut_keysym`] 的反查），用来读物理按键状态。
+pub fn virtual_key(keysym: u32) -> Option<u16> {
+    (0x08u16..0xff).find(|&vk| named_keysym(vk).or_else(|| shortcut_keysym(vk)) == Some(keysym))
+}
+
 /// 按下、松开 Shift 那一刻的情况。
 ///
 /// 和常见输入法一样：Shift 按下到松开之间没有按别的键就切换，按多久都算。

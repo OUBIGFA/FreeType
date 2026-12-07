@@ -87,6 +87,11 @@ const ENHANCEMENT_TIMER: usize = 7;
 const VOICE_TIMER: usize = 8;
 /// 鼠标左键在文本光标处按住到期（见 [`CandidateWindow::watch_voice_press`]）。
 const VOICE_PRESS_TIMER: usize = 9;
+const VOICE_PREPARE_TIMER: usize = 10;
+/// 按住多久后提前准备识别进程：普通点击（约 100 毫秒）不触发。
+const VOICE_PREPARE_MS: u32 = 150;
+/// 语音进行中的轮询间隔：状态和音量条在 50 毫秒内跟上。
+const VOICE_POLL_MS: u32 = 50;
 /// 按住多久算长按。
 const LONG_PRESS_MS: u32 = 500;
 /// 联想显示时，本线程里点到候选窗以外（见 [`watch_outside_clicks`]）。
@@ -103,6 +108,8 @@ pub enum Click {
     PollVoice,
     /// 文本光标处按住鼠标左键达到设定时长。
     VoicePress,
+    /// 按住不动已有一会儿：提前准备识别进程，到时长时立刻开麦克风。
+    VoicePrepare,
     LanguageMenu(i32, i32),
     Candidate {
         action: CandidateAction,
@@ -491,7 +498,7 @@ impl CandidateWindow {
         unsafe {
             if pending {
                 let _ = KillTimer(Some(self.hwnd), HINT_TIMER);
-                SetTimer(Some(self.hwnd), VOICE_TIMER, 100, None);
+                SetTimer(Some(self.hwnd), VOICE_TIMER, VOICE_POLL_MS, None);
             } else {
                 let _ = KillTimer(Some(self.hwnd), VOICE_TIMER);
             }

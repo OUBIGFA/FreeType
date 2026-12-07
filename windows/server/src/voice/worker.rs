@@ -1,21 +1,28 @@
-//! The same capture/decoder pipeline serves live input and WAV acceptance tests.
+//! The voice child process. `serve` keeps one recognizer loaded and records one
+//! session at a time; `run` feeds a WAV file through the same session code for
+//! acceptance tests. The child runs below normal priority without EcoQoS
+//! throttling: the user is waiting for the result, not typing.
 use super::{recognizer::Recognizer, Snapshot};
 use std::{
     io::{BufRead, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc, Arc,
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
-fn emit(state: &str, text: &str, error: &str) -> Result<(), String> {
+type Audio = Result<Vec<i16>, String>;
+
+fn emit(session: u64, state: &str, text: &str, error: &str) -> Result<(), String> {
     send(&Snapshot {
         state: state.into(),
         text: text.into(),
         error: error.into(),
         level: 0,
+        session,
     })
 }
 
@@ -66,167 +73,293 @@ fn check_installed(root: &Path, model: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run(
-    root: &Path,
-    model: &str,
-    wav: Option<&Path>,
-    microphone: Option<&str>,
-    check: bool,
+/// Flags shared by the command reader, the capture thread and recognition.
+#[derive(Clone)]
+struct Controls {
+    id: u64,
+    /// Release or second press; silence and the length limit set it too.
+    stop: Arc<AtomicBool>,
+    /// A short press: end automatically after 1.5 seconds of silence.
+    tap: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+    /// Whether any frame contained speech: an empty result then names the cause.
+    heard: Arc<AtomicBool>,
+}
+
+impl Controls {
+    fn new(id: u64) -> Self {
+        let flag = || Arc::new(AtomicBool::new(false));
+        Self {
+            id,
+            stop: flag(),
+            tap: flag(),
+            cancel: flag(),
+            heard: flag(),
+        }
+    }
+    fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+struct Session {
+    controls: Controls,
+    audio: mpsc::Receiver<Audio>,
+    capture: JoinHandle<Result<(), String>>,
+}
+
+/// Microphone and command threads do almost no work but must not wait behind
+/// model loading and decoding, which use the remaining cores.
+fn responsive_thread() {
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    };
+    // Failure only affects scheduling, never the result.
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+}
+
+/// At most 120 seconds of 16 kHz mono PCM can accumulate while the model loads.
+fn audio_channel() -> (mpsc::SyncSender<Audio>, mpsc::Receiver<Audio>) {
+    mpsc::sync_channel(6000)
+}
+
+/// Opens the microphone at once; audio is buffered until the recognizer is free.
+fn record(
+    controls: Controls,
+    microphone: Option<String>,
+    audio: mpsc::SyncSender<Audio>,
 ) -> Result<(), String> {
-    crate::background_thread();
-    if check {
-        return Recognizer::new(root, model).map(drop);
+    responsive_thread();
+    let id = controls.id;
+    let failed = Arc::new(AtomicBool::new(false));
+    let (tx, overflow) = (audio.clone(), failed.clone());
+    let (errors, broken) = (audio.clone(), failed.clone());
+    let mut count = 0;
+    let mut detector = wowtype_voice::vad::Vad::default();
+    let mut last_voice = Instant::now();
+    let loudness = Arc::new(AtomicU32::new(0));
+    let meter = loudness.clone();
+    let flags = controls.clone();
+    let stream = wowtype_voice::capture::start_with_error(
+        microphone.as_deref(),
+        move |pcm| {
+            count += pcm.len();
+            meter.store(level(&pcm), Ordering::Relaxed);
+            for frame in pcm.chunks(320) {
+                if detector.push(frame) {
+                    last_voice = Instant::now();
+                    flags.heard.store(true, Ordering::Relaxed);
+                }
+            }
+            if count >= 16000 * 120
+                || (flags.tap.load(Ordering::Relaxed)
+                    && last_voice.elapsed() >= Duration::from_millis(1500))
+            {
+                flags.stop.store(true, Ordering::Relaxed);
+            }
+            if tx.try_send(Ok(pcm)).is_err() {
+                overflow.store(true, Ordering::Relaxed);
+            }
+        },
+        move |error| {
+            let _ = errors.try_send(Err(format!("录音设备出错：{error}")));
+            broken.store(true, Ordering::Relaxed);
+        },
+    )
+    .map_err(|e| microphone_error(&format!("{e:#}")))?;
+    emit(id, "recording", "", "")?;
+    let mut reported = Instant::now();
+    while !controls.stop.load(Ordering::Relaxed) && !failed.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(10));
+        // The meter keeps moving while a large model is still loading.
+        if reported.elapsed() >= Duration::from_millis(40) {
+            send(&Snapshot {
+                state: "level".into(),
+                level: loudness.load(Ordering::Relaxed),
+                session: id,
+                ..Snapshot::default()
+            })?;
+            reported = Instant::now();
+        }
     }
-    if let Err(error) = check_installed(root, model) {
-        emit("error", "", &error)?;
-        return Err(error);
+    drop(stream);
+    if failed.load(Ordering::Relaxed) {
+        return Err("录音中断；请检查麦克风或使用较小的模型".into());
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    let tap = Arc::new(AtomicBool::new(false));
-    if wav.is_none() {
-        let (stop, tap) = (stop.clone(), tap.clone());
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines() {
-                match line.as_deref() {
-                    Ok("tap") => tap.store(true, Ordering::Relaxed),
-                    Ok("stop") => stop.store(true, Ordering::Relaxed),
-                    _ => break,
-                }
-            }
-            stop.store(true, Ordering::Relaxed);
-        });
+    if !controls.cancel.load(Ordering::Relaxed) {
+        // Reported before the sender closes, so it precedes the final result.
+        emit(id, "recognizing", "", "")?;
     }
-    // At most 120 seconds of 16 kHz mono PCM can accumulate while loading.
-    let (audio, chunks) = mpsc::sync_channel::<Result<Vec<i16>, String>>(6000);
-    let wav = wav.map(Path::to_path_buf);
-    let microphone = microphone.filter(|m| !m.is_empty()).map(str::to_string);
-    let capture_stop = stop.clone();
-    // Whether any frame contained speech: an empty result then names the cause.
-    let heard = Arc::new(AtomicBool::new(wav.is_some()));
-    let heard_capture = heard.clone();
-    let capture = std::thread::spawn(move || -> Result<(), String> {
-        crate::background_thread();
-        if let Some(path) = wav {
-            let (rate, channels, samples) =
-                wowtype_voice::wav::read_wav(path).map_err(|e| e.to_string())?;
-            if rate != 16000 || channels != 1 {
-                return Err("测试音频需为 16 kHz 单声道 PCM WAV".into());
-            }
-            if samples.len() > 16000 * 120 {
-                return Err("录音最长 120 秒".into());
-            }
-            for chunk in samples.chunks(320) {
-                if audio.send(Ok(chunk.to_vec())).is_err() {
-                    break;
-                }
-            }
-            return Ok(());
+    Ok(())
+}
+
+/// Feeds the session's audio through the recognizer; `None` when cancelled.
+fn recognize(recognizer: &mut Recognizer, session: &Session) -> Result<Option<String>, String> {
+    let controls = &session.controls;
+    recognizer.reset()?;
+    let mut last = String::new();
+    let mut last_emit = Instant::now();
+    for pcm in session.audio.iter() {
+        if controls.cancel.load(Ordering::Relaxed) {
+            return Ok(None);
         }
-        let failed = Arc::new(AtomicBool::new(false));
-        let (tx, overflow) = (audio.clone(), failed.clone());
-        let (errors, broken) = (audio.clone(), failed.clone());
-        let mut count = 0;
-        let mut detector = wowtype_voice::vad::Vad::default();
-        let mut last_voice = Instant::now();
-        let (done, mode) = (capture_stop.clone(), tap);
-        let loudness = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let meter = loudness.clone();
-        let stream = wowtype_voice::capture::start_with_error(
-            microphone.as_deref(),
-            move |pcm| {
-                count += pcm.len();
-                meter.store(level(&pcm), Ordering::Relaxed);
-                for frame in pcm.chunks(320) {
-                    if detector.push(frame) {
-                        last_voice = Instant::now();
-                        heard_capture.store(true, Ordering::Relaxed);
-                    }
-                }
-                if count >= 16000 * 120
-                    || (mode.load(Ordering::Relaxed)
-                        && last_voice.elapsed() >= Duration::from_millis(1500))
-                {
-                    done.store(true, Ordering::Relaxed);
-                }
-                if tx.try_send(Ok(pcm)).is_err() {
-                    overflow.store(true, Ordering::Relaxed);
-                }
-            },
-            move |error| {
-                let _ = errors.try_send(Err(format!("录音设备出错：{error}")));
-                broken.store(true, Ordering::Relaxed);
-            },
-        )
-        .map_err(|e| microphone_error(&format!("{e:#}")))?;
-        emit("recording", "", "")?;
-        let mut reported = Instant::now();
-        while !capture_stop.load(Ordering::Relaxed) && !failed.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(20));
-            // The meter keeps moving while a large model is still loading.
-            if reported.elapsed() >= Duration::from_millis(80) {
-                send(&Snapshot {
-                    state: "level".into(),
-                    level: loudness.load(Ordering::Relaxed),
-                    ..Snapshot::default()
-                })?;
-                reported = Instant::now();
-            }
+        let floats = pcm?
+            .into_iter()
+            .map(|s| s as f32 / 32768.0)
+            .collect::<Vec<_>>();
+        let text = recognizer.accept(&floats)?;
+        if text != last && last_emit.elapsed() >= Duration::from_millis(80) {
+            let state = if controls.stop.load(Ordering::Relaxed) {
+                "recognizing"
+            } else {
+                "recording"
+            };
+            emit(controls.id, state, &text, "")?;
+            last = text;
+            last_emit = Instant::now();
         }
-        drop(stream);
-        if failed.load(Ordering::Relaxed) {
-            drop(audio);
-            Err("录音中断；请检查麦克风或使用较小的模型".into())
-        } else {
-            // Reported before the sender closes, so it precedes the final result.
-            emit("recognizing", "", "")?;
-            drop(audio);
-            Ok(())
-        }
-    });
-    let result = (|| {
-        let mut recognizer = Recognizer::new(root, model)?;
-        let mut last = String::new();
-        let mut last_emit = Instant::now();
-        for pcm in chunks {
-            let floats = pcm?
-                .into_iter()
-                .map(|s| s as f32 / 32768.0)
-                .collect::<Vec<_>>();
-            let text = recognizer.accept(&floats)?;
-            if text != last && last_emit.elapsed() >= Duration::from_millis(100) {
-                emit(
-                    if stop.load(Ordering::Relaxed) {
-                        "recognizing"
-                    } else {
-                        "recording"
-                    },
-                    &text,
-                    "",
-                )?;
-                last = text;
-                last_emit = Instant::now();
-            }
-        }
-        emit("recognizing", &last, "")?;
-        let text = recognizer.finish()?;
-        Ok(text)
-    })();
-    stop.store(true, Ordering::Relaxed);
-    let captured = capture.join().map_err(|_| "录音线程异常退出".to_string())?;
-    let result = result.and_then(|text| captured.map(|_| text));
-    match result {
-        Ok(text) if text.trim().is_empty() => {
-            let error = if heard.load(Ordering::Relaxed) {
+    }
+    if controls.cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    emit(controls.id, "recognizing", &last, "")?;
+    recognizer.finish().map(Some)
+}
+
+/// Waits for the capture thread and reports the one final result of a session.
+fn finish(session: Session, result: Result<Option<String>, String>) -> Result<(), String> {
+    let controls = session.controls.clone();
+    controls.stop.store(true, Ordering::Relaxed);
+    drop(session.audio);
+    let captured = session
+        .capture
+        .join()
+        .map_err(|_| "录音线程异常退出".to_string())?;
+    let id = controls.id;
+    match result.and_then(|text| captured.map(|_| text)) {
+        Ok(None) => Ok(()),
+        Ok(Some(text)) if text.trim().is_empty() => {
+            let error = if controls.heard.load(Ordering::Relaxed) {
                 "没有识别出文字；请靠近麦克风再说一次"
             } else {
                 "没有听到声音；请检查麦克风"
             };
-            emit("error", "", error)
+            emit(id, "error", "", error)
         }
-        Ok(text) => emit("done", &text, ""),
-        Err(error) => {
-            emit("error", "", &error)?;
-            Err(error)
+        Ok(Some(text)) => emit(id, "done", &text, ""),
+        Err(_) if controls.cancel.load(Ordering::Relaxed) => Ok(()),
+        Err(error) => emit(id, "error", "", &error),
+    }
+}
+
+/// Long-lived child: loads the model at once, then serves sessions from stdin
+/// commands `start <id> <microphone>`, `tap <id>`, `stop <id>` and `cancel <id>`.
+/// The parent ends it by closing stdin (idle, disabled or another model).
+pub fn serve(root: &Path, model: &str) -> Result<(), String> {
+    let (sessions_tx, sessions) = mpsc::channel::<Session>();
+    let (root_path, model_id) = (root.to_path_buf(), model.to_string());
+    std::thread::spawn(move || commands(root_path, model_id, sessions_tx));
+    let mut recognizer = check_installed(root, model).and_then(|_| Recognizer::new(root, model));
+    for session in sessions {
+        if recognizer.is_err() {
+            // A model downloaded after this process started is picked up here.
+            recognizer = check_installed(root, model).and_then(|_| Recognizer::new(root, model));
+        }
+        let result = match recognizer.as_mut() {
+            Ok(recognizer) => recognize(recognizer, &session),
+            Err(error) => Err(error.clone()),
+        };
+        finish(session, result)?;
+    }
+    Ok(())
+}
+
+fn commands(root: PathBuf, model: String, sessions: mpsc::Sender<Session>) {
+    responsive_thread();
+    let mut active: Option<Controls> = None;
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let mut parts = line.splitn(3, ' ');
+        let command = parts.next().unwrap_or("");
+        let Some(id) = parts.next().and_then(|id| id.parse::<u64>().ok()) else {
+            continue;
+        };
+        if command == "start" {
+            if let Some(old) = active.take() {
+                old.cancel();
+            }
+            if let Err(error) = check_installed(&root, &model) {
+                let _ = emit(id, "error", "", &error);
+                continue;
+            }
+            let microphone = parts.next().filter(|m| !m.is_empty()).map(str::to_string);
+            let controls = Controls::new(id);
+            let (audio_tx, audio) = audio_channel();
+            let flags = controls.clone();
+            let capture = std::thread::spawn(move || record(flags, microphone, audio_tx));
+            active = Some(controls.clone());
+            let session = Session {
+                controls,
+                audio,
+                capture,
+            };
+            if sessions.send(session).is_err() {
+                break;
+            }
+            continue;
+        }
+        let Some(controls) = active.as_ref().filter(|c| c.id == id) else {
+            continue;
+        };
+        match command {
+            "tap" => controls.tap.store(true, Ordering::Relaxed),
+            "stop" => controls.stop.store(true, Ordering::Relaxed),
+            "cancel" => controls.cancel(),
+            _ => {}
         }
     }
+    if let Some(controls) = active {
+        controls.cancel();
+    }
+}
+
+/// `--check-voice` loads the model; `--voice-transcribe` recognizes a WAV file.
+pub fn run(root: &Path, model: &str, wav: Option<&Path>, check: bool) -> Result<(), String> {
+    if check {
+        return Recognizer::new(root, model).map(drop);
+    }
+    let path = wav.ok_or("需要测试音频")?.to_path_buf();
+    if let Err(error) = check_installed(root, model) {
+        emit(1, "error", "", &error)?;
+        return Err(error);
+    }
+    let controls = Controls::new(1);
+    controls.heard.store(true, Ordering::Relaxed);
+    let (audio_tx, audio) = audio_channel();
+    let capture = std::thread::spawn(move || -> Result<(), String> {
+        let (rate, channels, samples) =
+            wowtype_voice::wav::read_wav(path).map_err(|e| e.to_string())?;
+        if rate != 16000 || channels != 1 {
+            return Err("测试音频需为 16 kHz 单声道 PCM WAV".into());
+        }
+        if samples.len() > 16000 * 120 {
+            return Err("录音最长 120 秒".into());
+        }
+        for chunk in samples.chunks(320) {
+            if audio_tx.send(Ok(chunk.to_vec())).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    });
+    let session = Session {
+        controls,
+        audio,
+        capture,
+    };
+    let result = Recognizer::new(root, model).and_then(|mut r| recognize(&mut r, &session));
+    let failed = result.as_ref().err().cloned();
+    finish(session, result)?;
+    failed.map_or(Ok(()), Err)
 }

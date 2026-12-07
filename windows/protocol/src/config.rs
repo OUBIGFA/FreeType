@@ -406,7 +406,7 @@ impl Default for Config {
             hotkey_voice: "off".into(),
             voice_sound: true,
             voice_mouse_hold: false,
-            voice_mouse_hold_ms: 800,
+            voice_mouse_hold_ms: 500,
             voice_microphone: String::new(),
             quick_phrases: true,
             emoji_suggest: true,

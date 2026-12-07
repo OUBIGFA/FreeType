@@ -184,7 +184,14 @@ fn ctrl_space_system_toggle_reopens_the_keyboard_after_notification() {
             if compartment_value(&self.compartments, &GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)
                 == Some(0)
             {
-                ctrl_space_closed(&self.state);
+                system_toggle_closed(
+                    &self.state,
+                    Key {
+                        keysym: 0x20,
+                        modifiers: freetype_protocol::modifier::CTRL,
+                        test: false,
+                    },
+                );
             }
             Ok(())
         }

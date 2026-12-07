@@ -2,6 +2,7 @@
 
 import os
 import statistics
+import subprocess
 import time
 import unittest
 
@@ -32,7 +33,7 @@ class VoiceServiceTests(ServerFixture, unittest.TestCase):
         frame = self.key(connection, F8)
         self.assertTrue(frame["handled"])
         self.assertNotEqual(frame["voice_token"], 0)
-        self.assertEqual(frame["hint"], "正在打开麦克风")
+        self.assertEqual(frame["hint"], "正在聆听 ▁▁▁▁▁")
         token = frame["voice_token"]
         deadline = time.monotonic() + 20
         while frame.get("voice_token") == token:
@@ -43,6 +44,18 @@ class VoiceServiceTests(ServerFixture, unittest.TestCase):
         # opening the microphone, and nothing is committed.
         self.assertIn("语音模型未下载", frame["hint"])
         self.assertIsNone(frame.get("commit"))
+        # The recognition child stays for the next recording, and leaves with the service.
+        self.assertTrue(self.voice_children(), "the recognition child is kept warm")
+        self.call(connection, "shutdown")
+        self.wait_for(lambda: not self.voice_children(), "the recognition child outlived the service")
+
+    def voice_children(self):
+        query = ("Get-CimInstance Win32_Process -Filter \"Name='FreeTypeServer.exe'\" | "
+                 "Where-Object { $_.CommandLine -like '*--voice-host*' -and $_.CommandLine -like '*" + str(self.data) + "*' } | "
+                 "Measure-Object | Select-Object -ExpandProperty Count")
+        result = subprocess.run(["powershell", "-NoProfile", "-Command", query], capture_output=True, text=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+        return int(result.stdout.strip() or 0)
 
     def test_enabled_voice_keeps_typing_latency(self):
         _, connection = self.ready()

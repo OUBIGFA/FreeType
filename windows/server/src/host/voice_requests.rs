@@ -56,17 +56,28 @@ impl Host {
                 return response;
             }
         }
-        self.voice.press(
-            id,
-            key,
-            crate::voice::Options {
-                root: self.store.dir().join("voice"),
-                model: self.config.voice_model.clone(),
-                microphone: self.config.voice_microphone.clone(),
-                sound: self.config.voice_sound,
-            },
-        );
+        let options = self.voice_options();
+        self.voice.press(id, key, options);
         self.voice_frame(id, self.voice.token, true)
+    }
+
+    fn voice_options(&self) -> crate::voice::Options {
+        crate::voice::Options {
+            root: self.store.dir().join("voice"),
+            model: self.config.voice_model.clone(),
+            microphone: self.config.voice_microphone.clone(),
+            sound: self.config.voice_sound,
+        }
+    }
+
+    /// The mouse is held still at a text caret: load the model now, so the
+    /// recording that may follow starts at once. Opens no microphone.
+    pub(super) fn voice_prepare(&mut self, id: ClientId) -> Response {
+        if self.config.voice_enabled && self.config.voice_mouse_hold && self.voice_allowed(id) {
+            let options = self.voice_options();
+            self.voice.prepare(&options);
+        }
+        Response::ok()
     }
 
     /// Mouse long press at a text caret; the TSF client reports the release.

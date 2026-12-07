@@ -111,7 +111,20 @@ mod app {
             .and_then(|index| args.get(index + 1))
             .map(PathBuf::from);
         match args.first().map(String::as_str) {
-            Some("--voice-worker" | "--voice-transcribe" | "--check-voice") => {
+            Some("--voice-host") => {
+                let result = match args.as_slice() {
+                    [_, model, root, ..] => {
+                        freetype_server::voice::serve(std::path::Path::new(root), model)
+                    }
+                    _ => Err("需要模型名称和语音模型目录".into()),
+                };
+                if let Err(error) = result {
+                    eprintln!("{error}");
+                    return 1;
+                }
+                return 0;
+            }
+            Some("--voice-transcribe" | "--check-voice") => {
                 let result = match args.as_slice() {
                     [command, model, root, rest @ ..] => {
                         let wav = if command == "--voice-transcribe" {
@@ -122,18 +135,10 @@ mod app {
                         if command == "--voice-transcribe" && wav.is_none() {
                             return 1;
                         }
-                        // The live worker receives the chosen microphone as its
-                        // optional fourth argument; empty means the default.
-                        let microphone = if command == "--voice-worker" {
-                            rest.first().map(String::as_str)
-                        } else {
-                            None
-                        };
                         freetype_server::voice::run(
                             std::path::Path::new(root),
                             model,
                             wav,
-                            microphone,
                             command == "--check-voice",
                         )
                     }

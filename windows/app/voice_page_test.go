@@ -134,3 +134,21 @@ func TestVoiceImportRecognizesFilesByDigest(t *testing.T) {
 		t.Fatalf("VAD not imported: %q", s.notice)
 	}
 }
+
+func TestShortcutsTakenByWindowsInputMethodHotkeysAreReported(t *testing.T) {
+	// Values as stored on a machine whose on/off hotkey moved to Ctrl+Shift+Space.
+	keys := []imeHotkey{{0x10, 6, 0x20}, {0x11, 4, 0x20}, {0x12, 2, 0xbe}, {0x104, 6, 0x30}, {0x105, 0, 0}}
+	for _, item := range []struct {
+		chord, want string
+	}{
+		{"ctrl+shift+space", ""}, // on/off toggle: the text service takes the press back
+		{"ctrl+period", "中英文标点切换"},
+		{"ctrl+shift+0", "切换到指定输入法"},
+		{"f8", ""},
+	} {
+		mods, vk := shortcutVirtualKey(item.chord)
+		if got := imeHotkeyConflict(keys, mods, vk); got != item.want {
+			t.Errorf("%s: got %q, want %q", item.chord, got, item.want)
+		}
+	}
+}

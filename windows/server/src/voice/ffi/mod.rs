@@ -70,4 +70,5 @@ api! {
     fn SherpaOnnxDestroySpeechSegment(s: *const SpeechSegment);
     fn SherpaOnnxVoiceActivityDetectorPop(v: *const VoiceActivityDetector);
     fn SherpaOnnxVoiceActivityDetectorFlush(v: *const VoiceActivityDetector);
+    fn SherpaOnnxVoiceActivityDetectorReset(v: *const VoiceActivityDetector);
 }

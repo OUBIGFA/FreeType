@@ -1,7 +1,9 @@
 //! Short start, stop and error tones, as voice dictation tools play them.
 //! The WAV data is synthesized once and kept for the process lifetime because
-//! asynchronous PlaySound reads the memory after the call returns.
-use std::sync::OnceLock;
+//! asynchronous PlaySound reads the memory after the call returns. Cues are
+//! queued to one background thread: the first PlaySound initializes the audio
+//! stack, which must never delay the input thread.
+use std::sync::{mpsc, Mutex, OnceLock};
 use windows::core::PCWSTR;
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
 
@@ -48,14 +50,32 @@ fn tones(notes: &[(f32, u32)]) -> Vec<u8> {
     wav
 }
 
+/// Queues a cue; returns at once.
 pub fn play(cue: Cue) {
+    static QUEUE: OnceLock<Mutex<mpsc::Sender<Cue>>> = OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (sender, cues) = mpsc::channel();
+        std::thread::spawn(move || {
+            for cue in cues {
+                sound(cue);
+            }
+        });
+        Mutex::new(sender)
+    });
+    if let Ok(sender) = queue.lock() {
+        let _ = sender.send(cue);
+    }
+}
+
+fn sound(cue: Cue) {
     static START: OnceLock<Vec<u8>> = OnceLock::new();
     static STOP: OnceLock<Vec<u8>> = OnceLock::new();
     static ERROR: OnceLock<Vec<u8>> = OnceLock::new();
     let sound = match cue {
-        Cue::Start => START.get_or_init(|| tones(&[(784.0, 70), (1047.0, 110)])),
-        Cue::Stop => STOP.get_or_init(|| tones(&[(1047.0, 70), (784.0, 110)])),
-        Cue::Error => ERROR.get_or_init(|| tones(&[(330.0, 110), (262.0, 160)])),
+        // Under 100 ms, so the cue is over before the first word is spoken.
+        Cue::Start => START.get_or_init(|| tones(&[(880.0, 35), (1175.0, 55)])),
+        Cue::Stop => STOP.get_or_init(|| tones(&[(1175.0, 35), (880.0, 55)])),
+        Cue::Error => ERROR.get_or_init(|| tones(&[(330.0, 90), (262.0, 120)])),
     };
     // A later cue replaces an unfinished one; failures only lose the sound.
     unsafe {

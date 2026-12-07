@@ -380,6 +380,16 @@ impl Host {
                     Response::ok()
                 }
             }
+            Request::PrepareVoice => {
+                #[cfg(windows)]
+                {
+                    self.voice_prepare(id)
+                }
+                #[cfg(not(windows))]
+                {
+                    Response::ok()
+                }
+            }
             Request::StartVoice => {
                 #[cfg(windows)]
                 {

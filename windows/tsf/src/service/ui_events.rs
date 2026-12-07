@@ -20,9 +20,15 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
             {
                 return;
             }
-            // A mouse recording ends when the button is up again. Polling the
-            // physical state also covers a release outside this thread's windows.
-            let request = if task.key == 0 && !crate::ui::primary_button_down() {
+            // Hold-to-talk ends when the trigger is up again. Polling the physical
+            // state also covers a release the host or a system hotkey never forwards.
+            let released = if task.key == 0 {
+                !crate::ui::primary_button_down()
+            } else {
+                keys::virtual_key(task.key)
+                    .is_some_and(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } >= 0)
+            };
+            let request = if released {
                 Request::ReleaseVoice { token: task.token }
             } else {
                 Request::PollVoice { token: task.token }
@@ -40,6 +46,12 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
             } else {
                 apply(&state, Some(&task.context), frame, false);
             }
+            return;
+        }
+        Click::VoicePrepare => {
+            // Held still at a text caret: start the recognizer early so the
+            // microphone opens at once when the press completes.
+            let _ = call(&state, &Request::PrepareVoice);
             return;
         }
         Click::VoicePress => {

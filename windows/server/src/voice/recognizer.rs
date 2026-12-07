@@ -139,6 +139,28 @@ impl Recognizer {
         Ok(result)
     }
 
+    /// Clears one session's state so the loaded model can serve the next one.
+    pub fn reset(&mut self) -> Result<(), String> {
+        self.pending.clear();
+        self.text.clear();
+        self.partial.clear();
+        unsafe {
+            if !self.online.is_null() {
+                // A finished stream has seen its input end; start a fresh one.
+                if !self.stream.is_null() {
+                    (self.api.SherpaOnnxDestroyOnlineStream)(self.stream);
+                }
+                self.stream = (self.api.SherpaOnnxCreateOnlineStream)(self.online);
+                if self.stream.is_null() {
+                    return Err("无法建立语音识别会话".into());
+                }
+            } else {
+                (self.api.SherpaOnnxVoiceActivityDetectorReset)(self.vad);
+            }
+        }
+        Ok(())
+    }
+
     pub fn accept(&mut self, pcm: &[f32]) -> Result<String, String> {
         unsafe {
             if !self.online.is_null() {

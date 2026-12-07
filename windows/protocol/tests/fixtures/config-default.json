@@ -121,6 +121,6 @@
   "voice_microphone": "",
   "voice_model": "x-asr-zh-en-streaming",
   "voice_mouse_hold": false,
-  "voice_mouse_hold_ms": 800,
+  "voice_mouse_hold_ms": 500,
   "voice_sound": true
 }

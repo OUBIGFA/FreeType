@@ -153,6 +153,7 @@ fn input_request(request: &Request) -> bool {
             | Request::GetBrandIcon { .. }
             | Request::RefreshEnhancement { .. }
             | Request::StartVoice
+            | Request::PrepareVoice
             | Request::ReleaseVoice { .. }
             | Request::PollVoice { .. }
     )

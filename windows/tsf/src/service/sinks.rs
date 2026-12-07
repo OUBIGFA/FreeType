@@ -410,12 +410,10 @@ impl ITfCompartmentEventSink_Impl for TextService_Impl {
             .is_some_and(|mgr| {
                 compartment_value(&mgr, &GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) == Some(0)
             });
-        let held = unsafe {
-            let down = |vk: i32| GetAsyncKeyState(vk) < 0;
-            down(0x11) && down(0x20) && !down(0x10) && !down(0x12) && !down(0x5b) && !down(0x5c)
-        };
-        if closed && held {
-            ctrl_space_closed(&self.state);
+        if closed {
+            if let Some(chord) = held_system_chord() {
+                system_toggle_closed(&self.state, chord);
+            }
         }
         Ok(())
     }

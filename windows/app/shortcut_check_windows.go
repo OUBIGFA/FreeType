@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -22,6 +23,9 @@ func checkWindowsShortcut(chord string) error {
 	mods, key := shortcutVirtualKey(chord)
 	if key == 0 {
 		return errors.New("无法识别此快捷键")
+	}
+	if name := imeHotkeyConflict(readIMEHotkeys(), mods, key); name != "" {
+		return errors.New("已被 Windows 输入法热键「" + name + "」占用，请换一组按键")
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -72,4 +76,56 @@ func shortcutVirtualKey(chord string) (uintptr, uintptr) {
 		}
 	}
 	return mods, shortcutVK[key]
+}
+
+// imeHotkey 是「输入语言热键」里的一项（HKCU\Control Panel\Input Method\Hot Keys）。
+// Windows 在文本服务之前处理这些按键，按下根本到不了 FreeType。
+type imeHotkey struct {
+	id       uint32
+	mods, vk uintptr
+}
+
+func readIMEHotkeys() []imeHotkey {
+	root, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\Input Method\Hot Keys`, registry.READ)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	names, _ := root.ReadSubKeyNames(-1)
+	var keys []imeHotkey
+	for _, name := range names {
+		id, err := strconv.ParseUint(name, 16, 32)
+		if err != nil {
+			continue
+		}
+		key, err := registry.OpenKey(root, name, registry.READ)
+		if err != nil {
+			continue
+		}
+		mods, _, modsErr := key.GetBinaryValue("Key Modifiers")
+		vk, _, vkErr := key.GetBinaryValue("Virtual Key")
+		key.Close()
+		if modsErr == nil && vkErr == nil && len(mods) >= 1 && len(vk) >= 1 {
+			keys = append(keys, imeHotkey{uint32(id), uintptr(mods[0]), uintptr(vk[0])})
+		}
+	}
+	return keys
+}
+
+// imeHotkeyConflict 返回与 chord 相同的系统输入法热键名称。「输入法/非输入法切换」不算冲突：
+// 系统吃掉按下后只关闭键盘，FreeType 的文本服务会接住这次按键并恢复键盘（见 TSF 的
+// system_toggle_closed）。中文的全半角、标点切换和直接切换输入法则无法接住。
+func imeHotkeyConflict(keys []imeHotkey, mods, vk uintptr) string {
+	names := map[uint32]string{0x11: "全角/半角切换", 0x12: "中英文标点切换", 0x71: "全角/半角切换", 0x72: "中英文标点切换"}
+	for _, key := range keys {
+		name, known := names[key.id]
+		if !known && key.id >= 0x100 && key.id <= 0x11f {
+			name, known = "切换到指定输入法", true
+		}
+		// Key Modifiers 低 3 位是 Alt(1)、Ctrl(2)、Shift(4)；虚拟键为 0 表示未设置。
+		if known && key.vk != 0 && key.vk == vk && key.mods&7 == mods {
+			return name
+		}
+	}
+	return ""
 }

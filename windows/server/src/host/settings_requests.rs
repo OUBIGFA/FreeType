@@ -183,9 +183,10 @@ impl Host {
 
     pub(super) fn set_config(&mut self, config: Config) {
         #[cfg(windows)]
-        if !config.voice_enabled
-            || config.voice_model != self.config.voice_model
-            || config.hotkey_voice != self.config.hotkey_voice
+        if !config.voice_enabled || config.voice_model != self.config.voice_model {
+            // Turning voice off or switching models frees the loaded model at once.
+            self.voice.shutdown();
+        } else if config.hotkey_voice != self.config.hotkey_voice
             || config.voice_microphone != self.config.voice_microphone
         {
             self.voice.cancel();

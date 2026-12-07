@@ -61,6 +61,7 @@ pub(super) fn watch_voice_press(hwnd: HWND, ms: u32) {
             unsafe {
                 let _ = UnhookWindowsHookEx(hook);
                 let _ = KillTimer(Some(owner), VOICE_PRESS_TIMER);
+                let _ = KillTimer(Some(owner), VOICE_PREPARE_TIMER);
             }
             cell.set(None);
             VOICE_PRESS_AT.with(|at| at.set(None));
@@ -89,6 +90,9 @@ pub(super) unsafe extern "system" fn voice_press_proc(
                         VOICE_PRESS_AT.with(|at| at.set(Some(info.pt)));
                         unsafe {
                             SetTimer(Some(owner), VOICE_PRESS_TIMER, ms, None);
+                            if ms > VOICE_PREPARE_MS {
+                                SetTimer(Some(owner), VOICE_PREPARE_TIMER, VOICE_PREPARE_MS, None);
+                            }
                         }
                     }
                 }
@@ -101,6 +105,7 @@ pub(super) unsafe extern "system" fn voice_press_proc(
                         VOICE_PRESS_AT.with(|at| at.set(None));
                         unsafe {
                             let _ = KillTimer(Some(owner), VOICE_PRESS_TIMER);
+                            let _ = KillTimer(Some(owner), VOICE_PREPARE_TIMER);
                         }
                     }
                 }
@@ -108,6 +113,7 @@ pub(super) unsafe extern "system" fn voice_press_proc(
                     VOICE_PRESS_AT.with(|at| at.set(None));
                     unsafe {
                         let _ = KillTimer(Some(owner), VOICE_PRESS_TIMER);
+                        let _ = KillTimer(Some(owner), VOICE_PREPARE_TIMER);
                     }
                 }
                 _ => {}
@@ -567,6 +573,15 @@ pub(super) unsafe extern "system" fn window_proc(
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
                 dispatch(Click::HintTimeout);
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == VOICE_PREPARE_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), VOICE_PREPARE_TIMER);
+            }
+            if VOICE_PRESS_AT.with(Cell::get).is_some() && primary_button_down() {
+                dispatch(Click::VoicePrepare);
             }
             LRESULT(0)
         }

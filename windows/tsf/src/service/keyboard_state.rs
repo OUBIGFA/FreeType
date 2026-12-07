@@ -113,19 +113,50 @@ pub(super) fn set_keyboard_open(thread_mgr: &ITfThreadMgr, client_id: u32) {
     }
 }
 
-/// 系统把「键盘打开 / 关闭」改成关闭，且此刻正按着 Ctrl+空格：这是系统输入法开关键吃掉了按键。
-/// 当成一次 Ctrl+空格 发给服务进程，由它按设置决定切不切换。
+/// 系统把「键盘打开 / 关闭」改成关闭时正按着的组合键（带 Ctrl、Shift 或 Alt 的一个普通键）。
+/// 这是 Windows「输入法/非输入法切换」热键吃掉了按键：默认是 Ctrl+空格，用户可在系统
+/// 「输入语言热键」里改成别的组合（例如 Ctrl+Shift+空格），按下根本到不了文本服务。
+pub(super) fn held_system_chord() -> Option<Key> {
+    let down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
+    if down(0x5b) || down(0x5c) {
+        return None;
+    }
+    let mut modifiers = 0;
+    for (vk, bit) in [
+        (0x11, modifier::CTRL),
+        (0x10, modifier::SHIFT),
+        (0x12, modifier::ALT),
+    ] {
+        if down(vk) {
+            modifiers |= bit;
+        }
+    }
+    if modifiers == 0 {
+        return None;
+    }
+    // Only runs on a system state change, never per key; 0x08–0xFE covers every key.
+    let keysym = (0x08u16..0xff)
+        .filter(|&vk| !keys::is_modifier(vk) && down(vk))
+        .find_map(|vk| keys::named_keysym(vk).or_else(|| keys::shortcut_keysym(vk)))?;
+    Some(Key {
+        keysym,
+        modifiers,
+        test: false,
+    })
+}
+
+/// 系统热键吃掉了 `chord` 并关闭了键盘：把它当成一次按键发给服务进程，由它按设置决定
+/// 切换中英文、开始语音或什么也不做。服务处理了这个键才恢复键盘打开；没处理时保留系统行为。
 /// OnChange 中不能 SetValue（TSF 返回 E_UNEXPECTED）；排队到回调结束后再打开，
 /// 否则下一次 Ctrl+空格 只会重新打开系统状态，表现为按两次才切换。
-pub(super) fn ctrl_space_closed(state: &Rc<RefCell<State>>) {
+pub(super) fn system_toggle_closed(state: &Rc<RefCell<State>>, chord: Key) {
     let ms = unsafe { GetMessageTime() } as u32;
     if !ctrl_space_handled(state, ms, false) {
         // 带上大写锁定的状态：服务进程按每个键里的这一位同步大写锁定
         let caps = keys::modifiers(|vk| unsafe { GetKeyState(i32::from(vk)) }) & modifier::CAPS;
         let key = Key {
-            keysym: 0x20,
-            modifiers: modifier::CTRL | caps,
-            test: false,
+            modifiers: chord.modifiers | caps,
+            ..chord
         };
         let Some(frame) = call(
             state,
