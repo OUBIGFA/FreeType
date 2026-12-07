@@ -1,5 +1,6 @@
 //! Five-stroke prefixes, using the complete Rime dictionary and all its variants.
-//! Data provenance and licensing: third_party/manifests/strokes.json.
+//! Data provenance and licensing: the rime-stroke entry in
+//! third_party/manifests/upstreams.json.
 const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stroke-index.bin"));
 const CODES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stroke-codes.bin"));
 

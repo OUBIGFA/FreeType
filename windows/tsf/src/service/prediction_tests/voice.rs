@@ -195,3 +195,22 @@ fn ctrl_shift_space_shortcut_starts_speech() {
         assert!(state.borrow().voice.is_some());
     });
 }
+
+#[test]
+fn system_toggle_chord_requires_ctrl_or_alt() {
+    use freetype_protocol::modifier::{ALT, CTRL, SHIFT};
+    let chord =
+        |held: &[u16]| system_chord(|vk| held.contains(&vk)).map(|k| (k.keysym, k.modifiers));
+    assert_eq!(chord(&[0x11, 0x10, 0x20]), Some((0x20, CTRL | SHIFT)));
+    assert_eq!(chord(&[0x11, 0x20]), Some((0x20, CTRL)));
+    assert_eq!(chord(&[0x12, 0x20]), Some((0x20, ALT)));
+    // Shift+letter is ordinary typing, not a system input method hotkey.
+    assert_eq!(chord(&[0x10, 0x41]), None);
+    assert_eq!(chord(&[0x10, 0x20]), None);
+    assert_eq!(
+        chord(&[0x5b, 0x11, 0x20]),
+        None,
+        "Win chords are never forwarded"
+    );
+    assert_eq!(chord(&[0x11]), None, "a modifier alone is no chord");
+}

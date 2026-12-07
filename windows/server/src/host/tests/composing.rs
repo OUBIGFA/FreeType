@@ -1442,3 +1442,22 @@ fn numpad_digits_switch_keeps_digits_in_the_pinyin_and_main_digits_still_choose(
     );
     cleanup(&host);
 }
+
+#[test]
+fn backtick_stroke_filter_runs_through_the_service_key_path() {
+    let mut h = host("stroke-filter");
+    typing(&mut h, "pin");
+    let entered = press(&mut h, u32::from(b'`'));
+    assert!(entered.handled);
+    assert!(
+        entered.commit.is_none(),
+        "the backtick must not commit punctuation"
+    );
+    // 拼 starts with a horizontal stroke, 频 with a vertical one.
+    assert_eq!(press(&mut h, u32::from(b'h')).candidates, ["拼"]);
+    press(&mut h, keysym::BACKSPACE);
+    assert_eq!(press(&mut h, u32::from(b's')).candidates, ["频"]);
+    let done = press(&mut h, 0x20);
+    assert_eq!(done.commit.as_deref(), Some("频"));
+    cleanup(&h);
+}

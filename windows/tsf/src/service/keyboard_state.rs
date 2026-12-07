@@ -113,11 +113,16 @@ pub(super) fn set_keyboard_open(thread_mgr: &ITfThreadMgr, client_id: u32) {
     }
 }
 
-/// 系统把「键盘打开 / 关闭」改成关闭时正按着的组合键（带 Ctrl、Shift 或 Alt 的一个普通键）。
+/// 系统把「键盘打开 / 关闭」改成关闭时正按着的组合键（带 Ctrl 或 Alt 的一个普通键）。
 /// 这是 Windows「输入法/非输入法切换」热键吃掉了按键：默认是 Ctrl+空格，用户可在系统
 /// 「输入语言热键」里改成别的组合（例如 Ctrl+Shift+空格），按下根本到不了文本服务。
 pub(super) fn held_system_chord() -> Option<Key> {
-    let down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
+    system_chord(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
+}
+
+/// `down` 报告虚拟键是否按着。系统的输入法开关热键总带 Ctrl 或 Alt；只按 Shift 的
+/// 组合（如 Shift+字母）不算：应用在打大写字母时改动开关状态，不能把这个字母再打一遍。
+pub(super) fn system_chord(down: impl Fn(u16) -> bool) -> Option<Key> {
     if down(0x5b) || down(0x5c) {
         return None;
     }
@@ -131,7 +136,7 @@ pub(super) fn held_system_chord() -> Option<Key> {
             modifiers |= bit;
         }
     }
-    if modifiers == 0 {
+    if modifiers & (modifier::CTRL | modifier::ALT) == 0 {
         return None;
     }
     // Only runs on a system state change, never per key; 0x08–0xFE covers every key.
