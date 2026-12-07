@@ -48,6 +48,7 @@ impl CandidateWindow {
             candidate_style: frame.candidate_style.clone(),
             theme_mode: frame.theme_mode.clone(),
             candidate_skin: frame.candidate_skin.clone(),
+            candidate_spacing: frame.candidate_spacing,
             vertical: frame.vertical,
             panel: frame.panel,
             columns: frame.columns,

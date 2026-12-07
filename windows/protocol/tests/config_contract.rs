@@ -9,6 +9,46 @@ const FIXTURE: &str = concat!(
 );
 
 #[test]
+fn candidate_spacing_preserves_old_defaults_and_round_trips_compact_values() {
+    let old_frame: freetype_protocol::Frame =
+        serde_json::from_value(serde_json::json!({"handled":false,"preedit":"","candidates":[]}))
+            .unwrap();
+    assert_eq!(
+        old_frame.candidate_spacing,
+        freetype_protocol::CandidateSpacing::default()
+    );
+    let old: Config = serde_json::from_str("{}").unwrap();
+    let old = serde_json::to_value(old).unwrap();
+    assert_eq!(
+        old["candidate_spacing"],
+        serde_json::json!({
+            "window_x": 8, "window_y": 8, "item_x": 6, "item_y": 3
+        })
+    );
+    for (input, expected) in [
+        (
+            serde_json::json!({"window_x":4,"window_y":4,"item_x":3,"item_y":1}),
+            serde_json::json!({"window_x":4,"window_y":4,"item_x":3,"item_y":1}),
+        ),
+        (
+            serde_json::json!({"window_x":0,"window_y":90,"item_x":90,"item_y":90}),
+            serde_json::json!({"window_x":2,"window_y":24,"item_x":24,"item_y":16}),
+        ),
+        (
+            serde_json::json!({"item_y":0}),
+            serde_json::json!({"window_x":8,"window_y":8,"item_x":6,"item_y":0}),
+        ),
+    ] {
+        let cfg: Config =
+            serde_json::from_value(serde_json::json!({"candidate_spacing": input})).unwrap();
+        let saved = serde_json::to_value(cfg.sanitized()).unwrap();
+        assert_eq!(saved["candidate_spacing"], expected);
+        let restored: Config = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), saved);
+    }
+}
+
+#[test]
 fn themes_default_to_system_and_round_trip() {
     let old: Config = serde_json::from_str("{}").unwrap();
     assert_eq!(old.theme_mode, "system");

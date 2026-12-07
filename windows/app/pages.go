@@ -427,6 +427,34 @@ func (s *settings) candidatesPage(c *ui.Context) {
 				}
 			})
 		})
+		s.settingRow(c, "candidates/候选间距", func() {
+			if ui.Button(c, "紧凑").Clicked() {
+				s.config.CandidateSpacing = CandidateSpacing{WindowX: 4, WindowY: 4, ItemX: 3, ItemY: 1}
+				changed = true
+			}
+			if ui.Button(c, "恢复默认间距").Clicked() {
+				s.config.CandidateSpacing = defaultCandidateSpacing()
+				changed = true
+			}
+		})
+		for _, field := range []struct {
+			name     string
+			value    *int
+			min, max int
+		}{
+			{"窗口左右边距", &s.config.CandidateSpacing.WindowX, candidateWindowPaddingMin, candidatePaddingMax},
+			{"窗口上下边距", &s.config.CandidateSpacing.WindowY, candidateWindowPaddingMin, candidatePaddingMax},
+			{"候选词左右留白", &s.config.CandidateSpacing.ItemX, 0, candidatePaddingMax},
+			{"候选词上下留白", &s.config.CandidateSpacing.ItemY, 0, candidateItemPaddingYMax},
+		} {
+			s.settingRow(c, "candidates/"+field.name, func() {
+				value := float64(*field.value)
+				if ui.NumberInput(c, &value, float64(field.min), float64(field.max), 1).Label(field.name).Width(120).Changed() {
+					*field.value = int(value)
+					changed = true
+				}
+			})
+		}
 		settingGroup(c, func() {
 			s.settingRow(c, "candidates/候选强调色", func() {
 				changed = choose(c, "候选皮肤", candidateStyleChoices, &s.config.CandidateStyle, 220) || changed
@@ -772,6 +800,7 @@ func resolveCandidateTheme(cfg Config, dark bool) candidateTheme {
 // candidatePreview 按现在的字体、字号、排列和皮肤颜色画一个候选窗的样子。
 func (s *settings) candidatePreview(c *ui.Context) {
 	p := colors(c)
+	spacing := s.config.CandidateSpacing
 	t := c.Theme()
 	ct := resolveCandidateTheme(s.config, t.Dark)
 	popupBg, popupBorder, mutedText, normalText := ct.background, ct.border, ct.muted, ct.text
@@ -822,7 +851,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 						if s.config.SentenceEditor && s.config.SentenceEditorPosition == "above" {
 							s.sentencePreview(c, family, face.Weight, size, ct)
 						}
-						popup := ui.Column(c).Padding(8, 10).Radius(previewWindowRadius).Background(popupBg).Border(1, popupBorder).
+						popup := ui.Column(c).Padding(float32(spacing.WindowY), float32(spacing.WindowX)).Radius(previewWindowRadius).Background(popupBg).Border(1, popupBorder).
 							Label("候选预览窗口").AlignSelf(ui.Start).Shrink(0).Gap(4)
 						if s.config.Horizontal && !s.config.CandidateSingleLine {
 							popup.MaxWidth(460).Shrink(1)
@@ -848,20 +877,20 @@ func (s *settings) candidatePreview(c *ui.Context) {
 							}
 							list := ui.Row(c).Gap(2)
 							if !s.config.Horizontal {
-								list = ui.Column(c).Gap(2)
+								list = ui.Column(c).Gap(0)
 							} else if !s.config.CandidateSingleLine {
 								list.Wrap().MaxWidth(440)
 							}
 							list.Children(func() {
 								defer func() {
 									// 和真的候选窗一样，最后是翻页箭头
-									ui.Row(c).Gap(6).Padding(3, 8).Children(func() {
+									ui.Row(c).Gap(4).Padding(float32(spacing.ItemY), float32(max(2, spacing.ItemX))).Children(func() {
 										ui.Text(c, "‹").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(mutedText)
 										ui.Text(c, "›").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(normalText)
 									})
 								}()
 								for i, w := range words {
-									item := ui.Row(c).Gap(4).Padding(4, 8).Radius(previewItemRadius).AlignItems(ui.Center).Shrink(0)
+									item := ui.Row(c).Gap(4).Padding(float32(spacing.ItemY), float32(spacing.ItemX)).Radius(previewItemRadius).AlignItems(ui.Center).Shrink(0)
 									label, text := mutedText, normalText
 									if i == 0 {
 										if ct.block {

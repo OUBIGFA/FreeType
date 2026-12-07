@@ -200,6 +200,7 @@ struct View {
     candidate_style: String,
     theme_mode: String,
     candidate_skin: Option<CandidateSkin>,
+    candidate_spacing: freetype_protocol::CandidateSpacing,
     candidate_wheel: bool,
     revision: u64,
     pin_slots: Vec<Option<u8>>,

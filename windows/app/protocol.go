@@ -37,8 +37,9 @@ type Config struct {
 	FontFace           string `json:"font_face"`
 	PreviousFontFace   string `json:"previous_font_face"`
 	// CandidateStyle 是选中候选的样式：pink blue green sogou custom。
-	CandidateStyle string        `json:"candidate_style"`
-	CandidateSkin  CandidateSkin `json:"candidate_skin"`
+	CandidateStyle   string           `json:"candidate_style"`
+	CandidateSkin    CandidateSkin    `json:"candidate_skin"`
+	CandidateSpacing CandidateSpacing `json:"candidate_spacing"`
 	// 品牌图标更新窗口、托盘和系统输入指示器；自定义 PNG 随设置保存。
 	BrandIcon              string `json:"brand_icon"`
 	CustomBrandIcon        string `json:"custom_brand_icon,omitempty"`
@@ -148,11 +149,24 @@ type Config struct {
 	ShowSettingsAfterUpdate bool   `json:"show_settings_after_update"`
 }
 
+// CandidateSpacing 与原生候选窗共用同一组逻辑像素，保留左右、上下的独立调节。
+type CandidateSpacing struct {
+	WindowX int `json:"window_x"`
+	WindowY int `json:"window_y"`
+	ItemX   int `json:"item_x"`
+	ItemY   int `json:"item_y"`
+}
+
+func defaultCandidateSpacing() CandidateSpacing {
+	return CandidateSpacing{WindowX: 8, WindowY: 8, ItemX: 6, ItemY: 3}
+}
+
 // defaultConfig 和服务进程的默认值一样（连不上服务进程时界面先按它画）。
 func defaultConfig() Config {
 	return Config{
-		ThemeMode:  "system",
-		VoiceModel: "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500,
+		ThemeMode:        "system",
+		CandidateSpacing: defaultCandidateSpacing(),
+		VoiceModel:       "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500,
 		EnglishCorrection: true, EnglishSpace: true, EnglishGloss: true, HotkeyEnglish: "off", HotkeyRadical: "off",
 		PageSize: 7, Horizontal: true, FontSize: 18, FontFamily: "Microsoft YaHei", CandidateStyle: "pink", CandidateSkin: defaultCandidateSkin(), BrandIcon: "default", PinBadge: "pushpin",
 		InlinePreedit: "segmented", CandidatePreedit: true, CandidateFollow: true, CandidateSingleLine: true, SentenceEditorPosition: "below",

@@ -374,6 +374,9 @@ func TestSettingsNarrowActionsStayInsideThePage(test *testing.T) {
 		{"dicts", "dicts/词库词条", []string{"保存名称与说明", "搜索词库词条", "词库上一页", "词库下一页", "删除选中词库词条"}},
 		{"about", "about/检查更新", []string{"检查软件更新", "立即更新"}},
 		{"candidates", "candidates/字体", []string{"字体", "恢复默认"}},
+		{"candidates", "candidates/候选间距", []string{"紧凑", "恢复默认间距"}},
+		{"candidates", "candidates/窗口左右边距", []string{"窗口左右边距"}},
+		{"candidates", "candidates/候选词上下留白", []string{"候选词上下留白"}},
 		{"candidates", "candidates/自定义配色", []string{"窗口背景", "选中背景", "选中文字", "恢复默认配色"}},
 		{"typing", "typing/翻页键", []string{"- =", "[ ]", ", .", "Tab"}},
 		{"sync", "sync/同步计划", []string{"保存同步计划", "立即同步", "打开恢复前备份", "今日自动尝试"}},
@@ -699,7 +702,7 @@ func TestPinBadgeDefaultsToPushpinAndSupportsPaperclip(test *testing.T) {
 	}
 	state, _ := newTestSettings()
 	state.page = "candidates"
-	view := ui.NewTester(state.view, 1100, 1000)
+	view := ui.NewTester(state.view, 1100, 1400)
 	view.Frame()
 	if _, ok := view.Find("固定排位图钉"); !ok || view.HasText("📌") || view.HasText("📎") {
 		test.Fatalf("候选预览默认应显示 Solar 图钉而非 emoji：%q", view.Texts())

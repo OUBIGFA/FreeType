@@ -28,6 +28,12 @@
     "muted": "#616161",
     "text": "#1f1f1f"
   },
+  "candidate_spacing": {
+    "item_x": 6,
+    "item_y": 3,
+    "window_x": 8,
+    "window_y": 8
+  },
   "candidate_style": "pink",
   "candidate_wheel": false,
   "clipboard_history": false,

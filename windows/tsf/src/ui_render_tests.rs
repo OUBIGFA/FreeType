@@ -13,6 +13,220 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 mod mascot_tests;
 
 #[test]
+fn candidate_spacing_reaches_real_input_layout_and_clicks_on_private_desktop() {
+    use freetype_protocol::{CandidateSpacing, Key, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+    let _desktop = PrivateDesktop::new();
+    let root = std::env::var_os("FREETYPE_TEST_TEMP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../_temp/issue41-spacing-tests")
+        });
+    let dir = root.join(format!("freetype-spacing-window-{}", std::process::id()));
+    let mut host = Host::new(Store::new(dir));
+    let lexicon =
+        wowtype_core::MemoryLexicon::from_tsv_str("ni\t你\t1000\nni\t拟\t900\nni\t泥\t800\n")
+            .unwrap();
+    host.install_engine(Ok(wowtype_core::Engine::new(
+        std::sync::Arc::new(lexicon),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "spacing-test.exe".into(),
+        },
+    );
+    let window =
+        CandidateWindow::new(HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0)).unwrap();
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    let captured = clicks.clone();
+    set_click_handler(Some(Box::new(move |click| {
+        captured.borrow_mut().push(click)
+    })));
+    let compact = CandidateSpacing {
+        window_x: 4,
+        window_y: 4,
+        item_x: 3,
+        item_y: 1,
+    };
+    for horizontal in [true, false] {
+        for preedit in [true, false] {
+            for size in [12, 18, 36] {
+                let mut baseline = None;
+                for spacing in [CandidateSpacing::default(), compact] {
+                    let mut cfg = host.config().clone();
+                    cfg.candidate_spacing = spacing;
+                    cfg.horizontal = horizontal;
+                    cfg.candidate_preedit = preedit;
+                    cfg.font_size = size;
+                    assert!(host.handle(1, Request::SetConfig { config: cfg }).ok);
+                    host.handle(1, Request::Reset { commit: false });
+                    let mut frame = Frame::default();
+                    for ch in "ni".chars() {
+                        frame = host
+                            .handle(
+                                1,
+                                Request::Key {
+                                    key: Key {
+                                        keysym: ch as u32,
+                                        modifiers: 0,
+                                        test: false,
+                                    },
+                                    before: None,
+                                },
+                            )
+                            .frame
+                            .unwrap();
+                        window.update(&frame, Some(rect(300, 250, 2, 20)));
+                    }
+                    assert_eq!(frame.candidate_spacing, spacing);
+                    let data = data_of(window.hwnd).unwrap();
+                    let mut bounds = RECT::default();
+                    unsafe {
+                        GetWindowRect(window.hwnd, &mut bounds).unwrap();
+                    }
+                    let items = data.layout.items.clone();
+                    if let Some((old_bounds, old_candidates)) = &baseline {
+                        let old_bounds: &RECT = old_bounds;
+                        assert_eq!((bounds.left, bounds.top), (old_bounds.left, old_bounds.top));
+                        assert!(bounds.right - bounds.left < old_bounds.right - old_bounds.left);
+                        assert!(bounds.bottom - bounds.top < old_bounds.bottom - old_bounds.top);
+                        assert_eq!(&frame.candidates, old_candidates);
+                    } else {
+                        baseline = Some((bounds, frame.candidates.clone()));
+                    }
+                    for (i, item) in items.iter().enumerate() {
+                        assert_eq!(hit(data, item.left, item.top), Some(Hover::Item(i)));
+                        assert_eq!(
+                            hit(data, item.right - 1, item.bottom - 1),
+                            Some(Hover::Item(i))
+                        );
+                    }
+                    for scale in [1.0, 1.25, 2.0] {
+                        let (layout, pixels) = rendered(data.view.clone(), scale);
+                        for piece in &layout.parts {
+                            if let Part::Candidate(i) | Part::Label(i) = piece.part {
+                                let area = layout.items[i];
+                                let top = piece.ink.top as f32;
+                                let bottom = piece.ink.bottom as f32;
+                                assert!(
+                                    top >= area.top as f32 - 1.0
+                                        && bottom <= area.bottom as f32 + 1.0,
+                                    "candidate ink clipped at {size}px, {scale}x"
+                                );
+                            }
+                        }
+                        if size == 18 && preedit && scale == 1.0 {
+                            save_render(
+                                &format!("spacing-{horizontal}-{}", spacing.window_x),
+                                &layout,
+                                &pixels,
+                            );
+                        }
+                    }
+                    window.update(&frame, Some(rect(300, 250, 2, 20)));
+                    let mut repeated = RECT::default();
+                    unsafe {
+                        GetWindowRect(window.hwnd, &mut repeated).unwrap();
+                    }
+                    assert_eq!(repeated, bounds);
+                    assert_eq!(data_of(window.hwnd).unwrap().layout.items, items);
+                    let item = items[0];
+                    let point = LPARAM(
+                        (((item.top + item.bottom) / 2) << 16 | ((item.left + item.right) / 2))
+                            as isize,
+                    );
+                    clicks.borrow_mut().clear();
+                    unsafe {
+                        SendMessageW(window.hwnd, WM_LBUTTONDOWN, Some(WPARAM(0)), Some(point));
+                        SendMessageW(window.hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(point));
+                    }
+                    assert_eq!(
+                        *clicks.borrow(),
+                        vec![Click::Candidate {
+                            action: CandidateAction::Select { index: 0 },
+                            revision: frame.page_revision,
+                        }]
+                    );
+                }
+            }
+        }
+    }
+    set_click_handler(None);
+    window.hide();
+}
+
+#[test]
+fn candidate_spacing_extremes_keep_ink_inside_and_fixed_surfaces_unchanged() {
+    use freetype_protocol::CandidateSpacing;
+    let _desktop = PrivateDesktop::new();
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        for vertical in [false, true] {
+            for spacing in [
+                CandidateSpacing {
+                    window_x: 2,
+                    window_y: 2,
+                    item_x: 0,
+                    item_y: 0,
+                },
+                CandidateSpacing {
+                    window_x: 24,
+                    window_y: 24,
+                    item_x: 24,
+                    item_y: 16,
+                },
+            ] {
+                let view = View {
+                    candidates: vec!["你好".into(), "😀".into(), "gyp".into()],
+                    preedit: "ni hao".into(),
+                    font_family: "Microsoft YaHei".into(),
+                    font_size: 36,
+                    vertical,
+                    candidate_spacing: spacing,
+                    has_next: true,
+                    ..View::default()
+                };
+                let (layout, _) = rendered(view.clone(), scale);
+                for piece in &layout.parts {
+                    assert!(piece.ink.left >= 0 && piece.ink.top >= 0);
+                    assert!(piece.ink.right <= layout.width && piece.ink.bottom <= layout.height);
+                }
+                for fixed in [
+                    View {
+                        panel: Panel::Grid,
+                        columns: 3,
+                        tool_grid_rows: 3,
+                        ..view.clone()
+                    },
+                    View {
+                        hint: Some("中".into()),
+                        ..view.clone()
+                    },
+                ] {
+                    let (actual, _) = rendered(fixed.clone(), scale);
+                    let (original, _) = rendered(
+                        View {
+                            candidate_spacing: CandidateSpacing::default(),
+                            ..fixed
+                        },
+                        scale,
+                    );
+                    assert_eq!(
+                        (actual.width, actual.height, actual.items),
+                        (original.width, original.height, original.items)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn theme_selection_reaches_real_candidates_without_changing_geometry() {
     use freetype_protocol::{Key, Request};
     use freetype_server::{host::Host, store::Store};

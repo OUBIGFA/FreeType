@@ -81,6 +81,7 @@ impl Host {
         frame.font_family = self.config.font_family.clone();
         frame.font_face = self.config.font_face.clone();
         frame.candidate_style = self.config.candidate_style.clone();
+        frame.candidate_spacing = self.config.candidate_spacing;
         frame.theme_mode = self.config.theme_mode.clone();
         frame.candidate_skin =
             (self.config.candidate_style == "custom").then(|| self.config.candidate_skin.clone());

@@ -170,7 +170,7 @@ pub(super) fn prediction_space_timeout(state: &Rc<RefCell<State>>) {
 
 /// Both TSF callbacks use the same candidate page and caret. A fresh text
 /// snapshot can lag behind the commit in a rich editor, so do not send it as
-/// `before` for space or arrow navigation. A verified move still invalidates
+/// `before` for space, digits or arrow navigation. A verified move still invalidates
 /// the prediction; the server continues to enforce the individual key switches.
 pub(super) fn prediction_key(
     state: &Rc<RefCell<State>>,
@@ -181,7 +181,9 @@ pub(super) fn prediction_key(
     ms: u32,
 ) -> (Key, bool) {
     let space = key.keysym == 0x20;
-    if !(space || matches!(key.keysym, keysym::LEFT | keysym::RIGHT))
+    let digit = matches!(key.keysym, 0x30..=0x39 | keysym::KP_0..=keysym::KP_9);
+    // 数字也可能选择当前联想页；让服务端按数字/小键盘开关裁决，不能先被迟到的上文清掉。
+    if !(space || digit || matches!(key.keysym, keysym::LEFT | keysym::RIGHT))
         || !plain_key(key)
         || (space && repeat)
         || revision == 0
@@ -230,7 +232,7 @@ pub(super) fn prediction_key(
         dismiss_prediction(state);
         return (key, false);
     }
-    // Arrow repeats still navigate. They neither start the space transaction
+    // Arrows and digits neither start the space transaction
     // nor reload a rich editor's delayed/empty surrounding-text snapshot.
     if !space {
         return (key, true);

@@ -55,6 +55,39 @@ pub struct CandidateSkin {
     pub accent_fill: bool,
 }
 
+/// 候选窗与候选项的内边距，单位为 96 DPI 下的像素；旧配置保持原有尺寸。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CandidateSpacing {
+    pub window_x: u32,
+    pub window_y: u32,
+    pub item_x: u32,
+    pub item_y: u32,
+}
+
+impl Default for CandidateSpacing {
+    fn default() -> Self {
+        Self {
+            window_x: 8,
+            window_y: 8,
+            item_x: 6,
+            item_y: 3,
+        }
+    }
+}
+
+impl CandidateSpacing {
+    /// 窗口保留至少 2 像素，避免底色块贴住圆角边框；文字另按实际字形防裁切。
+    fn sanitized(self) -> Self {
+        Self {
+            window_x: self.window_x.clamp(2, 24),
+            window_y: self.window_y.clamp(2, 24),
+            item_x: self.item_x.min(24),
+            item_y: self.item_y.min(16),
+        }
+    }
+}
+
 impl Default for CandidateSkin {
     fn default() -> Self {
         Self {
@@ -142,6 +175,7 @@ pub struct Config {
     pub candidate_style: String,
     /// 自定义候选窗皮肤颜色；切换内置样式后仍保留。
     pub candidate_skin: CandidateSkin,
+    pub candidate_spacing: CandidateSpacing,
     /// 窗口、托盘及系统输入指示器的品牌图标：default、white、custom。
     pub brand_icon: String,
     /// 自定义图像转为 256 px PNG 后以 Base64 保存，让备份和同步不依赖本机路径。
@@ -352,6 +386,7 @@ impl Default for Config {
             previous_font_face: String::new(),
             candidate_style: "pink".into(),
             candidate_skin: CandidateSkin::default(),
+            candidate_spacing: CandidateSpacing::default(),
             brand_icon: "default".into(),
             custom_brand_icon: String::new(),
             candidate_wheel: false,
@@ -566,6 +601,7 @@ impl Config {
         );
         self.page_size = self.page_size.clamp(3, 10);
         self.font_size = self.font_size.clamp(12, 36);
+        self.candidate_spacing = self.candidate_spacing.sanitized();
         for face in [&mut self.font_face, &mut self.previous_font_face] {
             if face.len() > 128 || face.chars().any(char::is_control) {
                 face.clear();

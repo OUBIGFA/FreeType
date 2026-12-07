@@ -159,6 +159,9 @@ pub struct Frame {
     /// 自定义皮肤颜色；仅在 `candidate_style` 为 `custom` 时由服务端下发。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_skin: Option<CandidateSkin>,
+    /// 旧服务缺字段时沿用原有候选间距；与绘制和点击区域一起排版。
+    #[serde(default)]
+    pub candidate_spacing: CandidateSpacing,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub candidate_wheel: bool,
     /// 候选竖排。

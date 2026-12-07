@@ -526,9 +526,9 @@ pub use hotkey::{normalize_hotkey, Hotkey};
 mod config;
 pub use config::{
     normalize_app_name, normalize_hex_color, parse_hex_rgb, AppPreset, AppWindow, CandidateSkin,
-    Config, DefaultMode, ARROW_KEYS, CANDIDATE_STYLES, HINT_POSITIONS, HOTKEYS_EMOJI, HOTKEYS_MODE,
-    HOTKEYS_PUNCT, HOTKEYS_TRADITIONAL, MAX_APP_PRESETS, MODE_SCOPES, SELECT_KEYS, SHIFT_TOGGLES,
-    SHUANGPIN_SCHEMES,
+    CandidateSpacing, Config, DefaultMode, ARROW_KEYS, CANDIDATE_STYLES, HINT_POSITIONS,
+    HOTKEYS_EMOJI, HOTKEYS_MODE, HOTKEYS_PUNCT, HOTKEYS_TRADITIONAL, MAX_APP_PRESETS, MODE_SCOPES,
+    SELECT_KEYS, SHIFT_TOGGLES, SHUANGPIN_SCHEMES,
 };
 mod request;
 pub use request::{

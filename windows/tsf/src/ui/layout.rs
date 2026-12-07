@@ -12,7 +12,14 @@ pub(super) fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT {
 
 pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
     let s = |v: f32| (v * scale).round() as i32;
-    let pad = s(8.0);
+    // 工具网格、独立编辑区和状态提示保留自己的尺寸；普通候选的绘制与命中共用间距。
+    let spacing = if view.hint.is_some() || view.sentence.is_some() || view.tool_grid_rows > 0 {
+        freetype_protocol::CandidateSpacing::default()
+    } else {
+        view.candidate_spacing
+    };
+    let pad = s(spacing.window_x as f32);
+    let pad_y = s(spacing.window_y as f32);
     let mut out = Layout::default();
     {
         if let Some(hint) = &view.hint {
@@ -26,7 +33,7 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
             out.parts.push(Piece::new(Part::Hint, text, x, y));
             return Ok(out);
         }
-        let mut y = pad;
+        let mut y = pad_y;
         let mut width = 0;
         let mut sentence_footer_title: Option<String> = None;
         if let Some(sentence) = &view.sentence {
@@ -186,7 +193,7 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
             y += size.cy + s(4.0);
         }
         let line = fonts.main.text("中")?.size.cy;
-        let item_pad = s(6.0);
+        let item_pad = s(spacing.item_x as f32);
         let icon_size = ((view.font_size.max(12) as f32 * 0.72).max(11.0) * scale).round() as i32;
         let icon_gap = s(4.0);
         // 排版结果保留到绘制时使用；emoji 回退字体可能比中文行高，不能按“中”的高度裁切。
@@ -226,7 +233,11 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                     } else {
                         0
                     };
-                    let budget = (view.available_width - 4 * pad - s(32.0) - reserve).max(s(80.0));
+                    let label_width = label
+                        .as_ref()
+                        .map_or(0, |label| label.size.cx - label.ink.left + s(4.0));
+                    let overhead = (4 * pad + s(32.0)).max(2 * pad + 2 * item_pad + label_width);
+                    let budget = (view.available_width - overhead - reserve).max(s(80.0));
                     if fonts.main.text(&display)?.size.cx > budget {
                         let chars: Vec<_> = display.chars().collect();
                         let (mut low, mut high) = (0, chars.len());
@@ -259,7 +270,7 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
         let h = if fixed_grid {
             (line + s(6.0)).max(fonts.main.text("😀")?.size.cy + s(4.0))
         } else {
-            (line + s(6.0)).max(tallest + s(2.0))
+            (line + s(2.0 * spacing.item_y as f32)).max(tallest + s(2.0))
         };
         // 一个候选的内容从标号的墨迹左边到正文的墨迹右边（含矢量角标），两头留一样的空；
         // 标号和正文之间照字体自己的字距再加一点
@@ -315,7 +326,7 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
         };
         let prev = fonts.main.text("‹")?;
         let next = fonts.main.text("›")?;
-        let arrow_w = prev.size.cx.max(next.size.cx) + s(12.0);
+        let arrow_w = prev.size.cx.max(next.size.cx) + s((2 * spacing.item_x).max(4) as f32);
         let paging = view.has_prev || view.has_next;
         let horizontal = view.panel == Panel::Normal && !view.vertical;
         if horizontal {
@@ -411,7 +422,7 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
             y += cap.size.cy;
         }
         out.width = width.max(s(40.0)) + 2 * pad;
-        out.height = y + pad;
+        out.height = y + pad_y;
         if let Some(div) = &mut out.sentence_divider {
             div.right = out.width - pad;
         }

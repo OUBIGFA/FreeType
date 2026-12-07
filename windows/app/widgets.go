@@ -29,6 +29,10 @@ const (
 	// 宠物预览舞台最高 280；窗口较矮时缩小，最低 160，见 mascotStageHeight。
 	mascotPreviewHeight    float32 = 280
 	mascotPreviewMinHeight float32 = 160
+	// 候选窗尺寸独立于设置页栅格，允许逐像素调整；与协议中的校验范围一致。
+	candidateWindowPaddingMin = 2
+	candidatePaddingMax       = 24
+	candidateItemPaddingYMax  = 16
 
 	// 小控件（按钮、输入框、导航项、键帽）与分组面板的圆角。
 	controlRadius float32 = 8

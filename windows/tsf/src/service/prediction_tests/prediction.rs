@@ -86,6 +86,17 @@ fn prediction_main_digits_preserve_key_ownership_and_candidate_geometry() {
                             config.predict_digits = true;
                             config.predict_digits_main_only = main_only;
                             config.autospace = autospace;
+                            config.numpad_digits = true;
+                        });
+                        let snapshot = match (autospace, previews) {
+                            (false, 0) => None,
+                            (false, _) => Some(""),
+                            (true, _) => Some("# 今天"),
+                        };
+                        // 格式编辑器的父文档快照可能滞后；可见联想页和真实光标仍未变化。
+                        let _parent = snapshot.map(|text| {
+                            editor.store.transitory.set(true);
+                            ParentDocument::new(editor, false, text)
                         });
                         let geometry = crate::ui::render_tests::candidate_geometry(
                             state.borrow().window.as_ref().unwrap(),
@@ -140,6 +151,42 @@ fn prediction_main_digits_preserve_key_ownership_and_candidate_geometry() {
                     });
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn prediction_digits_respect_disabled_selection_and_moved_caret() {
+    for digits in [false, true] {
+        for moved in [false, true] {
+            in_editor(|editor, state, sink| unsafe {
+                commit_prediction_configured(editor, &state, &sink, |config| {
+                    config.predict_digits = digits;
+                    config.predict_digits_main_only = true;
+                    config.autospace = false;
+                    config.numpad_digits = true;
+                });
+                if moved {
+                    editor.store.move_caret(0);
+                }
+                let selects = digits && !moved;
+                assert_eq!(
+                    sink.OnTestKeyDown(&editor.context, WPARAM(0x32), LPARAM(0))
+                        .unwrap()
+                        .as_bool(),
+                    selects
+                );
+                assert_eq!(
+                    sink.OnKeyDown(&editor.context, WPARAM(0x32), LPARAM(0))
+                        .unwrap()
+                        .as_bool(),
+                    selects
+                );
+                assert_eq!(
+                    String::from_utf16_lossy(&editor.store.text.borrow()),
+                    if selects { "今天天气" } else { "今天" }
+                );
+            });
         }
     }
 }

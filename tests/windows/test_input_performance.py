@@ -342,7 +342,8 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         config.update(hotkey_mode="ctrl+alt+k", hotkey_emoji="ctrl+shift+1",
                       hotkey_punct="ctrl+shift+period", hotkey_traditional="f8",
                       hotkey_english="alt+y", hotkey_radical="alt+u",
-                      symbol_input=True, symbol_input_double_press=True)
+                      symbol_input=True, symbol_input_double_press=True,
+                      candidate_spacing={"window_x": 4, "window_y": 4, "item_x": 3, "item_y": 1})
         self.call(admin, "set_config", config=config)
         (self.data / "dicts").mkdir(exist_ok=True)
         (self.data / "dicts/导出测试.txt").write_text(
