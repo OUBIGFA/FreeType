@@ -275,6 +275,8 @@ pub enum Request {
     /// 现在开着窗口的程序（设置里添加指定软件时挑）。
     ListApps,
     GetConfig,
+    /// 设置页按触发词列出日期、时间及五项以上的符号候选，包含已取消勾选的项。
+    GetCandidateOptions,
     /// Preview uses the same formatter as actual candidates and does not change settings.
     PreviewDateFormats {
         formats: Vec<String>,

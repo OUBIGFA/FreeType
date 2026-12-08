@@ -22,6 +22,16 @@ const WEEKDAYS: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
 pub const MAX_DATE_FORMATS: usize = 32;
 pub(crate) const DATE_HISTORY: &str = "datetime:date";
 
+pub const TIME_FORMATS: &[&str] = &[
+    "%H:%M",
+    "%H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d %H:%M:%S",
+    "%-H时%-M分",
+    "%Y年%-m月%-d日 %H:%M",
+];
+pub const WEEKDAY_FORMATS: &[&str] = &["星期{星期}", "周{星期}"];
+
 pub fn default_date_formats() -> Vec<String> {
     [
         "%Y年%-m月%-d日",
@@ -99,6 +109,25 @@ pub fn validate_date_formats(formats: &[String]) -> Result<(), String> {
 }
 
 impl crate::Engine {
+    /// 使用格式标识而非当天的结果，避免日期变化后用户勾选失效。
+    pub fn set_hidden_candidate_options(&self, formats: &[String]) {
+        *self.hidden_candidate_options.write().unwrap() = formats.iter().cloned().collect();
+    }
+
+    pub(crate) fn time_candidates(&self, key: &str, now: &LocalTime) -> Vec<String> {
+        let (kind, formats) = match normalize_key(key).as_str() {
+            "shijian" | "sj" | "time" => ("time", TIME_FORMATS),
+            "xingqi" => ("weekday", WEEKDAY_FORMATS),
+            _ => return Vec::new(),
+        };
+        let hidden = self.hidden_candidate_options.read().unwrap();
+        formats
+            .iter()
+            .filter(|f| !hidden.contains(&format!("{kind}:{f}")))
+            .filter_map(|f| format_date(f, now).ok())
+            .collect()
+    }
+
     pub fn set_date_formats(&self, formats: &[String]) -> Result<(), String> {
         validate_date_formats(formats)?;
         *self.date_formats.write().unwrap() = formats.to_vec();
@@ -112,9 +141,11 @@ impl crate::Engine {
 
     pub(crate) fn date_candidates(&self, now: &LocalTime) -> Vec<(String, String)> {
         let formats = self.date_formats.read().unwrap();
+        let hidden = self.hidden_candidate_options.read().unwrap();
         let history = self.code_choices.read().unwrap();
         let mut ranked: Vec<_> = formats
             .iter()
+            .filter(|f| !hidden.contains(&format!("date:{f}")))
             .map(|f| {
                 (
                     f,
@@ -176,10 +207,8 @@ pub fn candidates(key: &str, now: &LocalTime) -> Vec<String> {
         year: y,
         month: mo,
         day: d,
-        hour: h,
-        minute: mi,
-        second: s,
         weekday,
+        ..
     } = *now;
     let week = WEEKDAYS[(weekday % 7) as usize];
     match key.as_str() {
@@ -192,15 +221,14 @@ pub fn candidates(key: &str, now: &LocalTime) -> Vec<String> {
             format!("{mo}月{d}日"),
             format!("{y}年{mo}月{d}日 星期{week}"),
         ],
-        "shijian" | "sj" | "time" => vec![
-            format!("{h:02}:{mi:02}"),
-            format!("{h:02}:{mi:02}:{s:02}"),
-            format!("{y}-{mo:02}-{d:02} {h:02}:{mi:02}"),
-            format!("{y}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}"),
-            format!("{h}时{mi}分"),
-            format!("{y}年{mo}月{d}日 {h:02}:{mi:02}"),
-        ],
-        "xingqi" => vec![format!("星期{week}"), format!("周{week}")],
+        "shijian" | "sj" | "time" => TIME_FORMATS
+            .iter()
+            .filter_map(|f| format_date(f, now).ok())
+            .collect(),
+        "xingqi" => WEEKDAY_FORMATS
+            .iter()
+            .filter_map(|f| format_date(f, now).ok())
+            .collect(),
         _ => Vec::new(),
     }
 }

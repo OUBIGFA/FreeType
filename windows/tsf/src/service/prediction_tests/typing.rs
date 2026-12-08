@@ -2,6 +2,123 @@
 use super::*;
 
 #[test]
+fn queued_typing_does_not_overwrite_text_after_host_ends_composition() {
+    // A delayed preedit, cancellation, or commit all belong to the old composition.
+    for pending_key in [b'S', 0x1b, b' '] {
+        for select_text in [false, true] {
+            in_editor(|editor, state, keys| unsafe {
+                use_test_host(&state);
+                editor.store.app_insert("前文");
+                for key in b"CE" {
+                    assert!(keys
+                        .OnKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                        .unwrap()
+                        .as_bool());
+                }
+                editor.store.deny_sync_write.set(true);
+                editor.store.defer_write.set(true);
+                assert!(keys
+                    .OnKeyDown(&editor.context, WPARAM(pending_key as usize), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                super::super::richedit_tests::pump();
+                let pending = editor.store.pending_write.take().expect("queued input");
+                editor.store.defer_write.set(false);
+                editor.store.deny_sync_write.set(false);
+                let owner: ITfContextOwnerCompositionServices = editor.context.cast().unwrap();
+                owner
+                    .TerminateComposition(None::<&ITfCompositionView>)
+                    .unwrap();
+                let retained = String::from_utf16_lossy(&editor.store.text.borrow());
+                if select_text {
+                    // Host-side selection changes can arrive before the postponed lock.
+                    editor.store.selection.set(TS_SELECTION_ACP {
+                        acpStart: 0,
+                        acpEnd: retained.encode_utf16().count() as i32,
+                        ..Default::default()
+                    });
+                }
+                let selection = editor.store.selection.get();
+                editor
+                    .store
+                    .as_interface::<ITextStoreACP>()
+                    .RequestLock(pending)
+                    .unwrap()
+                    .ok()
+                    .unwrap();
+                super::super::richedit_tests::pump();
+                assert_eq!(
+                    String::from_utf16_lossy(&editor.store.text.borrow()),
+                    retained,
+                    "a terminated composition must not be revived by its queued write"
+                );
+                assert!(state.borrow().composition.is_none());
+                assert!(!state.borrow().window.as_ref().unwrap().visible());
+                assert_eq!(editor.store.selection.get().acpStart, selection.acpStart);
+                assert_eq!(editor.store.selection.get().acpEnd, selection.acpEnd);
+                editor
+                    .store
+                    .move_caret(retained.encode_utf16().count() as i32);
+                for key in b"CESHI " {
+                    assert!(keys
+                        .OnKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                        .unwrap()
+                        .as_bool());
+                }
+                assert_eq!(
+                    String::from_utf16_lossy(&editor.store.text.borrow()),
+                    format!("{retained} 测试"),
+                    "new input must work with the normal automatic space after Latin text"
+                );
+            });
+        }
+    }
+}
+
+#[test]
+fn queued_typing_keeps_commits_in_order_when_sync_writes_resume() {
+    in_editor(|editor, state, keys| unsafe {
+        use_test_host(&state);
+        editor.store.app_insert("前文");
+        for key in b"CESHI" {
+            assert!(keys
+                .OnKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                .unwrap()
+                .as_bool());
+        }
+        editor.store.deny_sync_write.set(true);
+        editor.store.defer_write.set(true);
+        assert!(keys
+            .OnKeyDown(&editor.context, WPARAM(b' ' as usize), LPARAM(0))
+            .unwrap()
+            .as_bool());
+        super::super::richedit_tests::pump();
+        let pending = editor.store.pending_write.take().expect("queued commit");
+        editor.store.defer_write.set(false);
+        editor.store.deny_sync_write.set(false);
+        for key in b"CESHI " {
+            assert!(keys
+                .OnKeyDown(&editor.context, WPARAM(*key as usize), LPARAM(0))
+                .unwrap()
+                .as_bool());
+        }
+        editor
+            .store
+            .as_interface::<ITextStoreACP>()
+            .RequestLock(pending)
+            .unwrap()
+            .ok()
+            .unwrap();
+        super::super::richedit_tests::pump();
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "前文测试测试"
+        );
+        assert!(state.borrow().composition.is_none());
+    });
+}
+
+#[test]
 fn host_requiring_async_edits_receives_ordinary_typing_and_commit() {
     in_editor(|editor, state, keys| unsafe {
         use_test_host(&state);

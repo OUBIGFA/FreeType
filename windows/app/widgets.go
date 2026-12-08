@@ -58,6 +58,8 @@ const (
 	dateFormatDialogWidth          float32 = 500
 	dateFormatEditorHeight         float32 = 160
 	dateFormatPreviewHeight        float32 = 80
+	candidateDateOptionWidth       float32 = 220
+	candidateSymbolOptionWidth     float32 = 64
 	dictionaryConversionWidth      float32 = 560
 	dictionaryConversionBodyHeight float32 = 260
 	confirmDialogWidth             float32 = 440

@@ -9,6 +9,31 @@ from test_update_handoff import ServerFixture
 class DateSymbolTests(ServerFixture, unittest.TestCase):
     copy_server = False
 
+    def test_candidate_choices_and_numbered_email_survive_restart(self):
+        with self.lexicon.open('a', encoding='utf-8') as file:
+            file.write('shi jian\t时间\t9000\nri qi\t日期\t9000\nxing qi\t星期\t9000\n')
+        process, connection = self.ready()
+        config = self.call(connection, 'get_config')['config']
+        rows = self.call(connection, 'get_candidate_options', )['candidate_options']
+        self.assertEqual(len(rows), 24)
+        hidden = [row['id'] for row in rows]
+        config.update(date_time=True, hidden_candidate_options=hidden)
+        self.call(connection, 'set_config', config=config)
+        for code, word in [('rq', '日期'), ('shijian', '时间')]:
+            frame = self.type(connection, code)
+            self.assertIn(word, frame['candidates'])
+            self.assertFalse(set(row['text'] for row in rows) & set(frame['candidates']))
+        frame = self.type(connection, 'aifreeorg@')
+        self.assertEqual(frame['labels'][:3], ['1','2','3'])
+        for preview in (True,False):
+            frame = self.call(connection, 'key', key={'keysym':ord('2'),'modifiers':0,'test':preview})['frame']
+        self.assertEqual(frame['commit'], 'aifreeorg@qq.com')
+        self.call(connection, 'shutdown')
+        process.wait(timeout=20)
+        _, connection = self.ready()
+        self.assertEqual(self.call(connection,'get_config')['config']['hidden_candidate_options'],hidden)
+        self.assertEqual(self.type(connection,'shijian')['candidates'][0],'时间')
+
     def ready(self):
         process = self.launch(self.server)
         connection = self.connect()

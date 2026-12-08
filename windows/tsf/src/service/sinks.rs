@@ -467,7 +467,13 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             // 输入法主动结束的旧编辑区，不能清掉已开始的下一次输入。
             return Ok(());
         }
-        self.state.borrow_mut().composition = None;
+        {
+            let mut state = self.state.borrow_mut();
+            state.composition = None;
+            // TSF can deliver an earlier asynchronous edit after this callback.
+            // Ending composition makes those writes stale even without a focus change.
+            state.edit_generation = state.edit_generation.wrapping_add(1);
+        }
         candidate_ui::end(&self.state);
         with_window(&self.state, |window| window.hide());
         if let Some(frame) = call(&self.state, &Request::Reset { commit: false }) {

@@ -107,6 +107,7 @@ type Config struct {
 	EmojiSuggest           bool     `json:"emoji_suggest"`
 	DateTime               bool     `json:"date_time"`
 	DateFormats            []string `json:"date_formats"`
+	HiddenCandidateOptions []string `json:"hidden_candidate_options"`
 	SymbolSuggest          bool     `json:"symbol_suggest"`
 	Calculator             bool     `json:"calculator"`
 	Toolbar                bool     `json:"toolbar"`
@@ -177,7 +178,7 @@ func defaultConfig() Config {
 		DefaultMode: "chinese", ModeScope: "global",
 		AppPresetRules: []AppPreset{}, VimModeApps: []string{},
 		QuickPhrases: true, EmojiSuggest: true, DateTime: true, Calculator: true, Toolbar: true, EmailCompletion: true, LongWordCompletion: true,
-		DateFormats: []string{"%Y年%-m月%-d日", "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d", "%-m月%-d日", "%Y年%-m月%-d日 星期{星期}"}, SymbolSuggest: true,
+		DateFormats: []string{"%Y年%-m月%-d日", "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d", "%-m月%-d日", "%Y年%-m月%-d日 星期{星期}"}, HiddenCandidateOptions: []string{}, SymbolSuggest: true,
 		PredictSpace: true, PredictDoubleSpace: true, PredictArrows: true, StatsRetention: 365,
 		HotkeyEmoji: "off", HotkeyToolbar: "off", HotkeyPunct: "off", HotkeyTraditional: "off", HotkeyMode: "off",
 		TrayIcon: true, HintOnToggle: true, HintPosition: "top-left", BarScale: 100, BarIconSize: 15, BarHideSeconds: 4, BarShadow: true, BarParts: 11,
@@ -341,6 +342,7 @@ type typingDay struct {
 
 // Response 是一条应答。
 type Response struct {
+	CandidateOptions     []CandidateOption       `json:"candidate_options,omitempty"`
 	DateFormatPreview    []string                `json:"date_format_preview,omitempty"`
 	Enhancement          *EnhancementStatus      `json:"enhancement,omitempty"`
 	DictionaryUpdate     *DictionaryUpdateStatus `json:"dictionary_update,omitempty"`

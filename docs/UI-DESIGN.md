@@ -435,6 +435,7 @@ components:
 - **弹窗**：使用 mygo 的 `Modal` 与统一的 `confirmDialog` / `confirmDialogBody`（不再使用 `ui.AlertDialog`）；`confirmDialogWidth` 440、`confirmDialogBodyMaxHeight` 280；标题 17 / 600（行高 1.4），正文次要文字（行高 1.5），按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。
 - **快捷键录入弹窗**：`shortcutDialogWidth` 480、`shortcutRecorderHeight` 最小高 64；非文字录入区接收组合键，确认后保存；预设选项和关闭继续保留。
 - **日期格式弹窗**：`dateFormatDialogWidth` 500、`dateFormatEditorHeight` 160、`dateFormatPreviewHeight` 80；输入区与预览区各自滚动，最小窗口和 150% 文字下保留操作按钮。
+- **辅助候选勾选**：沿用模糊音的 `settingGroup`、`subContent` 和可换行复选框；日期、时间分别展示当前格式示例，积分、括号按触发词展示符号；日期选项宽 `candidateDateOptionWidth` 220，符号选项宽 `candidateSymbolOptionWidth` 64，文字放大时同步缩放；直接在开关下展开，勾选后自动保存，不用弹窗、搜索、分页或单独保存按钮；默认全选，四项及以下的符号不增加选项
 - **词库转换弹窗**：`dictionaryConversionWidth` 560、`dictionaryConversionBodyHeight` 260；来源和格式放入可滚动正文，结果区限高 64 并滚动，操作按钮留在正文外；转换期间保留取消按钮。
 - **字体粗细**：在字体与字号之间列出所选字体已安装的直立款式。默认选常规；预览和候选窗使用同一款式。
 - **候选窗预览**：模仿真实候选窗，窗口圆角 8（Windows 11 `DWMWCP_ROUND`）、选中底色块圆角 4（`paint.rs`），不套用设置页令牌（`previewWindowRadius`、`previewItemRadius`）；预览窗保留一层淡阴影，模仿系统投影。预览舞台本身是一块普通面板。

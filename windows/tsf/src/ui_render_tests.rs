@@ -508,6 +508,114 @@ fn enhanced_first_choice_preserves_row_geometry_on_private_desktop() {
 }
 
 #[test]
+fn email_numbered_completion_keeps_native_geometry_and_click_targets() {
+    use freetype_protocol::{Key, Request};
+    use freetype_server::{host::Host, store::Store};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    let _desktop = PrivateDesktop::new();
+    let dir = std::env::temp_dir().join(format!("freetype-email-window-{}", std::process::id()));
+    let mut host = Host::new(Store::new(dir));
+    host.install_engine(Ok(wowtype_core::Engine::new(
+        std::sync::Arc::new(wowtype_core::MemoryLexicon::from_tsv_str("ni\t你\t1000\n").unwrap()),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
+    host.handle(
+        1,
+        Request::Hello {
+            session: true,
+            app: "email-window-test.exe".into(),
+        },
+    );
+    let instance = HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0);
+    let window = CandidateWindow::new(instance).unwrap();
+    for vertical in [false, true] {
+        let mut config = host.handle(1, Request::GetConfig).config.unwrap();
+        config.horizontal = !vertical;
+        config.page_size = 5;
+        config.autospace = false;
+        host.handle(1, Request::SetConfig { config });
+        host.handle(1, Request::Reset { commit: false });
+        window.hide();
+        let mut before = None;
+        for ch in "aifreeorg@".chars() {
+            let frame = host
+                .handle(
+                    1,
+                    Request::Key {
+                        key: Key {
+                            keysym: ch as u32,
+                            modifiers: 0,
+                            test: false,
+                        },
+                        before: None,
+                    },
+                )
+                .frame
+                .unwrap();
+            window.update(&frame, Some(rect(200, 200, 2, 20)));
+            let data = data_of(window.hwnd).unwrap();
+            let mut bounds = RECT::default();
+            unsafe {
+                GetWindowRect(window.hwnd, &mut bounds).unwrap();
+            }
+            let item = data.layout.items[0];
+            if ch != '@' {
+                before = Some((bounds.left, bounds.top, item.top, item.bottom - item.top));
+                continue;
+            }
+            assert_eq!(
+                (bounds.left, bounds.top, item.top, item.bottom - item.top),
+                before.unwrap()
+            );
+            assert!(frame.title.is_none() && frame.hint.is_none());
+            assert_eq!(frame.labels, ["1", "2", "3", "4", "5"]);
+            let items = data.layout.items.clone();
+            let (layout, pixels) = rendered(data.view.clone(), data.scale);
+            save_render(&format!("email-numbered-{vertical}"), &layout, &pixels);
+            window.update(&frame, Some(rect(200, 200, 2, 20)));
+            assert_eq!(data_of(window.hwnd).unwrap().layout.items, items);
+            let clicks = Rc::new(RefCell::new(Vec::new()));
+            let captured = clicks.clone();
+            set_click_handler(Some(Box::new(move |action| {
+                captured.borrow_mut().push(action)
+            })));
+            let area = items[1];
+            let position = LPARAM(
+                (((area.top + area.bottom) / 2) << 16 | ((area.left + area.right) / 2)) as isize,
+            );
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+                SendMessageW(window.hwnd, WM_LBUTTONDOWN, Some(WPARAM(0)), Some(position));
+                SendMessageW(window.hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(position));
+            }
+            assert_eq!(
+                *clicks.borrow(),
+                vec![Click::Candidate {
+                    action: CandidateAction::Select { index: 1 },
+                    revision: frame.page_revision
+                }]
+            );
+            let result = host
+                .handle(
+                    1,
+                    Request::Key {
+                        key: Key {
+                            keysym: '2' as u32,
+                            modifiers: 0,
+                            test: false,
+                        },
+                        before: None,
+                    },
+                )
+                .frame
+                .unwrap();
+            assert_eq!(result.commit.as_deref(), Some("aifreeorg@qq.com"));
+            set_click_handler(None);
+        }
+    }
+}
+
+#[test]
 fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
     use freetype_protocol::{Key, Request};
     use freetype_server::{host::Host, store::Store};

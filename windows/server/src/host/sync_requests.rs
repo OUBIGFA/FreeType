@@ -73,6 +73,13 @@ impl Host {
             return Some(Ok(job));
         }
         let job: Result<Job, String> = match request {
+            Request::GetCandidateOptions => {
+                let formats = self.config.date_formats.clone();
+                Ok(
+                    Box::new(move || Step::Reply(super::candidate_options::catalog(&formats)))
+                        as Job,
+                )
+            }
             Request::ExportSettings { path, parts } => {
                 let Some(engine) = self.engine.as_deref() else {
                     return Some(Err(Response::error("词库还在载入，请稍后再试")));

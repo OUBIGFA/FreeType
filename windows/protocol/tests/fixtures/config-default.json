@@ -66,6 +66,7 @@
   "fullwidth_punct": true,
   "fuzzy": false,
   "fuzzy_groups": 1991,
+  "hidden_candidate_options": [],
   "hint_on_focus": false,
   "hint_on_toggle": true,
   "hint_position": "top-left",

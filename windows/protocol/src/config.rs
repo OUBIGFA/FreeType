@@ -297,6 +297,8 @@ pub struct Config {
     pub date_time: bool,
     /// strftime templates; list order breaks ties between equally used formats.
     pub date_formats: Vec<String>,
+    /// 按类别和稳定标识隐藏辅助推荐；空列表保留全部，旧配置沿用默认行为。
+    pub hidden_candidate_options: Vec<String>,
     pub symbol_suggest: bool,
     /// V 模式计算器、数字转大写。
     pub calculator: bool,
@@ -460,6 +462,7 @@ impl Default for Config {
             .into_iter()
             .map(str::to_owned)
             .collect(),
+            hidden_candidate_options: Vec::new(),
             symbol_suggest: true,
             calculator: true,
             toolbar: true,

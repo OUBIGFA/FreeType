@@ -342,7 +342,8 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         config.update(hotkey_mode="ctrl+alt+k", hotkey_emoji="ctrl+shift+1",
                       hotkey_punct="ctrl+shift+period", hotkey_traditional="f8",
                       hotkey_english="alt+y", hotkey_radical="alt+u",
-                      symbol_input=True, symbol_input_double_press=True,
+                      symbol_input=True, symbol_input_double_press=True, autospace=False,
+                      hidden_candidate_options=["time:%H:%M:%S", "date:%Y/%m/%d", "symbol:积分:∰"],
                       candidate_spacing={"window_x": 4, "window_y": 4, "item_x": 3, "item_y": 1})
         self.call(admin, "set_config", config=config)
         (self.data / "dicts").mkdir(exist_ok=True)
@@ -361,6 +362,15 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
                 response = self.call(connection, "key", key=key)
                 samples.append((time.perf_counter() - started) * 1000)
             self.assertEqual(response["frame"]["commit"], "你好")
+            # 覆盖补全数字取词和辅助候选格式筛选，沿用同一个真实服务与后台导出。
+            for text, expected in [("aifreeorg@2", "aifreeorg@qq.com"), ("shijian1", "时间")]:
+                self.call(connection, "reset", commit=False)
+                for char in text:
+                    started = time.perf_counter()
+                    for preview in (True, False):
+                        response = self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": preview})
+                    samples.append((time.perf_counter() - started) * 1000)
+                self.assertEqual(response["frame"]["commit"], expected)
             return samples
 
         for _ in range(25):

@@ -171,6 +171,7 @@ impl<'e> Session<'e> {
                     .shuangpin
                     .then_some(engine.config().shuangpin_scheme),
                 self.config.page_size,
+                &engine.hidden_candidate_options.read().unwrap(),
             );
         }
         engine.apply_pins(input, &mut all);
@@ -206,7 +207,9 @@ impl<'e> Session<'e> {
                 })
                 .collect()
         } else {
-            crate::datetime::candidates(&key, &now)
+            self.engine
+                .unwrap()
+                .time_candidates(&key, &now)
                 .into_iter()
                 .map(|text| Candidate::plain(text, input.len()))
                 .collect()

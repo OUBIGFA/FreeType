@@ -977,7 +977,7 @@ fn at_sign_offers_mail_domains() {
     assert_eq!(frame.preedit, "@");
     assert_eq!(frame.candidates[0], "@");
     assert_eq!(frame.candidates[1], "@qq.com");
-    assert_eq!(frame.labels[0], "", "数字是正文，不标号");
+    assert_eq!(frame.labels[0], "1", "补全候选支持按序号选择");
     let frame = typing(&mut host, "g");
     assert_eq!(frame.candidates, vec!["@g", "@gmail.com"]);
     press(&mut host, keysym::RIGHT);
@@ -986,12 +986,42 @@ fn at_sign_offers_mail_domains() {
     typing(&mut host, "ni");
     let frame = press(&mut host, '@' as u32);
     assert_eq!(frame.preedit, "ni@");
-    let frame = typing(&mut host, "123");
+    press(&mut host, keysym::KP_0 + 1);
+    press(&mut host, keysym::KP_0 + 2);
+    let frame = press(&mut host, keysym::KP_0 + 3);
     assert_eq!(frame.preedit, "ni@123", "数字进编辑区");
     assert_eq!(
         press(&mut host, keysym::RETURN).commit.as_deref(),
         Some("ni@123")
     );
+    cleanup(&host);
+}
+
+#[test]
+fn email_digits_select_visible_candidates_and_keep_literal_digits_available() {
+    let mut host = host("email-digits");
+    configure(&mut host, |c| {
+        c.autospace = false;
+        c.page_size = 5;
+    });
+    let frame = typing(&mut host, "aifreeorg@");
+    assert_eq!(frame.labels, ["1", "2", "3", "4", "5"]);
+    assert_eq!(
+        press(&mut host, '2' as u32).commit.as_deref(),
+        Some("aifreeorg@qq.com")
+    );
+    typing(&mut host, "other@");
+    let page = press(&mut host, keysym::PAGE_DOWN);
+    assert_eq!(
+        press(&mut host, '2' as u32).commit.as_ref(),
+        page.candidates.get(1)
+    );
+    typing(&mut host, "other@");
+    assert_eq!(press(&mut host, keysym::KP_0 + 1).preedit, "other@1");
+    press(&mut host, keysym::ESCAPE);
+    let frame = typing(&mut host, "other@custom");
+    assert_eq!(frame.labels, [""]);
+    assert_eq!(press(&mut host, '2' as u32).preedit, "other@custom2");
     cleanup(&host);
 }
 

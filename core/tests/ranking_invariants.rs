@@ -172,12 +172,15 @@ fn real_lexicon_ranking_invariants() {
                 failures.push(format!("重复 {input}: {}", c.text));
             }
         }
-        let mut again = session(&engine);
-        type_input(&mut again, input);
-        let texts = |list: &[wowtype_core::session::Candidate]| {
+        // 学习热度按查询时间衰减，极近分数可能跨过 f32 舍入边界。
+        // Session 的 clock 只固定日期候选；排序重复性必须比较同一毫秒。
+        let at = wowtype_core::now_ms();
+        let ranked = engine.input_at(input, at);
+        let again = engine.input_at(input, at);
+        let texts = |list: &[wowtype_core::Candidate]| {
             list.iter().map(|c| c.text.clone()).collect::<Vec<_>>()
         };
-        if texts(&first) != texts(again.candidates()) {
+        if texts(&ranked) != texts(&again) {
             failures.push(format!("两次不同 {input}"));
         }
         let listed = words(&mut s, input);

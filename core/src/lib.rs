@@ -221,6 +221,7 @@ pub struct Engine {
     manual_pins: RwLock<session::ManualPins>,
     /// Date templates are shared by all sessions; writes happen only when settings change.
     date_formats: RwLock<Vec<String>>,
+    hidden_candidate_options: RwLock<std::collections::HashSet<String>>,
     symbol_suggest: std::sync::atomic::AtomicBool,
     /// 简繁字符映射表。
     converter: RwLock<Arc<Converter>>,
@@ -267,6 +268,7 @@ impl Engine {
             input_tools: OnceLock::new(),
             manual_pins: RwLock::new(session::ManualPins::new()),
             date_formats: RwLock::new(datetime::default_date_formats()),
+            hidden_candidate_options: RwLock::new(std::collections::HashSet::new()),
             symbol_suggest: std::sync::atomic::AtomicBool::new(true),
             converter: RwLock::new(Arc::new(Converter::new())),
             english: RwLock::new(Arc::new(std::collections::BTreeMap::new())),

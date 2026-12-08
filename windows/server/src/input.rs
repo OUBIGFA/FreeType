@@ -970,6 +970,23 @@ impl ClientState {
             // 组字时的组合键：吃掉
             return self.current(true, env);
         }
+        // 只有真正提供补全时才占用主键盘数字；小键盘仍可输入地址中的数字。
+        if key.modifiers & !(modifier::CAPS | modifier::NUMLOCK) == 0
+            && (0x30..=0x39).contains(&key.keysym)
+        {
+            let all = raw.candidates();
+            if all.len() > 1 {
+                let page = env.config.page_size.max(1) as usize;
+                let index = (key.keysym - 0x30 + 9) as usize % 10;
+                if index < page {
+                    if let Some(text) = all.get(raw.cursor / page * page + index) {
+                        let text = text.clone();
+                        return self.finish_raw(text, env);
+                    }
+                }
+                return self.current(true, env);
+            }
+        }
         match key.keysym {
             0x20 => {
                 let text = raw.current();
@@ -1177,7 +1194,15 @@ fn raw_frame(raw: &Raw, handled: bool, config: &Config) -> Frame {
         preedit_cursor: utf16_len(&raw.text),
         preedit: raw.text.clone(),
         // 原样输入仍使用普通候选窗；说明行会撑大窗口并把候选行向下推。
-        labels: vec![String::new(); candidates.len()],
+        labels: (0..candidates.len())
+            .map(|i| {
+                if all.len() > 1 {
+                    ((i + 1) % 10).to_string()
+                } else {
+                    String::new()
+                }
+            })
+            .collect(),
         candidates,
         cursor: Some(cursor - start),
         has_prev: start > 0,

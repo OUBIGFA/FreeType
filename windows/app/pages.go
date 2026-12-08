@@ -1132,6 +1132,9 @@ func (s *settings) featuresPage(c *ui.Context) {
 	if !s.loaded {
 		return
 	}
+	if s.config.DateTime || s.config.SymbolSuggest {
+		s.loadCandidateOptions()
+	}
 	changed := false
 	section(c, "工具栏与表情", func() {
 		changed = s.settingSwitch(c, "features/v + 空格打开工具栏", false, &s.config.Toolbar) || changed
@@ -1153,14 +1156,23 @@ func (s *settings) featuresPage(c *ui.Context) {
 		changed = s.settingSwitch(c, "features/邮箱、网址补全", false, &s.config.EmailCompletion) || changed
 		settingGroup(c, func() {
 			changed = s.settingSwitch(c, "features/日期时间", false, &s.config.DateTime) || changed
-		}, s.config.DateTime || s.showSetting("features/日期格式"), func() {
+		}, s.config.DateTime || s.showSetting("features/日期格式") || s.showSetting("features/显示的候选"), func() {
+			s.settingBlock(c, "features/显示的候选", func() {
+				changed = s.candidateOptionsControls(c, "datetime") || changed
+			})
 			s.settingSubRow(c, "features/日期格式", func() {
 				if ui.Button(c, "编辑格式").Clicked() {
 					s.openDateFormats()
 				}
 			})
 		})
-		changed = s.settingSwitch(c, "features/中文名称输入符号", false, &s.config.SymbolSuggest) || changed
+		settingGroup(c, func() {
+			changed = s.settingSwitch(c, "features/中文名称输入符号", false, &s.config.SymbolSuggest) || changed
+		}, s.config.SymbolSuggest || s.showSetting("features/符号候选"), func() {
+			s.settingBlock(c, "features/符号候选", func() {
+				changed = s.candidateOptionsControls(c, "symbol") || changed
+			})
+		})
 		changed = s.settingSwitch(c, "features/V 模式：计算与数字大写", false, &s.config.Calculator) || changed
 		changed = s.settingSwitch(c, "features/快捷短语混入候选", false, &s.config.QuickPhrases) || changed
 		changed = s.settingSwitch(c, "features/输出繁体", false, &s.config.Traditional) || changed

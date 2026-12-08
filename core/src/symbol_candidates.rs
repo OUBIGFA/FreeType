@@ -148,10 +148,18 @@ fn parse_entries(text: &'static str) -> Vec<SymbolEntry> {
         .collect()
 }
 
-/// 表里的全部行，供数据检查用；真词库探针直接读 TSV。
+/// 表里的全部行，供数据检查使用。
 #[cfg(test)]
 pub fn symbol_entries() -> &'static [SymbolEntry] {
     &table().entries
+}
+
+/// 五种及以上的写法才需要收拢；四种及以下保持原样，避免把设置页变成符号库。
+pub fn crowded_entries() -> impl Iterator<Item = &'static SymbolEntry> {
+    table()
+        .entries
+        .iter()
+        .filter(|entry| entry.symbols().count() > 4)
 }
 
 /// 名称怎么命中的，决定行的位置。
@@ -277,11 +285,20 @@ pub(crate) fn insert(
     input: &str,
     scheme: Option<crate::shuangpin::Scheme>,
     page_size: usize,
+    hidden: &HashSet<String>,
 ) {
     use crate::session::{Candidate, CandidateKind};
     let rows = query_mixed_symbols(input, scheme);
     let mut placed = Vec::new();
     for row in rows {
+        // 选择属于触发词；共享同一符号的其他名称不受影响。
+        if row
+            .anchors
+            .iter()
+            .all(|name| hidden.contains(&format!("symbol:{name}:{}", row.text)))
+        {
+            continue;
+        }
         let anchor = all
             .iter()
             .position(|c| c.consumed == input.len() && row.anchors.iter().any(|a| *a == c.text));
@@ -373,7 +390,7 @@ mod tests {
                 ..Candidate::default()
             })
             .to_vec();
-        insert(&mut words, "budengyu", None, 3);
+        insert(&mut words, "budengyu", None, 3, &HashSet::new());
         assert_eq!(
             words.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
             ["不等于", "≠", "不等于不", "不等"]
@@ -392,7 +409,7 @@ mod tests {
                 ..Candidate::default()
             })
             .collect();
-        insert(&mut candidates, "jia", None, 7);
+        insert(&mut candidates, "jia", None, 7, &HashSet::new());
         assert_eq!(
             candidates
                 .iter()
@@ -407,7 +424,7 @@ mod tests {
             consumed: 3,
             ..Candidate::default()
         }];
-        insert(&mut no_anchor, "jia", None, 7);
+        insert(&mut no_anchor, "jia", None, 7, &HashSet::new());
         assert_eq!(no_anchor.len(), 1);
     }
 }

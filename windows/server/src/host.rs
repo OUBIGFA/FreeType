@@ -157,6 +157,7 @@ fn configure_engine(engine: &mut Engine, config: &Config) {
         crate::log(&format!("日期格式未应用：{error}"));
     }
     engine.set_symbol_suggest(config.symbol_suggest);
+    engine.set_hidden_candidate_options(&config.hidden_candidate_options);
     engine.set_max_candidates(MAX_CANDIDATES);
     engine.set_fuzzy(config.fuzzy);
     engine.set_fuzzy_groups(config.fuzzy_groups);
@@ -505,6 +506,7 @@ mod input_requests;
 mod modes;
 mod settings_requests;
 use settings_requests::*;
+mod candidate_options;
 mod data_requests;
 mod requests;
 mod sync_requests;

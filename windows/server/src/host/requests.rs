@@ -284,6 +284,7 @@ impl Host {
                 ..Response::ok()
             },
             Request::GetConfig => self.config_response(),
+            request @ Request::GetCandidateOptions => self.run_inline(&request),
             Request::PreviewDateFormats { formats } => {
                 let preview =
                     wowtype_core::datetime::validate_date_formats(&formats).and_then(|()| {

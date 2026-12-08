@@ -405,6 +405,7 @@ pub(super) fn apply(
     }
     let entered = Rc::new(std::cell::Cell::new(false));
     let generation = state.borrow().generation;
+    let edit_generation = state.borrow().edit_generation;
     let submit = |flags, show: bool| {
         let (state2, context2, frame2) = (state.clone(), context.clone(), shared.clone());
         let ran = entered.clone();
@@ -414,6 +415,7 @@ pub(super) fn apply(
             // revive its composition after switching fields or deactivating.
             let current = state2.borrow();
             if current.generation != generation
+                || current.edit_generation != edit_generation
                 || !current
                     .context
                     .as_ref()
@@ -450,7 +452,10 @@ pub(super) fn apply(
         queued = true;
         result = submit(TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, true);
     }
-    if !queued && state.borrow().generation == generation {
+    if !queued
+        && state.borrow().generation == generation
+        && state.borrow().edit_generation == edit_generation
+    {
         show_window(state, &shared);
     }
     if let Err(error) = result {

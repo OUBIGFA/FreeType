@@ -128,6 +128,8 @@ struct State {
     candidate_ui: Option<Rc<candidate_ui::Session>>,
     /// 激活代次：停用后排队中的编辑会话不能继续操作文档或报告旧焦点。
     generation: u64,
+    /// 宿主终止组字后，旧编辑请求即使仍属于同一输入框也不得恢复组字或覆盖选区。
+    edit_generation: u64,
     thread_mgr: Option<ITfThreadMgr>,
     client_id: u32,
     thread_sink_cookie: Option<u32>,
@@ -235,6 +237,7 @@ impl TextService {
                 activation_flags: 0,
                 candidate_ui: None,
                 generation: 0,
+                edit_generation: 0,
                 thread_mgr: None,
                 client_id: 0,
                 thread_sink_cookie: None,

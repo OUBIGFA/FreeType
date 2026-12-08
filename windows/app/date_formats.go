@@ -52,6 +52,8 @@ func (s *settings) submitDateFormats(save bool) {
 						return
 					}
 					s.dateFormatsOpen = false
+					s.candidateOptionsLoaded = false
+					s.candidateOptionsError = ""
 				})
 			}
 		}

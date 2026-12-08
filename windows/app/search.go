@@ -109,6 +109,8 @@ var settingsItems = []settingItem{
 	{"features/邮箱、网址补全", "邮箱、网址补全", "输入 @ 显示 @qq.com、@gmail.com 等后缀；输入 gmail. 或 www.xxx. 显示 .com 等结尾", "智能输入", ""},
 	{"features/日期时间", "日期时间", "输入 riqi、shijian、xingqi 获取日期、时间和星期；也可使用 rq、sj", "智能输入", ""},
 	{"features/日期格式", "日期格式", "输入 rq 使用；选用次数多的格式靠前，次数相同时按列表顺序", "智能输入", "自定义 年月日"},
+	{"features/显示的候选", "显示的候选", "勾选日期和时间的写法；默认全部选中", "智能输入", "日期时间 格式 自定义 勾选"},
+	{"features/符号候选", "符号候选", "选择积分、括号等词触发的多种符号写法；默认全部选中", "智能输入", "积分 括号 自定义 勾选"},
 	{"features/中文名称输入符号", "中文名称输入符号", "输入符号名称的拼音获取符号，如大于号、平方米；使用内置符号词库", "智能输入", "数学 单位 箭头"},
 	{"features/V 模式：计算与数字大写", "V 模式：计算与数字大写", "用 v 开头计算或转换数字大写；双拼使用大写 V；例如 v1+2*3 → 7", "智能输入", "双拼 大写 V 计算器"},
 	{"features/快捷短语混入候选", "快捷短语候选", "输入完整编码后，将对应的快捷短语放在候选前面", "智能输入", ""},
@@ -352,9 +354,13 @@ func (s *settings) unavailableReason(id string) string {
 		if !s.config.VoiceMouseHold {
 			return "请先开启鼠标长按"
 		}
-	case "features/日期格式":
+	case "features/显示的候选", "features/日期格式":
 		if !s.config.DateTime {
 			return "请先开启日期时间"
+		}
+	case "features/符号候选":
+		if !s.config.SymbolSuggest {
+			return "请先开启中文名称输入符号"
 		}
 	case "typing/双拼方案":
 		if !s.config.Shuangpin {

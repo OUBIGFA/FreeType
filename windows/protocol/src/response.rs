@@ -58,8 +58,17 @@ pub struct BrandIcon {
 }
 
 /// 应答。成功时按请求种类填 `frame`、`status`、`config` 等之一。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CandidateOption {
+    pub id: String,
+    pub group: String,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Response {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_options: Option<Vec<CandidateOption>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_format_preview: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

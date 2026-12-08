@@ -540,6 +540,6 @@ use frame::*;
 pub use frame::{Frame, PairEdit, Panel, SentenceBlock, SentenceView};
 mod response;
 pub use response::{
-    decode, encode, BrandIcon, CandidateDiagnostics, DictionaryUpdateStatus, EnhancementStatus,
-    ImportReport, Response, Status,
+    decode, encode, BrandIcon, CandidateDiagnostics, CandidateOption, DictionaryUpdateStatus,
+    EnhancementStatus, ImportReport, Response, Status,
 };

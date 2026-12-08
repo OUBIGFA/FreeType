@@ -30,6 +30,10 @@ type settings struct {
 	shortcutTarget, shortcutDraft, shortcutError          string
 	dateFormatsOpen, dateFormatsBusy                      bool
 	dateFormatsText, dateFormatsError, dateFormatsPreview string
+	candidateOptionsLoaded, candidateOptionsBusy          bool
+	candidateOptionsError                                 string
+	candidateOptions                                      []CandidateOption
+	candidateOptionsFormats                               []string
 	models                                                [2]modelView
 	enhancementBusy, enhancementRefreshing                bool
 	enhancementChecked                                    time.Time
@@ -321,6 +325,7 @@ func (s *settings) saveConfigResult(finished func(error)) {
 	c := s.config
 	c.AppPresetRules = slices.Clone(c.AppPresetRules)
 	c.DateFormats = slices.Clone(c.DateFormats)
+	c.HiddenCandidateOptions = slices.Clone(c.HiddenCandidateOptions)
 	s.configRevision++
 	revision := s.configRevision
 	previous := s.configSaveTail
