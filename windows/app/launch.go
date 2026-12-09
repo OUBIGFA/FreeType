@@ -45,6 +45,10 @@ func (a *app) handleLaunch(args []string) {
 		mygo.RunOnMain(func() { a.openSettingsPage("mascot") })
 		return
 	}
+	if slices.Contains(args, "--sync-mascot-state") {
+		mygo.RunOnMain(func() { a.syncMascotStateFromDisk(nil) })
+		return
+	}
 	go func() {
 		show, err := shouldOpenSettings(args, a.client)
 		if err != nil {

@@ -337,6 +337,34 @@ func (a *app) applyMascotSettings(next mascot.Settings) {
 	}
 }
 
+// syncMascotStateFromDisk reconciles tray items and an open settings window
+// after the mascot subprocess disables itself from the desktop.
+func (a *app) syncMascotStateFromDisk(status *mascot.RuntimeStatus) {
+	if a.mascot == nil {
+		return
+	}
+	latest := mascot.LoadSettings(a.mascot.DataDir())
+	if a.mascotEnabled != latest.Enabled || a.mascotLanguage != latest.Language {
+		a.mascotEnabled = latest.Enabled
+		a.mascotLanguage = latest.Language
+		if a.tray != nil {
+			a.tray.SetMenu(a.trayMenu())
+		}
+	}
+	if a.settings != nil && a.win != nil {
+		st := a.settings
+		current := a.mascot.Status()
+		if status != nil {
+			current = *status
+		}
+		a.win.Update(func() {
+			st.mascotStatus = current
+			st.mascotSettings = latest
+			st.mascotSavedSettings = latest
+		})
+	}
+}
+
 // runMascotCLI handles dedicated --mascot and --mascot-mcp subprocess invocations
 // before the main settings/tray single-instance lock is acquired.
 func runMascotCLI(args []string) (handled bool, err error) {
@@ -384,6 +412,11 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	// Notification-only launch from an elevated mascot process; if no main
+	// instance is running there is nothing to refresh.
+	if slices.Contains(args, "--sync-mascot-state") {
+		return
+	}
 	client, err := newPipeClient()
 	if err != nil {
 		log.Fatal(err)
@@ -395,12 +428,8 @@ func main() {
 		if mascotClosing.Load() {
 			return
 		}
-		mygo.RunOnMain(func() {
-			if a.settings != nil && a.win != nil {
-				st := a.settings
-				a.win.Update(func() { st.mascotStatus = status })
-			}
-		})
+		s := status
+		mygo.RunOnMain(func() { a.syncMascotStateFromDisk(&s) })
 	})
 	initialMascot := mascot.LoadSettings(a.mascot.DataDir())
 	a.mascotEnabled = initialMascot.Enabled

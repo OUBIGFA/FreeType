@@ -130,6 +130,7 @@ func RunProcess(opts RunOptions) error {
 			})
 		})
 	}
+	host.onShutdown = shutdown
 
 	mygo.App.WhenReady(func() {
 		host.createMainWindow()
@@ -258,6 +259,7 @@ type mascotHost struct {
 	hwnd             atomic.Uintptr
 	isVisible        atomic.Bool
 	dragging         atomic.Bool
+	menuOpen         atomic.Bool
 	candidate        atomic.Uintptr
 	following        atomic.Bool
 	followAnchor     PlacementRect
@@ -273,6 +275,9 @@ type mascotHost struct {
 	placementChanged chan struct{}
 	rendererReady    atomic.Bool
 	rendererError    error
+	onShutdown       func()
+	onOpenSettings   func()
+	onPopupMenu      func(*mygo.Menu)
 	// Mouse state last given to the window; read and written on the main thread.
 	inputApplied, inputIgnored bool
 	inputRects                 []mygo.Rectangle
@@ -320,7 +325,7 @@ func (h *mascotHost) createMainWindow() {
 		return
 	}
 	h.native.OnDrag = h.StartDrag
-	h.native.OnSettings = h.OpenSettings
+	h.native.OnRightClick = h.HandleRightClick
 	h.native.OnState = func(state string) {
 		if h.sound != nil {
 			h.sound.update(state, h.GetSettings())
@@ -499,7 +504,7 @@ func (h *mascotHost) watchZOrderLoop(stopCh <-chan struct{}) {
 		case <-stopCh:
 			return
 		case <-ticker.C:
-			if !h.isVisible.Load() || h.dragging.Load() || inputWindowVisible() || settingsWindowForeground() {
+			if !h.isVisible.Load() || h.dragging.Load() || h.menuOpen.Load() || inputWindowVisible() || settingsWindowForeground() {
 				continue
 			}
 			h.mu.Lock()
@@ -712,12 +717,115 @@ func (h *mascotHost) StartDrag() {
 }
 
 func (h *mascotHost) OpenSettings() {
+	if h.onOpenSettings != nil {
+		h.onOpenSettings()
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
 	cmd := exec.Command(exe, "--open-mascot-settings")
 	_ = cmd.Start()
+}
+
+// isResident reports whether the mascot is currently resting on the desktop
+// rather than following the candidate window during typing.
+func (h *mascotHost) isResident() bool {
+	s := h.GetSettings()
+	return s.DisplayMode != "candidate" && !h.following.Load()
+}
+
+// HandleRightClick applies the configured right-click action while resident;
+// candidate-following state ignores right-click so typing is never interrupted.
+func (h *mascotHost) HandleRightClick() {
+	if !h.isResident() {
+		return
+	}
+	switch h.GetSettings().RightClickAction {
+	case RightClickMenu:
+		// Defer the modal TrackPopupMenuEx loop out of WM_RBUTTONUP.
+		go mygo.RunOnMain(h.ShowContextMenu)
+	case RightClickHide:
+		go h.DisableAndClose()
+	default:
+		h.OpenSettings()
+	}
+}
+
+func popupLanguage(language string) string {
+	if language == "auto" || language == "" {
+		locale, _, _ := kernel32.NewProc("GetUserDefaultUILanguage").Call()
+		switch locale {
+		case 0x0804, 0x1004:
+			return "zh-cn"
+		case 0x0404, 0x0c04, 0x1404:
+			return "zh-tw"
+		default:
+			return "en"
+		}
+	}
+	return strings.ToLower(language)
+}
+
+func mascotPopupLabels(language string) (settingsLabel, hideLabel string) {
+	lang := popupLanguage(language)
+	if strings.HasPrefix(lang, "zh") {
+		if strings.Contains(lang, "hant") || strings.Contains(lang, "tw") || strings.Contains(lang, "hk") {
+			return "設定", "隱藏"
+		}
+		return "设置", "隐藏"
+	}
+	return "Settings", "Hide"
+}
+
+func (h *mascotHost) contextMenu() *mygo.Menu {
+	settingsLabel, hideLabel := mascotPopupLabels(h.GetSettings().Language)
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: settingsLabel, Click: func(*mygo.MenuItem, *mygo.Window) { h.OpenSettings() }},
+		{Label: hideLabel, Click: func(*mygo.MenuItem, *mygo.Window) { go h.DisableAndClose() }},
+	})
+}
+
+// ShowContextMenu pops up the resident mascot context menu at the cursor.
+func (h *mascotHost) ShowContextMenu() {
+	if !h.isResident() || !h.isVisible.Load() {
+		return
+	}
+	if !h.menuOpen.CompareAndSwap(false, true) {
+		return
+	}
+	defer h.menuOpen.Store(false)
+	menu := h.contextMenu()
+	if h.onPopupMenu != nil {
+		h.onPopupMenu(menu)
+		return
+	}
+	menu.Popup(nil)
+}
+
+// DisableAndClose persists Enabled=false and shuts down the mascot subprocess.
+func (h *mascotHost) DisableAndClose() {
+	updated, err := UpdateSettings(h.dataDir, func(next *Settings) {
+		next.Enabled = false
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	h.mu.Lock()
+	h.settings = updated
+	h.lastSettingsT = readFileStamp(SettingsPath(h.dataDir))
+	runAsAdmin := updated.RunAsAdmin
+	h.mu.Unlock()
+	if runAsAdmin {
+		if exe, err := os.Executable(); err == nil {
+			_ = exec.Command(exe, "--sync-mascot-state").Start()
+		}
+	}
+	if h.onShutdown != nil {
+		h.onShutdown()
+	}
 }
 
 func (h *mascotHost) ShowReminderBubble(text string) {

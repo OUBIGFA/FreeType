@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/audio"
 )
@@ -260,5 +261,124 @@ func TestMCPSnippetsAndNativeAssets(t *testing.T) {
 	}
 	if _, err := os.Stat(SettingsPath(customDir)); !os.IsNotExist(err) {
 		t.Fatalf("DefaultDataDir should not create files eagerly")
+	}
+}
+
+func TestRightClickActionDefaultsSanitizeAndBehavior(t *testing.T) {
+	defaults := DefaultSettings()
+	if defaults.RightClickAction != RightClickSettings {
+		t.Fatalf("default RightClickAction = %q, want %q", defaults.RightClickAction, RightClickSettings)
+	}
+	dirty := defaults
+	dirty.RightClickAction = "invalid"
+	if got := dirty.Sanitized().RightClickAction; got != RightClickSettings {
+		t.Fatalf("Sanitized unknown RightClickAction = %q, want %q", got, RightClickSettings)
+	}
+
+	for _, lang := range []struct {
+		code, wantSettings, wantHide string
+	}{
+		{"zh-CN", "设置", "隐藏"},
+		{"zh-TW", "設定", "隱藏"},
+		{"en", "Settings", "Hide"},
+	} {
+		gotSettings, gotHide := mascotPopupLabels(lang.code)
+		if gotSettings != lang.wantSettings || gotHide != lang.wantHide {
+			t.Errorf("mascotPopupLabels(%q) = (%q, %q), want (%q, %q)", lang.code, gotSettings, gotHide, lang.wantSettings, lang.wantHide)
+		}
+	}
+
+	dir := t.TempDir()
+	s := DefaultSettings()
+	s.Enabled = true
+	s.DisplayMode = "resident"
+	s.Language = "zh-CN"
+	if err := SaveSettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+
+	host := newMascotHost(dir)
+	host.isVisible.Store(true)
+	var opened, shutDown int
+	openedCh := make(chan struct{}, 4)
+	shutDownCh := make(chan struct{}, 4)
+	host.onOpenSettings = func() {
+		opened++
+		openedCh <- struct{}{}
+	}
+	host.onShutdown = func() {
+		shutDown++
+		shutDownCh <- struct{}{}
+	}
+
+	// Default "settings": right-click opens settings directly without closing.
+	host.HandleRightClick()
+	if opened != 1 || shutDown != 0 || !LoadSettings(dir).Enabled {
+		t.Fatalf("settings mode failed: opened=%d shutDown=%d enabled=%v", opened, shutDown, LoadSettings(dir).Enabled)
+	}
+
+	// Following candidate: right-click must be ignored in all actions.
+	host.following.Store(true)
+	host.mu.Lock()
+	host.settings.RightClickAction = RightClickHide
+	host.mu.Unlock()
+	host.HandleRightClick()
+	if !LoadSettings(dir).Enabled || shutDown != 0 {
+		t.Fatal("right-click must be ignored while following candidate")
+	}
+	host.following.Store(false)
+
+	// Candidate-only mode is never resident.
+	host.mu.Lock()
+	host.settings.DisplayMode = "candidate"
+	host.mu.Unlock()
+	host.HandleRightClick()
+	if !LoadSettings(dir).Enabled || shutDown != 0 {
+		t.Fatal("candidate-only mode must not treat mascot as resident")
+	}
+
+	// Resident "hide": persists Enabled=false and triggers shutdown.
+	host.mu.Lock()
+	host.settings.DisplayMode = "resident"
+	host.settings.RightClickAction = RightClickHide
+	host.mu.Unlock()
+	host.HandleRightClick()
+	select {
+	case <-shutDownCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("hide mode did not shut down mascot")
+	}
+	if LoadSettings(dir).Enabled {
+		t.Fatal("hide mode must persist Enabled=false")
+	}
+
+	// Resident "menu": builds 设置 and 隐藏 items and invokes both actions cleanly.
+	s.Enabled = true
+	s.RightClickAction = RightClickMenu
+	if err := SaveSettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	host = newMascotHost(dir)
+	host.isVisible.Store(true)
+	host.onOpenSettings = func() { openedCh <- struct{}{} }
+	host.onShutdown = func() { shutDownCh <- struct{}{} }
+	items := host.contextMenu().Items()
+	if len(items) != 2 || items[0].Label != "设置" || items[1].Label != "隐藏" {
+		t.Fatalf("unexpected context menu items: %+v", items)
+	}
+	items[0].Click(items[0], nil)
+	select {
+	case <-openedCh:
+	case <-time.After(time.Second):
+		t.Fatal("menu 设置 item did not open settings")
+	}
+	items[1].Click(items[1], nil)
+	select {
+	case <-shutDownCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("menu 隐藏 item did not close mascot")
+	}
+	if LoadSettings(dir).Enabled {
+		t.Fatal("menu 隐藏 item must persist Enabled=false")
 	}
 }

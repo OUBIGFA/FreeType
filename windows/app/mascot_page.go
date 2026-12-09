@@ -109,6 +109,7 @@ func (s *settings) activeCustomCatIndex() int {
 }
 
 func (s *settings) resetMascotPosition(follow bool) {
+	previous := s.mascotSettings
 	updated, err := mascot.UpdateSettings(s.mascotDir(), func(next *mascot.Settings) {
 		if follow {
 			defaults := mascot.DefaultSettings()
@@ -126,6 +127,29 @@ func (s *settings) resetMascotPosition(follow bool) {
 	if s.onMascotChanged != nil {
 		s.onMascotChanged(updated)
 	}
+	label := "已重置宠物位置到右下角"
+	if follow {
+		label = "已重置跟随位置"
+	}
+	s.setUndo(label, func() {
+		restored, undoErr := mascot.UpdateSettings(s.mascotDir(), func(next *mascot.Settings) {
+			if follow {
+				next.FollowCorner, next.FollowDistance = previous.FollowCorner, previous.FollowDistance
+				next.FollowOffsetX, next.FollowOffsetY = previous.FollowOffsetX, previous.FollowOffsetY
+			} else {
+				next.X, next.Y = previous.X, previous.Y
+			}
+		})
+		if undoErr != nil {
+			s.notice = "恢复宠物位置失败：" + undoErr.Error()
+			return
+		}
+		s.mascotSettings, s.mascotSavedSettings = restored, restored
+		if s.onMascotChanged != nil {
+			s.onMascotChanged(restored)
+		}
+		s.notice = "已恢复原宠物位置"
+	})
 }
 
 func (s *settings) saveCustomCat(cat mascot.CustomCat, activate bool) {
@@ -168,7 +192,6 @@ func (s *settings) mascotPage(c *ui.Context) {
 				if ui.Button(c, s.mascotText("回到右下角")).Clicked() {
 					s.resetMascotPosition(false)
 					next = s.mascotSettings
-					s.notice = "已重置宠物位置到右下角"
 				}
 			})
 		})
@@ -185,6 +208,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 				changed = true
 			}
 		})
+		residentRightClick := next.DisplayMode != "candidate" || s.showSetting("mascot/常驻右键操作")
 		following := next.DisplayMode != "resident" || s.showSetting("mascot/候选窗方位") || s.showSetting("mascot/初始距离") || s.showSetting("mascot/跟随位置") || s.showSetting("mascot/消失后等待")
 		settingGroup(c, func() {
 			s.settingRow(c, "mascot/显示模式", func() {
@@ -192,33 +216,50 @@ func (s *settings) mascotPage(c *ui.Context) {
 					changed = true
 				}
 			})
-		}, following, func() {
-			s.settingSubRow(c, "mascot/候选窗方位", func() {
-				if choose(c, s.mascotText("候选窗方位"), s.mascotChoices([]choice{{"tail", "候选窗尾部"}, {"top-left", "左上角"}, {"top-right", "右上角"}, {"bottom-left", "左下角"}, {"bottom-right", "右下角"}}), &next.FollowCorner, 160) {
-					next.FollowOffsetX, next.FollowOffsetY = 0, 0
-					changed = true
-				}
-			})
-			s.settingSubRow(c, "mascot/初始距离", func() {
-				gap := float64(next.FollowDistance)
-				if ui.NumberInput(c, &gap, 0, 240, 1).Label(s.mascotText("初始距离")).Width(120).Changed() {
-					next.FollowDistance = int(gap)
-					changed = true
-				}
-			})
-			s.settingSubRow(c, "mascot/跟随位置", func() {
-				if ui.Button(c, s.mascotText("重置跟随位置")).Clicked() {
-					s.resetMascotPosition(true)
-					next = s.mascotSettings
-				}
-			})
-			s.settingSubRow(c, "mascot/消失后等待", func() {
-				delay := float64(next.FollowDelayMS) / 1000
-				if ui.NumberInput(c, &delay, 0, 60, 0.1).Label(s.mascotText("消失后等待（秒）")).Width(120).Changed() {
-					next.FollowDelayMS = int(math.Round(delay * 1000))
-					changed = true
-				}
-			})
+		}, residentRightClick || following, func() {
+			if residentRightClick {
+				s.settingSubRow(c, "mascot/常驻右键操作", func() {
+					action := 0
+					switch next.RightClickAction {
+					case mascot.RightClickHide:
+						action = 1
+					case mascot.RightClickMenu:
+						action = 2
+					}
+					if ui.Segmented(c, &action, s.mascotText("打开设置"), s.mascotText("直接隐藏"), s.mascotText("弹出菜单")).Label(s.mascotText("常驻右键操作")).Changed() {
+						next.RightClickAction = [...]string{mascot.RightClickSettings, mascot.RightClickHide, mascot.RightClickMenu}[action]
+						changed = true
+					}
+				})
+			}
+			if following {
+				s.settingSubRow(c, "mascot/候选窗方位", func() {
+					if choose(c, s.mascotText("候选窗方位"), s.mascotChoices([]choice{{"tail", "候选窗尾部"}, {"top-left", "左上角"}, {"top-right", "右上角"}, {"bottom-left", "左下角"}, {"bottom-right", "右下角"}}), &next.FollowCorner, 160) {
+						next.FollowOffsetX, next.FollowOffsetY = 0, 0
+						changed = true
+					}
+				})
+				s.settingSubRow(c, "mascot/初始距离", func() {
+					gap := float64(next.FollowDistance)
+					if ui.NumberInput(c, &gap, 0, 240, 1).Label(s.mascotText("初始距离")).Width(120).Changed() {
+						next.FollowDistance = int(gap)
+						changed = true
+					}
+				})
+				s.settingSubRow(c, "mascot/跟随位置", func() {
+					if ui.Button(c, s.mascotText("重置跟随位置")).Clicked() {
+						s.resetMascotPosition(true)
+						next = s.mascotSettings
+					}
+				})
+				s.settingSubRow(c, "mascot/消失后等待", func() {
+					delay := float64(next.FollowDelayMS) / 1000
+					if ui.NumberInput(c, &delay, 0, 60, 0.1).Label(s.mascotText("消失后等待（秒）")).Width(120).Changed() {
+						next.FollowDelayMS = int(math.Round(delay * 1000))
+						changed = true
+					}
+				})
+			}
 		})
 		if changed {
 			s.saveMascotSettings(next)
@@ -287,18 +328,24 @@ func (s *settings) mascotPage(c *ui.Context) {
 			})
 
 			s.settingRow(c, "mascot/导入毛色码", func() {
+				importCoatCode := func() {
+					if strings.TrimSpace(s.mascotCoatCodeDraft) == "" {
+						return
+					}
+					cat, err := mascot.ParseCoatCode(s.mascotCoatCodeDraft)
+					if err != nil {
+						s.notice = err.Error()
+						return
+					}
+					s.mascotCoatCodeDraft = ""
+					s.saveCustomCat(cat, true)
+					next = s.mascotSettings
+					s.notice = "已导入并切换到「" + cat.Name + "」"
+				}
 				ui.Row(c).Gap(space2).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.TextInput(c, &s.mascotCoatCodeDraft).Placeholder(s.mascotText("粘贴毛色码 JSON")).Label("毛色码").Width(240)
+					ui.TextInput(c, &s.mascotCoatCodeDraft).Placeholder(s.mascotText("粘贴毛色码 JSON")).Label("毛色码").Width(240).OnSubmit(importCoatCode)
 					if ui.Button(c, s.mascotText("导入")).Disabled(strings.TrimSpace(s.mascotCoatCodeDraft) == "").Clicked() {
-						cat, err := mascot.ParseCoatCode(s.mascotCoatCodeDraft)
-						if err != nil {
-							s.notice = err.Error()
-						} else {
-							s.mascotCoatCodeDraft = ""
-							s.saveCustomCat(cat, true)
-							next = s.mascotSettings
-							s.notice = "已导入并切换到「" + cat.Name + "」"
-						}
+						importCoatCode()
 					}
 				})
 			})
@@ -605,8 +652,20 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 					}
 					if len(cat.Spots) > 0 {
 						if ui.Button(c, fmt.Sprintf(s.mascotText("清空斑纹（%d）"), len(cat.Spots))).Clicked() {
+							previousSpots := append([]mascot.CatSpot(nil), cat.Spots...)
+							catID := cat.ID
 							cat.Spots = []mascot.CatSpot{}
 							catChanged = true
+							s.setUndo("已清空斑纹", func() {
+								for _, existing := range s.mascotCats {
+									if existing.ID == catID {
+										existing.Spots = previousSpots
+										s.saveCustomCat(existing, true)
+										s.notice = "已恢复斑纹"
+										return
+									}
+								}
+							})
 						}
 					}
 					if ui.Button(c, s.mascotText("删除这只猫")).Clicked() {
@@ -631,6 +690,7 @@ func (s *settings) mascotDeleteDialog(c *ui.Context) {
 	}
 	cat := s.mascotCats[idx]
 	if confirmDialog(c, &s.confirmMascotDelete, "删除自定义猫", "确定删除「"+cat.Name+"」吗；删除后将切回默认奶牛猫", "取消", "删除") == 1 {
+		removed := cat
 		if _, err := mascot.DeleteCustomCat(s.mascotDir(), &s.mascotCats, cat.ID); err != nil {
 			s.notice = "删除失败：" + err.Error()
 			return
@@ -640,7 +700,10 @@ func (s *settings) mascotDeleteDialog(c *ui.Context) {
 			next.Coat = "tuxedo"
 		}
 		s.saveMascotSettings(next)
-		s.notice = "已删除「" + cat.Name + "」"
+		s.setUndo("已删除「"+removed.Name+"」", func() {
+			s.saveCustomCat(removed, true)
+			s.notice = "已恢复「" + removed.Name + "」"
+		})
 	}
 }
 

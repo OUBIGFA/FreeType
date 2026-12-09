@@ -297,6 +297,7 @@ func (s *settings) microphoneChoices() []choice {
 func (s *settings) voicePage(c *ui.Context) {
 	pageHeader(c, "语音输入", "")
 	if !s.loaded {
+		s.servicePendingPanel(c)
 		return
 	}
 	s.refreshVoice()

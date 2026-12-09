@@ -15,6 +15,14 @@ import (
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
+// undoNotice 描述一条可撤销的操作提示，在 view 中通过 mygo ToastAction 展示，
+// 同时支持窗口级 Ctrl+Z 触发。
+type undoNotice struct {
+	message string
+	action  string
+	onUndo  func()
+}
+
 // settings 是设置窗口的状态。界面在主线程上画；找服务进程的事放到 goroutine 里做，
 // 做完用 apply 回到主线程改状态。
 type settings struct {
@@ -97,7 +105,11 @@ type settings struct {
 	config                       Config
 	settingQuery, locatedSetting string
 	revealSetting                bool
-	pageScroll, searchScroll     ui.ScrollState
+	pageScrolls                  map[string]*ui.ScrollState
+	searchScroll                 ui.ScrollState
+	searchHandle                 ui.Handle
+	searchSelected               int
+	lastSearchQuery              string
 	previewCaretMoved            bool
 	locatedHandle                ui.Handle
 
@@ -155,6 +167,7 @@ type settings struct {
 	newPinyin                   string
 	wordError                   string
 	wordsLoaded                 bool
+	wordsError                  string
 	confirmClear                bool
 	confirmFactoryReset         bool
 	resetting                   bool
@@ -219,6 +232,9 @@ type settings struct {
 
 	// 下一帧弹出的提示。
 	notice string
+	// pendingUndo 交给下一次 view 渲染为带撤销按钮的 Toast；activeUndo 供 Ctrl+Z 调用。
+	pendingUndo *undoNotice
+	activeUndo  func()
 }
 
 func newSettings(b Backend, version string) *settings {
@@ -229,8 +245,39 @@ func newSettings(b Backend, version string) *settings {
 		page:           "general",
 		config:         config,
 		savedBrandIcon: config.BrandIcon,
+		pageScrolls:    map[string]*ui.ScrollState{},
 		apply:          func(fn func()) { fn() },
 	}
+}
+
+func (s *settings) scrollFor(page string) *ui.ScrollState {
+	if s.pageScrolls == nil {
+		s.pageScrolls = map[string]*ui.ScrollState{}
+	}
+	scroll := s.pageScrolls[page]
+	if scroll == nil {
+		scroll = &ui.ScrollState{}
+		s.pageScrolls[page] = scroll
+	}
+	return scroll
+}
+
+func (s *settings) setUndo(message string, undo func()) {
+	if undo == nil {
+		s.notice = message
+		return
+	}
+	var once bool
+	wrapped := func() {
+		if once {
+			return
+		}
+		once = true
+		s.activeUndo = nil
+		undo()
+	}
+	s.pendingUndo = &undoNotice{message: message, action: "撤销", onUndo: wrapped}
+	s.activeUndo = wrapped
 }
 
 // background 在后台做 work，做完把它返回的改动交给主线程。
@@ -411,6 +458,14 @@ func (s *settings) flushPendingSave() {
 
 // run 发一条命令（切中英、标点、简繁），刷新状态。
 func (s *settings) run(req Request) {
+	s.runOptimistic(req, nil, nil)
+}
+
+// runOptimistic 先在界面立即生效，后台写回失败时回滚到原状态。
+func (s *settings) runOptimistic(req Request, apply, rollback func()) {
+	if apply != nil {
+		apply()
+	}
 	revision := s.configRevision
 	s.background(func() func() {
 		_, err := s.backend.Call(req)
@@ -418,6 +473,9 @@ func (s *settings) run(req Request) {
 		config, _ := s.backend.Call(op("get_config"))
 		return func() {
 			if err != nil {
+				if rollback != nil {
+					rollback()
+				}
 				s.notice = "操作失败：" + err.Error()
 				return
 			}
@@ -625,14 +683,19 @@ func (s *settings) savePhrases(phrases []QuickPhrase, done func()) {
 	if phrases == nil {
 		phrases = []QuickPhrase{}
 	}
+	previous := slices.Clone(s.phrases)
+	// 乐观更新列表，避免删除或新增时等管道往返出现滞后；写回失败则恢复原列表。
+	s.phrases = phrases
+	s.pruneSelectedPhrases()
 	s.background(func() func() {
 		_, err := s.backend.Call(op("set_quick_phrases", "phrases", phrases))
 		return func() {
 			s.phrasesBusy = false
 			if err != nil {
+				s.phrases = previous
+				s.pruneSelectedPhrases()
 				s.notice = "保存失败：" + err.Error()
 			} else {
-				// 保存请求已完整验证；直接接纳这份列表，避免后续刷新失败丢失界面状态。
 				s.phrases = phrases
 				s.pruneSelectedPhrases()
 				done()
@@ -692,21 +755,34 @@ func (s *settings) removePhrase(i int) {
 	if i < 0 || i >= len(s.phrases) {
 		return
 	}
+	removed := s.phrases[i]
+	index := i
 	phrases := append(append([]QuickPhrase(nil), s.phrases[:i]...), s.phrases[i+1:]...)
-	code := s.phrases[i].Code
-	s.savePhrases(phrases, func() { s.notice = "已删除 " + code })
+	s.savePhrases(phrases, func() {
+		s.setUndo("已删除 "+removed.Code, func() {
+			pos := min(index, len(s.phrases))
+			restored := make([]QuickPhrase, 0, len(s.phrases)+1)
+			restored = append(restored, s.phrases[:pos]...)
+			restored = append(restored, removed)
+			restored = append(restored, s.phrases[pos:]...)
+			s.savePhrases(restored, func() { s.notice = "已恢复 " + removed.Code })
+		})
+	})
 }
 
 // loadWords 读学到的词。
 func (s *settings) loadWords() {
+	s.wordsError = ""
 	s.background(func() func() {
 		resp, err := s.backend.Call(op("list_user_words"))
 		return func() {
 			s.wordsLoaded = true
 			if err != nil {
+				s.wordsError = err.Error()
 				s.notice = "读取失败：" + err.Error()
 				return
 			}
+			s.wordsError = ""
 			s.words = resp.UserWords
 			s.pruneSelectedWords()
 		}
@@ -715,20 +791,59 @@ func (s *settings) loadWords() {
 
 // forgetWords 忘掉这些学到的词。
 func (s *settings) forgetWords(words []string) {
+	drop := make(map[string]bool, len(words))
+	for _, word := range words {
+		drop[word] = true
+	}
+	previous := slices.Clone(s.words)
+	var removed []UserWord
+	var remaining []UserWord
+	for _, item := range s.words {
+		if drop[item.Word] {
+			removed = append(removed, item)
+		} else {
+			remaining = append(remaining, item)
+		}
+	}
+	s.words = remaining
+	s.pruneSelectedWords()
 	s.background(func() func() {
 		resp, err := s.backend.Call(op("forget_words", "words", words))
 		return func() {
 			if err != nil {
+				s.words = previous
+				s.pruneSelectedWords()
 				s.notice = "删除失败：" + err.Error()
 				return
 			}
 			s.words = resp.UserWords
 			s.pruneSelectedWords()
-			if len(words) == 1 {
+			if len(words) == 1 && len(removed) == 1 {
+				target := removed[0]
+				s.setUndo("已删除 "+words[0]+" 的学习记录", func() {
+					s.restoreUserWord(target)
+				})
+			} else if len(words) == 1 {
 				s.notice = "已删除 " + words[0] + " 的学习记录"
 			} else {
 				s.notice = fmt.Sprintf("已删除 %d 个词的学习记录", len(words))
 			}
+		}
+	})
+}
+
+func (s *settings) restoreUserWord(word UserWord) {
+	s.background(func() func() {
+		resp, err := s.backend.Call(op("add_user_word", "word", word.Word, "pinyin", word.Pinyin))
+		return func() {
+			if err != nil {
+				s.notice = "恢复失败：" + err.Error()
+				return
+			}
+			s.words = resp.UserWords
+			s.wordsLoaded = true
+			s.pruneSelectedWords()
+			s.notice = "已恢复 " + word.text()
 		}
 	})
 }

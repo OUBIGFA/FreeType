@@ -50,7 +50,7 @@ func nativeInputMessage(hwnd uintptr, message uint32, wp, lp, id, data uintptr) 
 		case 0x0204, 0x0206, 0x0207, 0x0208, 0x0209: // secondary/middle presses do not take focus
 			return 0
 		case 0x0205:
-			h.OpenSettings()
+			h.HandleRightClick()
 			return 0
 		case 0x0245, 0x0246, 0x0247: // let Windows synthesize the same mouse actions for pen/touch
 			result, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wp, lp)

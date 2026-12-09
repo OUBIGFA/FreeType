@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -10,11 +11,34 @@ import (
 // 常用语独立于快捷短语：没有编码，只从 v + 空格的工具栏中选择。
 func (s *settings) commonPage(c *ui.Context) {
 	pageHeader(c, "常用语", "常用语无需编码；启用工具栏后，打开工具栏并选择「常用语」")
+	if s.loaded && !s.config.Toolbar {
+		section(c, "", func() {
+			row(c, "工具栏当前已关闭", "开启 v + 空格工具栏后才能调出常用语", func() {
+				if ui.Button(c, "立即开启").Clicked() {
+					s.config.Toolbar = true
+					s.saveConfig()
+					s.setUndo("已开启 v + 空格工具栏", func() {
+						s.config.Toolbar = false
+						s.saveConfig()
+					})
+				}
+			})
+		})
+	}
 	section(c, "添加", func() {
 		s.settingBlock(c, "common/添加常用语", func() {
 			ui.Column(c).Padding(space4, 0).Gap(space4).Children(func() {
 				ui.Column(c).Children(func() {
-					ui.TextArea(c, &s.newCommon).Padding(space2, scrollGutter, space2, space3).Label("常用语内容").Placeholder("输入常用语，支持多行").Height(80)
+					area := ui.TextArea(c, &s.newCommon).Padding(space2, scrollGutter, space2, space3).Label("常用语内容").Placeholder("输入常用语，支持多行；Ctrl + Enter 添加").Height(80).OnTextKey(func(key ui.TextKey) bool {
+						if key.Mods == ui.Cmd && key.Key == ui.KeyEnter {
+							s.addCommonPhrase()
+							return true
+						}
+						return false
+					})
+					if area.Changed() && s.commonError != "" {
+						s.commonError = ""
+					}
 				})
 				if s.commonError != "" {
 					errorText(c, s.commonError)
@@ -37,25 +61,37 @@ func (s *settings) commonPage(c *ui.Context) {
 		})
 	})
 	s.commonReport.view(c)
-	listHeader(c, fmt.Sprintf("常用语 %d 条", len(s.common)), func() {
+	var shown []int
+	query := strings.ToLower(strings.TrimSpace(s.commonQuery))
+	for i, text := range s.common {
+		if query == "" || strings.Contains(strings.ToLower(text), query) {
+			shown = append(shown, i)
+		}
+	}
+	headerTitle := fmt.Sprintf("常用语 %d 条", len(s.common))
+	if query != "" {
+		headerTitle = fmt.Sprintf("常用语 %d / %d 条", len(shown), len(s.common))
+	}
+	listHeader(c, headerTitle, func() {
 		ui.SearchField(c, &s.commonQuery).Label("搜索常用语").Placeholder("搜索常用语").Width(240).MaxWidthPercent(100).Shrink(1)
 	})
 	listPanel(c, func() {
 		s.settingBlock(c, "common/全部常用语", func() {
-			var shown []int
-			query := strings.ToLower(strings.TrimSpace(s.commonQuery))
-			for i, text := range s.common {
-				if query == "" || strings.Contains(strings.ToLower(text), query) {
-					shown = append(shown, i)
-				}
-			}
 			if len(shown) == 0 {
 				title := "没有常用语"
+				desc := "在上方添加内容，或导入已有文件"
+				var action func()
 				if query != "" {
 					title = "没有匹配的常用语"
+					desc = "换个关键词试试，或清空当前筛选"
+					action = func() {
+						if ui.Button(c, "清空搜索").Clicked() {
+							s.commonQuery = ""
+						}
+					}
 				}
 				ui.Column(c).FillWidth().Padding(0, rowInset).Children(func() {
-					row(c, title, "在上方添加内容，或导入已有文件", nil)
+					row(c, title, desc, action)
 				})
 				return
 			}
@@ -82,8 +118,19 @@ func (s *settings) commonPage(c *ui.Context) {
 				})
 			}).MaxHeight(phraseRow * maxPhraseRows)
 			if remove >= 0 {
+				removed := s.common[remove]
+				index := remove
 				phrases := append(append([]string(nil), s.common[:remove]...), s.common[remove+1:]...)
-				s.saveCommonPhrases(phrases, func() { s.notice = "已删除常用语" })
+				s.saveCommonPhrases(phrases, func() {
+					s.setUndo("已删除常用语", func() {
+						pos := min(index, len(s.common))
+						restored := make([]string, 0, len(s.common)+1)
+						restored = append(restored, s.common[:pos]...)
+						restored = append(restored, removed)
+						restored = append(restored, s.common[pos:]...)
+						s.saveCommonPhrases(restored, func() { s.notice = "已恢复常用语" })
+					})
+				})
 			}
 		})
 	})
@@ -98,14 +145,19 @@ func (s *settings) saveCommonPhrases(phrases []string, done func()) {
 	if phrases == nil {
 		phrases = []string{}
 	}
+	previous := slices.Clone(s.common)
+	s.common = phrases
 	s.background(func() func() {
 		_, err := s.backend.Call(op("set_common_phrases", "phrases", phrases))
 		if err != nil {
-			return func() { s.commonBusy = false; s.notice = "保存失败：" + err.Error() }
+			return func() {
+				s.commonBusy = false
+				s.common = previous
+				s.notice = "保存失败：" + err.Error()
+			}
 		}
 		return func() {
 			s.commonBusy = false
-			// 这些条目已在添加时规范换行；确认写入后接纳该列表，不再多发读取请求。
 			s.common = phrases
 			done()
 		}

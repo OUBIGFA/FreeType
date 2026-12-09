@@ -58,7 +58,7 @@ func TestInputFeatureManagementViewsRenderRealControls(test *testing.T) {
 		saveUIFrame(test, fmt.Sprintf("input-feature-options-%t", dark), view)
 		s.page = "sync"
 		s.locatedSetting, s.settingQuery, s.revealSetting = "", "", false
-		s.pageScroll = ui.ScrollState{}
+		*s.scrollFor(s.page) = ui.ScrollState{}
 		s.syncLoaded = true
 		s.syncPreview = &SyncMergePreview{Added: 2, Updated: 1, Deleted: 1, Conflicts: 1, Details: []string{"删除 常用语：旧条目", "新增 学习：新用词"}}
 		view = ui.NewTester(s.view, 1100, 2600)
@@ -228,7 +228,7 @@ func TestCandidatePreviewCoversTopEdgeWhileSettingsScroll(test *testing.T) {
 	state.config.SentenceEditor = true
 	view := ui.NewTester(state.view, 1100, 900)
 	for _, offset := range []float32{160, 300, 480} {
-		state.pageScroll.Y = offset
+		state.scrollFor(state.page).Y = offset
 		view.Frame()
 		view.Frame()
 		saveUIFrame(test, fmt.Sprintf("preview-top-%d", int(offset)), view)
@@ -523,7 +523,8 @@ func TestSettingsPageLayoutMatrix(test *testing.T) {
 				} {
 					name := fmt.Sprintf("%s/%s/dark-%v", page.ID, size.name, dark)
 					test.Run(fmt.Sprintf("%s/dark-%v", size.name, dark), func(test *testing.T) {
-						state.pageScroll.X, state.pageScroll.Y = 0, 0
+						scroll := state.scrollFor(state.page)
+						scroll.X, scroll.Y = 0, 0
 						view.SetSize(size.width, size.height)
 						view.SetZoom(size.zoom)
 						view.SetScale(size.dpi)

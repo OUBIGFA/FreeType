@@ -169,6 +169,7 @@ var settingsItems = []settingItem{
 	{"mascot/语言", "语言", "用于宠物设置、托盘快捷项和提醒朗读", "宠物", "English 简体中文 繁體中文 语言"},
 	{"mascot/形象", "形象", "选择已接入的形象", "宠物", "哈基米 Hakimi 7paws 项目 模型"},
 	{"mascot/显示模式", "显示模式", "从常驻切到候选窗时直接到位；候选窗移动时平缓跟随；候选窗始终在上方", "宠物", "跟随 候选 常驻 位置 平滑"},
+	{"mascot/常驻右键操作", "常驻右键操作", "常驻桌面时右键宠物；默认打开设置；直接隐藏会关闭宠物；弹出菜单提供「设置」和「隐藏」", "宠物", "右键 菜单 隐藏 关闭 打开设置 常驻"},
 	{"mascot/候选窗方位", "候选窗方位", "默认贴在候选窗右端上方并略微突出；也可选择四角", "宠物", "尾部 左上 右上 左下 右下"},
 	{"mascot/初始距离", "初始距离", "与候选窗的间距；拖动后另存位置偏移", "宠物", "距离 偏移 位置"},
 	{"mascot/跟随位置", "跟随位置", "拖动后自动记住；重置可恢复尾部默认位置；常驻位置单独保存", "宠物", "拖动 记忆 重置"},
@@ -190,7 +191,7 @@ var settingsItems = []settingItem{
 	{"mascot/按住呼噜声", "按住呼噜声", "按住猫头摸猫时播放内置呼噜录音", "互动与行为", "呼噜 音频 声音 摸猫"},
 	{"mascot/自动睡眠呼噜声", "自动睡眠呼噜声", "小猫自动睡着后轻声播放呼噜录音", "互动与行为", "呼噜 睡觉 声音"},
 	{"mascot/始终置顶", "始终置顶", "保持小猫在普通窗口与无边框全屏游戏之上，不抢焦点", "窗口与直播", "置顶 游戏 全屏 Z序"},
-	{"mascot/锁定鼠标穿透", "锁定鼠标穿透", "整窗不接收鼠标点击；按住 Alt 可临时拖动或右键打开设置", "窗口与直播", "穿透 点击穿透 Alt 锁定"},
+	{"mascot/锁定鼠标穿透", "锁定鼠标穿透", "整窗不接收鼠标点击；按住 Alt 可临时拖动或右键操作", "窗口与直播", "穿透 点击穿透 Alt 锁定"},
 	{"mascot/直播绿幕", "直播绿幕", "开启后小猫窗口铺满抠像背景并以 100% 不透明度渲染，供 OBS 或直播姬色度键采集", "窗口与直播", "绿幕 蓝幕 品红幕 OBS 直播 色度键 抠像"},
 	{"mascot/抠像背景", "抠像背景", "选择绿幕、蓝幕或品红幕背景色", "窗口与直播", "绿幕 蓝幕 品红幕 背景色"},
 	{"mascot/默认以管理员身份运行", "默认以管理员身份运行", "仅用于以管理员身份运行的游戏；下次启用宠物时请求 UAC 授权", "窗口与直播", "管理员 UAC 游戏 提权"},
@@ -251,58 +252,279 @@ func findSettings(query string) []settingItem {
 	return found
 }
 
-func (s *settings) searchField(c *ui.Context) {
-	ui.Column(c).FillWidth().Children(func() {
-		ui.SearchField(c, &s.settingQuery).Label("搜索全部设置").Placeholder("搜索设置").FillWidth().OnTextKey(func(key ui.TextKey) bool {
-			if key.Mods != 0 {
-				return false
-			}
-			switch key.Key {
-			case ui.KeyEscape:
-				key.SetText("")
-				s.settingQuery = ""
-				return true
-			case ui.KeyEnter:
-				if found := findSettings(key.Text()); len(found) > 0 {
-					s.locateSetting(found[0])
-					key.SetText("")
+// quickCommand 是可在搜索栏中直接键盘执行的常用操作指令。
+type quickCommand struct {
+	id, title, description, keywords string
+	available                        func(*settings) bool
+	run                              func(*settings)
+}
+
+func (s *settings) quickCommands() []quickCommand {
+	mascotTitle := "开启宠物"
+	if s.mascotSettings.Enabled {
+		mascotTitle = "关闭宠物"
+	}
+	return []quickCommand{
+		{
+			id: "cmd/toggle-mode", title: "切换中文 / 英文", description: "立即切换当前中英文输入状态",
+			keywords:  "中英 切换 状态 mode english chinese",
+			available: func(s *settings) bool { return s.loaded && s.statusErr == "" && s.status.Ready },
+			run: func(s *settings) {
+				prev := s.status.Mode
+				next := "english"
+				if prev == "english" {
+					next = "chinese"
 				}
-				return true
+				s.runOptimistic(op("toggle_mode"), func() { s.status.Mode = next }, func() { s.status.Mode = prev })
+			},
+		},
+		{
+			id: "cmd/toggle-punct", title: "切换中文 / 英文标点", description: "立即切换全角中文标点与半角英文标点",
+			keywords:  "标点 切换 punct",
+			available: func(s *settings) bool { return s.loaded && s.statusErr == "" && s.status.Ready },
+			run: func(s *settings) {
+				prev := s.config.FullwidthPunct
+				s.runOptimistic(command("toggle_punct"), func() { s.config.FullwidthPunct = !prev }, func() { s.config.FullwidthPunct = prev })
+			},
+		},
+		{
+			id: "cmd/toggle-traditional", title: "切换简体 / 繁体", description: "立即切换简体与繁体输出",
+			keywords:  "简繁 繁體 简体 繁体 切换 traditional",
+			available: func(s *settings) bool { return s.loaded && s.statusErr == "" && s.status.Ready },
+			run: func(s *settings) {
+				prev := s.config.Traditional
+				s.runOptimistic(command("toggle_traditional"), func() { s.config.Traditional = !prev }, func() { s.config.Traditional = prev })
+			},
+		},
+		{
+			id: "cmd/theme-light", title: "切换到浅色主题", description: "设置窗口、候选窗与状态提示使用浅色外观",
+			keywords:  "主题 浅色 日间 light theme",
+			available: func(s *settings) bool { return s.loaded && s.config.ThemeMode != "light" },
+			run:       func(s *settings) { s.switchThemeWithUndo("light", "已切换为浅色主题") },
+		},
+		{
+			id: "cmd/theme-dark", title: "切换到深色主题", description: "设置窗口、候选窗与状态提示使用深色外观",
+			keywords:  "主题 深色 暗色 夜间 dark theme",
+			available: func(s *settings) bool { return s.loaded && s.config.ThemeMode != "dark" },
+			run:       func(s *settings) { s.switchThemeWithUndo("dark", "已切换为深色主题") },
+		},
+		{
+			id: "cmd/theme-system", title: "主题跟随系统", description: "随 Windows 浅色或深色模式自动切换",
+			keywords:  "主题 跟随系统 自动 system theme",
+			available: func(s *settings) bool { return s.loaded && s.config.ThemeMode != "system" && s.config.ThemeMode != "" },
+			run:       func(s *settings) { s.switchThemeWithUndo("system", "主题已设为跟随系统") },
+		},
+		{
+			id: "cmd/toggle-mascot", title: mascotTitle, description: "立即开启或关闭桌面 3D 宠物",
+			keywords: "宠物 桌宠 小猫 哈基米 开启 关闭 隐藏 mascot",
+			run: func(s *settings) {
+				if !s.mascotLoaded {
+					s.loadMascot()
+				}
+				previous := s.mascotSettings
+				next := previous
+				next.Enabled = !previous.Enabled
+				if next.Enabled {
+					next.Visible = true
+				}
+				s.saveMascotSettings(next)
+				msg := "已关闭宠物"
+				if next.Enabled {
+					msg = "已开启宠物"
+				}
+				s.setUndo(msg, func() { s.saveMascotSettings(previous) })
+			},
+		},
+		{
+			id: "cmd/reload", title: "重新载入设置和词库", description: "立即通知输入法服务重载配置与词库",
+			keywords:  "重载 刷新 词库 设置 reload",
+			available: func(s *settings) bool { return s.statusErr == "" },
+			run: func(s *settings) {
+				s.run(op("reload"))
+				s.notice = "已请求重新载入设置和词库"
+			},
+		},
+		{
+			id: "cmd/check-updates", title: "检查软件更新", description: "检查是否有新版 FreeType 可用",
+			keywords:  "更新 升级 新版本 update",
+			available: func(s *settings) bool { return s.onCheckUpdates != nil && !s.updateStatus.Busy },
+			run: func(s *settings) {
+				s.onCheckUpdates()
+				s.page = "about"
+				s.notice = "正在检查更新"
+			},
+		},
+	}
+}
+
+func (s *settings) switchThemeWithUndo(mode, message string) {
+	previous := s.config.ThemeMode
+	s.config.ThemeMode = mode
+	s.saveConfig()
+	s.setUndo(message, func() {
+		s.config.ThemeMode = previous
+		s.saveConfig()
+	})
+}
+
+func (s *settings) findCommands(query string) []quickCommand {
+	terms := strings.Fields(strings.ToLower(query))
+	if len(terms) == 0 {
+		return nil
+	}
+	var matched []quickCommand
+	for _, cmd := range s.quickCommands() {
+		if cmd.available != nil && !cmd.available(s) {
+			continue
+		}
+		text := strings.ToLower("指令 " + cmd.title + " " + cmd.description + " " + cmd.keywords)
+		ok := true
+		for _, term := range terms {
+			if !strings.Contains(text, term) {
+				ok = false
+				break
 			}
-			return false
+		}
+		if ok {
+			matched = append(matched, cmd)
+		}
+	}
+	return matched
+}
+
+func (s *settings) searchField(c *ui.Context) {
+	if s.settingQuery != s.lastSearchQuery {
+		s.lastSearchQuery = s.settingQuery
+		s.searchSelected = 0
+	}
+	ui.Column(c).FillWidth().Children(func() {
+		search := ui.SearchField(c, &s.settingQuery).Bind(&s.searchHandle).Label("搜索全部设置").Placeholder("搜索设置 (Ctrl+K)").KeyShortcuts(ui.Cmd, ui.KeyK).FillWidth()
+		// SearchField 外层是包装容器，使用 OnSubmit 与子树 OnShortcut 接住 Enter/方向键/Esc。
+		search.OnShortcut(0, ui.KeyDown, func() {
+			total := len(s.findCommands(s.settingQuery)) + len(findSettings(s.settingQuery))
+			if total > 0 {
+				s.searchSelected = (s.searchSelected + 1) % total
+			}
+		})
+		search.OnShortcut(0, ui.KeyUp, func() {
+			total := len(s.findCommands(s.settingQuery)) + len(findSettings(s.settingQuery))
+			if total > 0 {
+				s.searchSelected = (s.searchSelected - 1 + total) % total
+			}
+		})
+		search.OnShortcut(0, ui.KeyEscape, func() {
+			s.settingQuery = ""
+			s.searchSelected = 0
+		})
+		search.OnSubmit(func() {
+			cmds := s.findCommands(s.settingQuery)
+			found := findSettings(s.settingQuery)
+			total := len(cmds) + len(found)
+			if total == 0 {
+				return
+			}
+			idx := clampSearchIndex(s.searchSelected, total)
+			if idx < len(cmds) {
+				cmds[idx].run(s)
+				s.settingQuery = ""
+				s.searchSelected = 0
+				return
+			}
+			s.locateSetting(found[idx-len(cmds)])
+			s.searchSelected = 0
 		})
 	})
 }
 
+func clampSearchIndex(idx, total int) int {
+	if total <= 0 || idx < 0 {
+		return 0
+	}
+	if idx >= total {
+		return total - 1
+	}
+	return idx
+}
+
 func (s *settings) searchPage(c *ui.Context) {
 	pageHeader(c, "搜索设置", "")
+	cmds := s.findCommands(s.settingQuery)
 	found := findSettings(s.settingQuery)
-	if len(found) == 0 {
+	total := len(cmds) + len(found)
+	if total == 0 {
 		section(c, "", func() {
-			row(c, "没有找到相关设置", "试试更短的关键词，或从侧边栏选择设置页面", nil)
+			row(c, "没有找到相关设置", "试试更短的关键词，或从侧边栏选择设置页面", func() {
+				if ui.Button(c, "清空搜索").Clicked() {
+					s.settingQuery = ""
+					s.searchSelected = 0
+				}
+			})
 		})
+		return
+	}
+	selected := clampSearchIndex(s.searchSelected, total)
+	if len(cmds) > 0 {
+		ui.Column(c).Gap(space3).Margin(space4, 0, 0, 0).Children(func() {
+			ui.Textf(c, "快捷指令 %d 项", len(cmds)).TextColor(colors(c).muted).FontFeatures("tnum").Padding(0, rowInset)
+			panel(c).Padding(space1, 0).Children(func() {
+				ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
+					for i, cmd := range cmds {
+						s.commandResult(c, cmd, i == selected)
+					}
+				})
+			})
+		})
+	}
+	if len(found) == 0 {
 		return
 	}
 	// 全部结果放在一块面板里，用细线分隔，不给每条结果单独画卡片。
 	ui.Column(c).Gap(space3).Margin(space4, 0, 0, 0).Children(func() {
-		ui.Textf(c, "找到 %d 项", len(found)).TextColor(colors(c).muted).Padding(0, rowInset)
+		ui.Textf(c, "找到 %d 项", len(found)).TextColor(colors(c).muted).FontFeatures("tnum").Padding(0, rowInset)
 		panel(c).Padding(space1, 0).Children(func() {
 			ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
-				for _, item := range found {
-					s.searchResult(c, item)
+				for i, item := range found {
+					s.searchResult(c, item, len(cmds)+i == selected)
 				}
 			})
 		})
 	})
 }
 
+func (s *settings) commandResult(c *ui.Context, cmd quickCommand, active bool) {
+	result := ui.ButtonBase(c).Key(cmd.id).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
+		Cursor(ui.CursorPointer).Label("执行指令 " + cmd.title)
+	if result.Hovered() || active {
+		result.Background(colors(c).cardHover)
+	}
+	result.Children(func() {
+		ui.Row(c).FillWidth().Gap(space3).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(space1).Children(func() {
+				ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, cmd.title).FontWeight(600).Wrap()
+					ui.Text(c, "快捷指令").FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).SingleLine()
+				})
+				if cmd.description != "" {
+					caption(c, cmd.description)
+				}
+			})
+			keyCap(c, "Enter")
+		})
+	})
+	if result.Clicked() {
+		cmd.run(s)
+		s.settingQuery = ""
+		s.searchSelected = 0
+	}
+}
+
 // searchResult 是一条搜索结果：标题后跟所在页面与分组，下面是说明。
 // 使用原生按钮的 Tab、Enter、Space 和焦点环，而不是仅响应鼠标的容器。
-func (s *settings) searchResult(c *ui.Context, item settingItem) {
+func (s *settings) searchResult(c *ui.Context, item settingItem, active bool) {
 	page, _, _ := strings.Cut(item.ID, "/")
 	result := ui.ButtonBase(c).Key(item.ID).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
 		Cursor(ui.CursorPointer).Label("定位 " + pageName(page) + " / " + item.Title)
-	if result.Hovered() {
+	if result.Hovered() || active {
 		result.Background(colors(c).cardHover)
 	}
 	result.Children(func() {
@@ -414,6 +636,10 @@ func (s *settings) unavailableReason(id string) string {
 		if !s.config.StatusBar {
 			return "请先开启悬浮状态栏"
 		}
+	case "general/提示位置":
+		if !s.config.HintOnToggle && !s.config.HintOnFocus {
+			return "请先开启切换状态或切换输入框提示"
+		}
 	case "general/中英文状态":
 		if s.config.DefaultMode == "global" {
 			return "默认状态为全局时，所有应用共用中英文状态"
@@ -458,6 +684,10 @@ func (s *settings) unavailableReason(id string) string {
 		if s.mascotSettings.DisplayMode == "resident" {
 			return "请先选择随候选窗出现的显示模式"
 		}
+	case "mascot/常驻右键操作":
+		if s.mascotSettings.DisplayMode == "candidate" {
+			return "仅常驻桌面或随候选窗出现＋常驻模式可用"
+		}
 	case "mascot/MCP 客户端":
 		if !s.mascotSettings.MCPEnabled {
 			return "请先开启允许 AI 接入（MCP）"
@@ -472,6 +702,15 @@ func (s *settings) settingBlock(c *ui.Context, id string, content func()) {
 	chosen := s.locatedSetting == id
 	if chosen {
 		block.Bind(&s.locatedHandle)
+		// 搜索定位后的视觉锚定：在左侧留白处绘制 3px 中性色竖条，不套底色框、不改变文字对齐。
+		accent := c.Theme().Accent
+		block.Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.H <= space6 {
+				return
+			}
+			barH := r.H - space6
+			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y + space3, W: 3, H: barH}, accent, 1.5)
+		})
 	}
 	reason := s.unavailableReason(id)
 	block.Children(func() {

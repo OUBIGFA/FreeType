@@ -3,6 +3,7 @@ package mascot
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
+	"golang.org/x/sys/windows"
 )
 
 func TestMain(m *testing.M) {
@@ -176,6 +178,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 	if original != testHost.native {
 		t.Fatal("candidate following rebuilt the renderer")
 	}
+	testResidentRightClickOnPrivateDesktop(t)
 	testOutlineDisplayArea(t)
 	resources := desktoptest.ProcessResources(t, uint32(os.Getpid()))
 	if resources.Processes != 1 {
@@ -362,7 +365,14 @@ func testFollowingWindow(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		t.Fatal(label)
+		var info string
+		mygo.RunOnMain(func() {
+			px, py, _, _, _ := windowPhysicalRect(testHost.hwnd.Load())
+			info = fmt.Sprintf("following=%v moving=%v pos=(%d,%d) motion=(%.1f,%.1f)->(%.1f,%.1f)",
+				testHost.following.Load(), testHost.followMoving, px, py,
+				testHost.followMotion.x, testHost.followMotion.y, testHost.followMotion.targetX, testHost.followMotion.targetY)
+		})
+		t.Fatalf("%s (%s)", label, info)
 	}
 	settled := func() bool { return testHost.following.Load() && !testHost.followMoving }
 	testHost.mu.Lock()
@@ -672,5 +682,116 @@ func testFollowingWindow(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func testResidentRightClickOnPrivateDesktop(t *testing.T) {
+	t.Helper()
+	prevOpen, prevShutdown, prevPopup := testHost.onOpenSettings, testHost.onShutdown, testHost.onPopupMenu
+	defer func() {
+		testHost.onOpenSettings, testHost.onShutdown, testHost.onPopupMenu = prevOpen, prevShutdown, prevPopup
+		restored := DefaultSettings()
+		restored.Enabled = true
+		restored.DisplayMode = "resident"
+		_ = SaveSettings(testHost.dataDir, restored)
+		testHost.checkSettingsReload()
+	}()
+
+	prefs := DefaultSettings()
+	prefs.Enabled = true
+	prefs.DisplayMode = "resident"
+	prefs.RightClickAction = RightClickSettings
+	prefs.Language = "zh-CN"
+	if err := SaveSettings(testHost.dataDir, prefs); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+	mygo.RunOnMain(func() { testHost.applyPlacement() })
+
+	var child uintptr
+	mygo.RunOnMain(func() {
+		surfaceClass, _ := syscall.UTF16PtrFromString("MyGoSurface")
+		child, _, _ = user32.NewProc("FindWindowExW").Call(testHost.hwnd.Load(), 0, uintptr(unsafe.Pointer(surfaceClass)), 0)
+	})
+	if child == 0 {
+		t.Fatal("missing MyGoSurface child for right-click test")
+	}
+
+	openedCh := make(chan struct{}, 4)
+	shutDownCh := make(chan struct{}, 4)
+	testHost.onOpenSettings = func() { openedCh <- struct{}{} }
+	testHost.onShutdown = func() { shutDownCh <- struct{}{} }
+
+	// 1. 默认「打开设置」：向真实 MyGoSurface 发送 WM_RBUTTONUP 直接触发打开设置。
+	mygo.RunOnMain(func() { procSendMessageW.Call(child, 0x0205, 0, 0) })
+	select {
+	case <-openedCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("default WM_RBUTTONUP did not trigger OpenSettings")
+	}
+
+	// 2. 「弹出菜单」：在真实私有桌面上弹出原生 Win32 菜单 (#32768) 并正常收起。
+	prefs.RightClickAction = RightClickMenu
+	if err := SaveSettings(testHost.dataDir, prefs); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+
+	var mainTID uint32
+	mygo.RunOnMain(func() { mainTID = windows.GetCurrentThreadId() })
+	menuSeen := make(chan bool, 1)
+	go func() {
+		// 菜单模态循环启动后检测 #32768 弹出窗并向应用宿主发 WM_CANCELMODE 收起。
+		var found uintptr
+		findPopup := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+			var class [64]uint16
+			procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+			if syscall.UTF16ToString(class[:]) == "#32768" {
+				found = hwnd
+			}
+			return 1
+		})
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			user32.NewProc("EnumThreadWindows").Call(uintptr(mainTID), findPopup, 0)
+			if found != 0 {
+				owner, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("MyGoApp"))), 0)
+				if owner != 0 {
+					user32.NewProc("PostMessageW").Call(owner, 0x001F, 0, 0) // WM_CANCELMODE
+				}
+				user32.NewProc("PostMessageW").Call(found, 0x0100, 0x1B, 0) // VK_ESCAPE
+				menuSeen <- true
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		menuSeen <- false
+	}()
+	mygo.RunOnMain(func() { procSendMessageW.Call(child, 0x0205, 0, 0) })
+	if ok := <-menuSeen; !ok {
+		t.Fatal("resident right-click menu (#32768) did not appear on private desktop")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for testHost.menuOpen.Load() && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if testHost.menuOpen.Load() {
+		t.Fatal("menuOpen remained true after dismissing popup menu")
+	}
+
+	// 3. 「直接隐藏」：WM_RBUTTONUP 直接写回 Enabled=false 并触发退出。
+	prefs.RightClickAction = RightClickHide
+	if err := SaveSettings(testHost.dataDir, prefs); err != nil {
+		t.Fatal(err)
+	}
+	testHost.checkSettingsReload()
+	mygo.RunOnMain(func() { procSendMessageW.Call(child, 0x0205, 0, 0) })
+	select {
+	case <-shutDownCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("hide WM_RBUTTONUP did not shut down mascot")
+	}
+	if LoadSettings(testHost.dataDir).Enabled {
+		t.Fatal("hide WM_RBUTTONUP must persist Enabled=false")
 	}
 }

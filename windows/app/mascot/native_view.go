@@ -16,7 +16,7 @@ import (
 type NativeView struct {
 	Scene                             *NativeScene
 	Preview                           bool
-	OnDrag, OnSettings                func()
+	OnDrag, OnRightClick              func()
 	OnFrame                           func()
 	OnState                           func(string)
 	dataDir                           string
@@ -201,8 +201,8 @@ func (v *NativeView) View(c *ui.Context) ui.Element {
 			v.Scene.busy = true
 		}
 	}
-	if root.RightClicked() && !v.Preview && v.OnSettings != nil {
-		v.OnSettings()
+	if root.RightClicked() && !v.Preview && v.OnRightClick != nil {
+		v.OnRightClick()
 	}
 	return root
 }

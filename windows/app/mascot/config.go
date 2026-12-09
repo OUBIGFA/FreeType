@@ -24,6 +24,10 @@ const (
 
 	MinReminderMinutes = 1
 	MaxReminderMinutes = 1440
+
+	RightClickSettings = "settings"
+	RightClickHide     = "hide"
+	RightClickMenu     = "menu"
 )
 
 // BuiltinCoat describes one of the 13 built-in 7paws cat presets.
@@ -104,6 +108,7 @@ type Settings struct {
 	FollowDelayMS           int     `json:"followDelayMs"`
 	FollowOffsetX           int     `json:"followOffsetX"`
 	FollowOffsetY           int     `json:"followOffsetY"`
+	RightClickAction        string  `json:"rightClickAction"`
 	Visible                 bool    `json:"visible"`
 	X                       *int    `json:"x"`
 	Y                       *int    `json:"y"`
@@ -143,6 +148,7 @@ func DefaultSettings() Settings {
 		FollowCorner:            "tail",
 		FollowDistance:          0,
 		FollowDelayMS:           1500,
+		RightClickAction:        RightClickSettings,
 		Visible:                 true,
 		X:                       nil,
 		Y:                       nil,
@@ -186,6 +192,11 @@ func (s Settings) Sanitized() Settings {
 	}
 	if s.DisplayMode != "candidate" && s.DisplayMode != "both" {
 		s.DisplayMode = "resident"
+	}
+	switch s.RightClickAction {
+	case RightClickSettings, RightClickHide, RightClickMenu:
+	default:
+		s.RightClickAction = RightClickSettings
 	}
 	switch s.FollowCorner {
 	case "tail", "top-left", "top-right", "bottom-left", "bottom-right":

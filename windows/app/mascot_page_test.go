@@ -311,3 +311,69 @@ func TestMascotSettingTitlesFollowMascotLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestMascotRightClickActionSettingAndSyncFromDisk(t *testing.T) {
+	s, _ := newTestSettings()
+	s.mascotDataDir = t.TempDir()
+	s.loadMascot()
+	s.page = "mascot"
+	tt := ui.NewTester(s.view, 1000, 1400)
+	tt.Frame()
+	if s.mascotSettings.RightClickAction != mascot.RightClickSettings {
+		t.Fatalf("默认常驻右键操作应为打开设置，实际=%q", s.mascotSettings.RightClickAction)
+	}
+	if !tt.HasText("常驻右键操作") || !tt.HasText("打开设置") || !tt.HasText("直接隐藏") || !tt.HasText("弹出菜单") {
+		t.Fatalf("常驻模式下应显示常驻右键操作三项：%q", tt.Texts())
+	}
+	if err := tt.Click("弹出菜单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := mascot.LoadSettings(s.mascotDataDir).RightClickAction; got != mascot.RightClickMenu {
+		t.Fatalf("选择弹出菜单后应持久化 menu，实际=%q", got)
+	}
+	if err := tt.Click("直接隐藏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := mascot.LoadSettings(s.mascotDataDir).RightClickAction; got != mascot.RightClickHide {
+		t.Fatalf("选择直接隐藏后应持久化 hide，实际=%q", got)
+	}
+
+	// 切到仅随候选窗出现模式时，常驻右键操作应渐进隐藏；通过搜索定位时以禁用态显示原因。
+	next := s.mascotSettings
+	next.DisplayMode = "candidate"
+	s.saveMascotSettings(next)
+	tt.Frame()
+	if tt.HasText("常驻右键操作") {
+		t.Fatal("仅随候选窗出现模式不应展示常驻右键操作")
+	}
+	s.locateSetting(setting("mascot/常驻右键操作"))
+	tt.Frame()
+	if !tt.HasText("仅常驻桌面或随候选窗出现＋常驻模式可用") {
+		t.Fatalf("搜索定位常驻右键操作时应说明前提：%q", tt.Texts())
+	}
+
+	// 桌面右键隐藏关闭宠物后，主进程从磁盘同步应同步更新托盘状态。
+	mgr := mascot.NewManager(s.mascotDataDir, nil)
+	enabled := mascot.LoadSettings(s.mascotDataDir)
+	enabled.Enabled = true
+	if err := mascot.SaveSettings(s.mascotDataDir, enabled); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{mascot: mgr, mascotEnabled: true, mascotLanguage: enabled.Language}
+	if len(a.trayMenu().Items()) != 12 {
+		t.Fatalf("启用态托盘应有 12 项，实际=%d", len(a.trayMenu().Items()))
+	}
+	enabled.Enabled = false
+	if err := mascot.SaveSettings(s.mascotDataDir, enabled); err != nil {
+		t.Fatal(err)
+	}
+	a.syncMascotStateFromDisk(nil)
+	if a.mascotEnabled {
+		t.Fatal("syncMascotStateFromDisk 应同步 mascotEnabled=false")
+	}
+	if len(a.trayMenu().Items()) != 9 {
+		t.Fatalf("关闭宠物后托盘应恢复 9 项，实际=%d", len(a.trayMenu().Items()))
+	}
+}

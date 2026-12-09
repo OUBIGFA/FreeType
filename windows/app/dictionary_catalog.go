@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
+	"slices"
 	"strings"
 )
 
@@ -33,11 +34,21 @@ func (s *settings) queryDictionary(offset int) {
 
 func (s *settings) changeDictionary(dict Dictionary, name string, enabled bool, description string) {
 	s.dictionaryBusy = true
+	previous := slices.Clone(s.dicts)
+	for i := range s.dicts {
+		if s.dicts[i].Name == dict.Name {
+			s.dicts[i].Name = strings.TrimSpace(name)
+			s.dicts[i].Enabled = enabled
+			s.dicts[i].Description = description
+			break
+		}
+	}
 	s.background(func() func() {
 		response, err := s.backend.Call(op("update_dictionary", "name", dict.Name, "new_name", strings.TrimSpace(name), "enabled", enabled, "description", description))
 		return func() {
 			s.dictionaryBusy = false
 			if err != nil {
+				s.dicts = previous
 				s.notice = "保存词库失败：" + err.Error()
 				return
 			}
@@ -166,6 +177,12 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 						}
 						if ui.Button(c, "从文件替换").Disabled(s.dictionaryBusy || page == nil).Clicked() {
 							s.confirmDictionaryReplace = true
+						}
+						if ui.Button(c, "收起浏览").Disabled(s.dictionaryBusy).Clicked() {
+							s.dictionaryName = ""
+							s.dictionaryPage = nil
+							s.dictionaryQuery = ""
+							s.dictionarySelected = map[string]bool{}
 						}
 					})
 					if page != nil && page.Dictionary.Source != "" {
