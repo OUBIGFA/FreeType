@@ -379,12 +379,6 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 	ready := s.voiceModelReady(m)
 	selected := s.config.VoiceModel == m.ID
 	detail := m.Description
-	if !ready && len(tasks) == 0 {
-		detail += fmt.Sprintf(" · %.0f MB", float64(m.Bytes)/1e6)
-	}
-	if m.License != "Apache-2.0" {
-		detail += " · 许可 " + m.License
-	}
 	var total modelProgress
 	if len(tasks) > 0 {
 		// 正在传输的文件合成一条进度；都在准备、校验或安装时显示该阶段。
@@ -398,7 +392,22 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 		}
 		detail = total.label()
 	}
-	row(c, m.Title, detail, func() {
+	meta := func() {
+		switch {
+		case len(tasks) > 0:
+			statusPill(c, "下载中", pillNeutral)
+		case ready && selected:
+			statusPill(c, "使用中", pillActive)
+		case ready:
+			statusPill(c, "已就绪", pillNeutral)
+		default:
+			statusPill(c, fmt.Sprintf("%.0f MB", float64(m.Bytes)/1e6), pillNeutral)
+		}
+		if m.License != "Apache-2.0" {
+			statusPill(c, m.License, pillNeutral)
+		}
+	}
+	rowWithMeta(c, m.Title, meta, detail, "", func() {
 		switch {
 		case len(tasks) > 0:
 			if total.total > 0 {
@@ -410,9 +419,7 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 				}
 			}
 		case ready:
-			if selected {
-				caption(c, "使用中")
-			} else if ui.Button(c, "使用").Label("使用 " + m.Title).Clicked() {
+			if !selected && ui.Button(c, "使用").Label("使用 "+m.Title).Clicked() {
 				s.config.VoiceModel = m.ID
 				s.saveConfig()
 			}

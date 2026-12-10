@@ -266,12 +266,12 @@ func (s *settings) mascotPage(c *ui.Context) {
 		}
 
 		if s.mascotStatus.Error != "" {
-			// 运行故障用一块浅底色标出（docs/UI-DESIGN.md「状态与故障提示」），不再套框。
-			ui.Column(c).FillWidth().Padding(space4, 0).Children(func() {
-				ui.Column(c).FillWidth().Padding(space3, space4).Radius(controlRadius).Background(p.subtle).Gap(space1).Children(func() {
-					ui.Text(c, s.mascotText("运行提示")).FontSize(textSize(c, fontCaption)).FontWeight(600).TextColor(c.Theme().Danger)
-					caption(c, s.mascotStatus.Error)
+			// 运行故障靠语义胶囊与红字直接呈现，不在面板内套底色框。
+			ui.Column(c).FillWidth().Padding(space3, 0).Gap(space2).Children(func() {
+				ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+					statusPill(c, s.mascotText("运行提示"), pillDanger)
 				})
+				errorText(c, s.mascotStatus.Error)
 			})
 		}
 	})

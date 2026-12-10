@@ -209,12 +209,15 @@ func (s *settings) statusCard(c *ui.Context) {
 					case !s.status.Ready:
 						ui.Text(c, "输入法服务正在载入词库").TextColor(p.muted)
 					default:
-						ui.Row(c).Gap(space1).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, statusCheck).FontSize(textSize(c, 15)).TextColor(t.Success)
-							ui.Text(c, "正在运行 · 版本 "+s.version).FontSize(textSize(c, fontCaption)).TextColor(p.muted).Wrap()
+						ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Gap(space1).AlignItems(ui.Center).Children(func() {
+								ui.Icon(c, statusCheck).FontSize(textSize(c, 15)).TextColor(t.Success)
+								ui.Text(c, "正在运行").FontSize(textSize(c, fontCaption)).TextColor(p.muted)
+							})
+							statusPill(c, "版本 "+s.version, pillNeutral)
 						})
 						if s.status.LexiconWarning != "" {
-							ui.Text(c, s.status.LexiconWarning).Wrap()
+							errorText(c, s.status.LexiconWarning)
 						}
 					}
 				})
@@ -1341,7 +1344,7 @@ func (r importFeedback) view(c *ui.Context) {
 func (s *settings) dictsPage(c *ui.Context) {
 	pageHeader(c, "词库", "")
 	s.dictionaryConversionSection(c)
-	section(c, "主词库", func() {
+	sectionWithInfo(c, "主词库", "主词库格式说明", "自定义主词库每行填写拼音、词语和词频，用制表符分隔；文件无法载入时使用默认词库；其他格式请使用下方的导入词库", func() {
 		current := "默认；白霜＋万象＋项目热词"
 		if s.config.Lexicon != "" {
 			current = s.config.Lexicon
@@ -1362,9 +1365,8 @@ func (s *settings) dictsPage(c *ui.Context) {
 		})
 	})
 	if s.status.LexiconWarning != "" {
-		hint(c, s.status.LexiconWarning)
+		errorText(c, s.status.LexiconWarning).Margin(0, rowInset)
 	}
-	hint(c, "默认词库包含白霜、万象补充和项目热词；自定义主词库每行填写拼音、词语和词频，用制表符分隔；文件无法载入时使用默认词库；其他格式请使用下方的导入词库")
 	s.dictionaryUpdateSection(c)
 	section(c, "导入词库", func() {
 		s.settingRow(c, "dicts/导入词库", func() {
@@ -1383,14 +1385,16 @@ func (s *settings) dictsPage(c *ui.Context) {
 			ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
 				for _, d := range s.dicts {
 					name := d.Name
-					detail := fmt.Sprintf("%d 条", d.Entries)
-					if !d.Enabled {
-						detail += " · 已停用"
-					}
-					if desc := strings.TrimSpace(d.Description); desc != "" {
-						detail += " · " + desc
-					}
-					row(c, name, detail, func() {
+					desc := strings.TrimSpace(d.Description)
+					rowWithMeta(c, name, func() {
+						statusPill(c, fmt.Sprintf("%d 条", d.Entries), pillNeutral)
+						if !d.Enabled {
+							statusPill(c, "已停用", pillWarning)
+						}
+						if s.dictionaryName == name {
+							statusPill(c, "浏览中", pillActive)
+						}
+					}, desc, "", func() {
 						enabled := d.Enabled
 						if checkbox(c, &enabled, "启用").Label("启用 " + name).Disabled(s.dictionaryBusy).Changed() {
 							s.changeDictionary(d, d.Name, enabled, d.Description)
@@ -1647,10 +1651,9 @@ func (s *settings) learnedPage(c *ui.Context) {
 		})
 	})
 	s.unlockDialog(c)
-	section(c, "添加词", func() {
+	sectionWithInfo(c, "添加词", "添加词格式说明", "中文词可留空拼音，由 FreeType 自动补充；多音字请填写拼音；英文词默认用小写单词作为输入码；中英混输词需填写输入码，例如 datag → 打 tag", func() {
 		s.settingBlock(c, "learned/添加词", func() {
 			ui.Column(c).Padding(space4, 0).Gap(space4).Children(func() {
-				caption(c, "中文词可留空拼音，由 FreeType 自动补充；多音字请填写拼音；英文词默认用小写单词作为输入码；中英混输词需填写输入码，例如 datag → 打 tag")
 				ui.Row(c).Gap(space3).Wrap().AlignItems(ui.End).Children(func() {
 					ui.Field(c, "词语", func() {
 						input := ui.TextInput(c, &s.newWord).Placeholder("词语，例如 霜频阁").Label("词语").FillWidth().OnSubmit(s.addWord)

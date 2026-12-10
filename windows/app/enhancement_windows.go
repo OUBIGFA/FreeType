@@ -12,62 +12,74 @@ func (s *settings) enhancementRow(c *ui.Context) {
 	s.refreshEnhancement()
 	for i, m := range enhancementSources {
 		v := &s.models[i]
-		label := "未下载"
-		if i == 1 {
-			label += "；限个人和非商业研究使用"
-		}
-		if v.installed != "" {
-			label = v.installed + "；未启用"
-		}
-		if v.status.Enabled {
-			label = v.installed + "；" + map[string]string{"ready": "已启用", "loading": "正在加载", "error": "加载失败"}[v.status.State]
-		}
-		if v.latest != "" {
-			label += "；上游 " + v.latest
-		}
-		if v.status.Error != "" {
-			label += "；" + v.status.Error
-		}
+		item := setting("features/" + m.name + " 增强模型")
+		desc := item.Description
+		errMsg := v.status.Error
 		if s.downloadingModel == m.id {
-			label = v.progress.label()
+			desc = v.progress.label()
+			errMsg = ""
 		}
-		s.settingRowValue(c, "features/"+m.name+" 增强模型", label, func() {
-			if s.downloadingModel == m.id {
-				if v.progress.total > 0 {
-					ui.Progress(c, float64(v.progress.received)/float64(v.progress.total)).Width(textSize(c, 80)).Label(m.name + " 下载进度")
+		meta := func() {
+			switch {
+			case s.downloadingModel == m.id:
+				statusPill(c, "下载中", pillNeutral)
+			case v.status.Enabled && v.status.State == "ready":
+				statusPill(c, "已启用", pillActive)
+			case v.status.Enabled && v.status.State == "loading":
+				statusPill(c, "正在加载", pillNeutral)
+			case v.status.Enabled && v.status.State == "error":
+				statusPill(c, "加载失败", pillDanger)
+			case v.installed != "":
+				statusPill(c, "未启用", pillNeutral)
+			default:
+				statusPill(c, "未下载", pillNeutral)
+			}
+			if v.installed != "" && s.downloadingModel != m.id {
+				statusPill(c, v.installed, pillNeutral)
+			}
+			if v.latest != "" && v.latest != v.installed {
+				statusPill(c, "上游 "+v.latest, pillNeutral)
+			}
+		}
+		s.settingBlock(c, item.ID, func() {
+			rowWithMeta(c, item.Title, meta, desc, errMsg, func() {
+				if s.downloadingModel == m.id {
+					if v.progress.total > 0 {
+						ui.Progress(c, float64(v.progress.received)/float64(v.progress.total)).Width(textSize(c, 80)).Label(m.name + " 下载进度")
+					}
+					if s.enhancementCancel != nil && v.progress.stage != "正在应用模型" && ui.Button(c, "取消下载").Clicked() {
+						s.enhancementCancel()
+						s.enhancementCancel = nil
+						v.progress = modelProgress{stage: "正在取消下载"}
+					}
+					return
 				}
-				if s.enhancementCancel != nil && v.progress.stage != "正在应用模型" && ui.Button(c, "取消下载").Clicked() {
-					s.enhancementCancel()
-					s.enhancementCancel = nil
-					v.progress = modelProgress{stage: "正在取消下载"}
+				if v.installed != "" {
+					toggle, action := "启用", "enable"
+					if v.status.Enabled {
+						toggle, action = "关闭", "disable"
+					}
+					if ui.Button(c, toggle).Disabled(s.enhancementBusy).Clicked() {
+						s.modelAction(i, action)
+					}
 				}
-				return
-			}
-			if v.installed != "" {
-				toggle, action := "启用", "enable"
-				if v.status.Enabled {
-					toggle, action = "关闭", "disable"
+				if ui.Button(c, "检查更新").Disabled(s.enhancementBusy).Clicked() {
+					s.modelAction(i, "check")
 				}
-				if ui.Button(c, toggle).Disabled(s.enhancementBusy).Clicked() {
-					s.modelAction(i, action)
+				title := "下载"
+				if v.installed != "" {
+					title = "更新模型"
 				}
-			}
-			if ui.Button(c, "检查更新").Disabled(s.enhancementBusy).Clicked() {
-				s.modelAction(i, "check")
-			}
-			title := "下载"
-			if v.installed != "" {
-				title = "更新模型"
-			}
-			if ui.Button(c, title).Disabled(s.enhancementBusy).Clicked() {
-				s.modelAction(i, "download")
-			}
-			if v.installed != "" && ui.Button(c, "删除").Disabled(s.enhancementBusy).Clicked() {
-				v.confirmDelete = true
-			}
-			if ui.Button(c, "说明").Clicked() {
-				s.openLink("https://github.com/" + m.repo)
-			}
+				if ui.Button(c, title).Disabled(s.enhancementBusy).Clicked() {
+					s.modelAction(i, "download")
+				}
+				if v.installed != "" && ui.Button(c, "删除").Disabled(s.enhancementBusy).Clicked() {
+					v.confirmDelete = true
+				}
+				if ui.Button(c, "说明").Clicked() {
+					s.openLink("https://github.com/" + m.repo)
+				}
+			})
 		})
 		if confirmDialog(c, &v.confirmDelete, "删除 "+m.name+" 模型", "关闭此模型并将下载文件移到回收站", "取消", "删除") == 1 {
 			s.modelAction(i, "remove")

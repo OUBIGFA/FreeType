@@ -33,7 +33,13 @@ func (s *settings) openLink(url string) {
 func (s *settings) aboutPage(c *ui.Context) {
 	pageHeader(c, "关于", "")
 	section(c, "", func() {
-		row(c, "FreeType "+s.version, "", nil)
+		ui.Row(c).FillWidth().Padding(space4, 0).Gap(space4).AlignItems(ui.Center).Children(func() {
+			s.logo(c, 40)
+			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "FreeType").FontSize(textSize(c, fontHeading)).FontWeight(600)
+				statusPill(c, "版本 "+s.version, pillNeutral)
+			})
+		})
 		s.settingBlock(c, "about/GitHub", func() {
 			row(c, "GitHub", repositoryURL, func() {
 				ui.Icon(c, githubIcon).FontSize(textSize(c, 20))
@@ -53,13 +59,23 @@ func (s *settings) aboutPage(c *ui.Context) {
 		if message == "" {
 			message = "点击「检查更新」查看可用版本"
 		}
-		s.settingRowValue(c, "about/检查更新", message, func() {
-			if ui.Button(c, "检查更新").Label("检查软件更新").Disabled(s.updateStatus.Busy || s.onCheckUpdates == nil).Clicked() {
-				s.onCheckUpdates()
-			}
-			if ui.Button(c, "立即更新").Disabled(s.updateStatus.Busy || !s.updateStatus.available() || s.onUpdateNow == nil).Clicked() {
-				s.onUpdateNow()
-			}
+		s.settingBlock(c, "about/检查更新", func() {
+			canUpdate := !s.updateStatus.Busy && s.updateStatus.available() && s.onUpdateNow != nil
+			rowWithMeta(c, setting("about/检查更新").Title, func() {
+				if s.updateStatus.available() {
+					statusPill(c, "有新版本 "+s.updateStatus.Version, pillActive)
+				}
+			}, message, "", func() {
+				if ui.Button(c, "检查更新").Label("检查软件更新").Disabled(s.updateStatus.Busy || s.onCheckUpdates == nil).Clicked() {
+					s.onCheckUpdates()
+				}
+				if canUpdate {
+					if ui.PrimaryButton(c, "立即更新").Clicked() {
+						s.onUpdateNow()
+					}
+				} else if ui.Button(c, "立即更新").Disabled(true).Clicked() {
+				}
+			})
 		})
 		if s.loaded {
 			changed := s.settingSwitch(c, "about/自动更新", false, &s.config.AutoUpdate)

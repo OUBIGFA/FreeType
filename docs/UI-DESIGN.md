@@ -73,7 +73,10 @@ colors:
     surface-hover: "#36363b"
     surface-pressed: "#62626b"
     control-border: "#4a4a50"
+    danger: "#f87171"
 ```
+
+浅色主题的按钮强调色（`#27272a` / `#ffffff`，复选框勾选与品牌标识 `#ffb3fa`）及整体浅色配色表（`colors.light.*`）按项目工作约定锁定不变；后续视觉优化仅可调整信息层级、排版、交互原语或深色可读性，不得改动浅色配色。
 
 「候选窗与外观」的主题分段按钮提供「跟随系统 / 浅色 / 深色」，默认跟随系统；设置页、候选窗、候选菜单和状态提示共用选择，保存后立即生效。自定义候选配色保持原值；高对比度设置页继续采用系统无障碍颜色。
 
@@ -96,11 +99,12 @@ colors:
 | 通用强调色、焦点环 | `colors.primary` / `colors.dark.primary` | `Theme.Accent`、`Theme.Focus` | `#27272a` | `#f2f2f2` |
 | 品牌图标、复选框勾选 | `colors.brand-pink` | `brandPink` | `#ffb3fa` | `#ffb3fa` |
 | 品牌粉上的文字 | `colors.ink-on-pink` | `inkOnPink` | `#18181b` | `#18181b` |
+| 深色错误文字与边框 | `colors.dark.danger` | `Theme.Danger` | 沿用 mygo 默认 | `#f87171` |
 
 - 通用强调色用于开关打开、主按钮（`ui.PrimaryButton`）、普通进度条和焦点环；文字颜色由 mygo 根据强调色选择。一个操作区最多一个主按钮。
 - 深色下开关关闭时为灰色底条，启用时为近白底条；圆钮始终保持白色，并在内部加 0.5 DIP 的细边框（`switchKnobBorderWidth`），颜色为 `Theme.Border` 混合 45% 白色。分段按钮和侧边栏的选中底色使用更亮的灰色，与未选中和悬停状态区分。
 - 复选框勾选后使用品牌粉和深色勾号，未勾选时的悬停边框使用通用强调色。
-- 错误、成功沿用 mygo 主题的 `Danger`、`Success`，只用于文字和图标，不画彩色状态点。
+- 错误、成功在浅色下沿用 mygo 主题的 `Danger`、`Success`；深色下面板错误文字改用 `#f87171`（对比度 6.3:1），只用于文字、图标与错误胶囊边框，不画彩色状态点。
 - 统计图只用粉色的深浅：最重要的数据用最深一级，其余依次变浅，再接 `muted`、`border` 灰（`windows/app/stats_views.go` 的 `statsAccent`、`statsShades`，色阶来自 `windows/app/stats_keyboard.go` 的 `keyboardHeatColors`）；候选命中进度条沿用品牌粉。
 - 高对比度模式下不使用以上颜色，全部跟随系统主题；面板补一圈边框。
 - 不用渐变、高饱和色、霓虹色。
@@ -247,17 +251,19 @@ spacing:
 ```yaml
 rounded:
   control: 8px
+  pill: 12px
   panel: 16px
   preview-window: 8px
   preview-item: 4px
   chart-bar: 4px
 ```
 
-设置窗口收敛为两级主圆角，保证同一视图内轮廓一致：
+设置窗口收敛为统一的主圆角阶梯，保证同一视图内轮廓一致：
 
 | 规范令牌 | Go 令牌 | 值 | 用于 |
 | --- | --- | --- | --- |
 | `rounded.control` | `controlRadius` | 8 | 按钮、输入框、下拉框、导航项、键帽、色卡、提示底色块、宠物预览舞台 |
+| `rounded.pill` | `pillRadius` | 12 | 状态胶囊标签（`statusPill`） |
 | `rounded.panel` | `panelRadius` | 16 | 分组面板、搜索结果面板 |
 | `rounded.preview-window` | `previewWindowRadius` | 8 | 候选窗预览外窗（模仿 Windows 11 `DWMWCP_ROUND`） |
 | `rounded.preview-item` | `previewItemRadius` | 4 | 候选窗预览选中与悬停底色块（对应 `paint.rs`） |
@@ -400,6 +406,36 @@ components:
     typography: "{typography.keycap}"
     rounded: "{rounded.control}"
     padding: "{spacing.space1}"
+  pill-neutral-light:
+    backgroundColor: "{colors.light.subtle}"
+    textColor: "{colors.light.muted}"
+    typography: "{typography.caption-tabular}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.space2}"
+  pill-neutral-dark:
+    backgroundColor: "{colors.dark.subtle}"
+    textColor: "{colors.dark.muted}"
+    typography: "{typography.caption-tabular}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.space2}"
+  pill-active-light:
+    backgroundColor: "{colors.light.chosen}"
+    textColor: "{colors.light.text}"
+    typography: "{typography.keycap}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.space2}"
+  pill-active-dark:
+    backgroundColor: "{colors.dark.chosen}"
+    textColor: "{colors.dark.text}"
+    typography: "{typography.keycap}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.space2}"
+  pill-danger-dark:
+    backgroundColor: "{colors.dark.card}"
+    textColor: "{colors.dark.danger}"
+    typography: "{typography.keycap}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.space2}"
   divider-light:
     backgroundColor: "{colors.light.border}"
     height: 1px
@@ -421,15 +457,16 @@ components:
 所有组件实现在 `windows/app/widgets.go`，页面代码只组合它们，不直接写散落的布局或配色参数：
 
 - **页面标题** `pageHeader(title, note)`：`note` 只写使用前提、限制或隐私范围（如输入统计「只在这台电脑保存」），没有就留空。
-- **分组** `section(title, fn)`：分组标题（可为空）加一块面板；面板内每项之间一条 1 像素细线，首尾不加线。
+- **分组** `section(title, fn)` / `sectionWithInfo(title, tipLabel, tip, fn)`：分组标题（可为空）加一块面板；面板内每项之间一条 1 像素细线，首尾不加线。低频格式规则或补充说明收进标题右侧的 `infoHint`（24 × 24 可聚焦 `(i)` 图标），保持标题左边缘与面板内文字对齐且不铺文字墙。
 - **面板** `panel()`：白底（深色为浅一级的灰），圆角 16，无边框、无阴影。不嵌套。
-- **设置行** `row` / `switchLine` / `choose`：左边名称与说明，右边控件；放不下时控件整组换到下一行，不缩小文字。开关旁不写「开 / 关」。点名称也能切换开关。
+- **设置行** `row` / `rowWithMeta` / `switchLine` / `choose`：左边名称与说明，右边控件；放不下时控件整组换到下一行，不缩小文字。开关旁不写「开 / 关」。点名称也能切换开关。需要呈现就绪/下载/版本/条数状态的行使用 `rowWithMeta`，在标题旁展示紧凑胶囊，并在底部以 `errorText` 直接显示故障原因。
+- **状态胶囊** `statusPill(text, tone)`：高度至少 24、全圆角 12（`pillRadius`）、等宽数字（`tnum`）。复用现有浅色与深色中性/语义色阶：中性（`pillNeutral`）用于版本、体积、条数与未下载；活跃（`pillActive`）配勾号图标用于使用中、已启用、已设为默认与有新版本；提醒（`pillWarning`）配信息图标用于未设为默认、已停用与已达上限；错误（`pillDanger`）用于加载失败、同步失败与运行提示。
 - **子项** `settingGroup` + `subGroup` / `nestedSubGroup`：父项展开的从属设置每级缩进 24；子项之间和子项区顶部各一条细线，细线从缩进处开始。不画底色框或侧边条。
 - **表单区** `subContent`：子项里的输入框、勾选网格，上下各 12。
 - **列表**：多条同类记录（学到的词、快捷短语、常用语、词库词条、软件规则）放进一块面板（`listPanel` 或 `section`）。可多选的列表在顶部放统一的 `listBatchBar`（三态全选复选框、已选数量、「取消选择」和右对齐「删除选中」）。列表行支持点击行内非控件区域切换勾选，选中或悬停行使用 `cardHover` 铺满面板宽度，相邻行使用左右留 20 像素的细线分隔（`insetDivider`）。单条删除等次要操作用 `onIntent` 平时隐藏，指针悬停或键盘焦点进入该行时淡入；隐藏时仍可用 Tab 聚焦。
 - **列表标题** `listHeader(title, controls)`：在面板上方，左边标题加条数，右边搜索框或刷新按钮。
 - **说明** `hint`（面板下）和 `caption`（面板内）：13 号次要文字，与面板内文字左对齐。
-- **状态与故障提示**：用文字或图标表示状态；需要醒目时用一块 `subtle` 浅底色（圆角 8），其中的确认步骤用细线隔开，不再套框。
+- **状态与故障提示**：使用 `statusPill`、标题加粗、1 像素细线与 `errorText` 直接呈现状态和恢复动作；面板内不再嵌套 `subtle` 底色框。
 - **键帽** `keyCap`：13 / 500，`subtle` 底加 `border` 边，圆角 8。
 - **搜索结果**：全部结果放一块面板，用细线分隔；每条是可聚焦的按钮行，标题后跟「页面 · 分组」。
 - **弹窗**：使用 mygo 的 `Modal` 与统一的 `confirmDialog` / `confirmDialogBody`（不再使用 `ui.AlertDialog`）；`confirmDialogWidth` 440、`confirmDialogBodyMaxHeight` 280；标题 17 / 600（行高 1.4），正文次要文字（行高 1.5），按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。

@@ -359,3 +359,134 @@ func TestBatchSelectionTriStateRowClickAndStaleCleanup(t *testing.T) {
 		t.Fatalf("取消选择应清空词库勾选：%v", state.dictionarySelected)
 	}
 }
+
+// 浅色主题的按钮强调色与整体浅色配色受项目工作约定锁定，后续视觉改动不得偏移。
+func TestLightThemePaletteAndAccentStayLocked(t *testing.T) {
+	var gotPalette palette
+	var gotTheme *ui.Theme
+	view := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(settingsTheme(c))
+		gotPalette = colors(c)
+		gotTheme = c.Theme()
+	}, 200, 100)
+	view.SetDark(false)
+	view.Frame()
+	wantPalette := palette{
+		page:      ui.Hex("#f5f5f7"),
+		pageHover: ui.Hex("#ececf0"),
+		chosen:    ui.Hex("#e6e6ea"),
+		card:      ui.Hex("#ffffff"),
+		cardHover: ui.Hex("#f5f5f7"),
+		border:    ui.Hex("#dedee2"),
+		text:      ui.Hex("#181818"),
+		muted:     ui.Hex("#6a6a6a"),
+		subtle:    ui.Hex("#f2f2f4"),
+	}
+	if gotPalette != wantPalette {
+		t.Fatalf("浅色配色发生偏移：\ngot = %+v\nwant= %+v", gotPalette, wantPalette)
+	}
+	for name, pair := range map[string][2]ui.Color{
+		"Accent":         {gotTheme.Accent, ui.Hex("#27272a")},
+		"AccentText":     {gotTheme.AccentText, ui.Hex("#ffffff")},
+		"Focus":          {gotTheme.Focus, ui.Hex("#27272a")},
+		"Surface":        {gotTheme.Surface, ui.Hex("#f2f2f4")},
+		"SurfaceHover":   {gotTheme.SurfaceHover, ui.Hex("#e8e8eb")},
+		"SurfacePressed": {gotTheme.SurfacePressed, ui.Hex("#dedee2")},
+		"Border":         {gotTheme.Border, ui.Hex("#cfcfd4")},
+		"brandPink":      {brandPink, ui.Hex("#ffb3fa")},
+		"inkOnPink":      {inkOnPink, ui.Hex("#18181b")},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("浅色 %s 颜色偏移：got=%v want=%v", name, pair[0], pair[1])
+		}
+	}
+}
+
+// 验证所有状态胶囊和深浅错误文字满足 WCAG AA 4.5:1 文本对比度。
+func TestStatusPillAndErrorContrastMeetAA(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		var p palette
+		var th *ui.Theme
+		view := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(settingsTheme(c))
+			p = colors(c)
+			th = c.Theme()
+		}, 200, 100)
+		view.SetDark(dark)
+		view.Frame()
+		pairs := []struct {
+			name   string
+			fg, bg ui.Color
+		}{
+			{"pillNeutral", p.muted, p.subtle},
+			{"pillActive", p.text, p.chosen},
+			{"pillWarning", p.text, p.card},
+			{"pillDanger", th.Danger, p.card},
+			{"errorText", th.Danger, p.card},
+		}
+		for _, tc := range pairs {
+			if ratio := colorContrast(tc.fg, tc.bg); ratio < 4.5 {
+				t.Errorf("dark=%v %s 对比度不足：%.2f:1 (需 >= 4.5:1)", dark, tc.name, ratio)
+			}
+		}
+	}
+}
+
+// 验证 (i) 信息提示按钮可被键盘聚焦，且分组标题与面板内文字仍保持左对齐。
+func TestSectionInfoHintStaysAlignedAndKeyboardFocusable(t *testing.T) {
+	state, _ := newTestSettings()
+	state.page = "learned"
+	state.wordsLoaded = true
+	view := ui.NewTester(state.view, 1000, 1100)
+	view.Frame()
+	rowBounds, ok1 := view.Find("学习备份")
+	titleBounds, ok2 := view.Find("添加词")
+	if !ok1 || !ok2 {
+		t.Fatalf("缺少对齐参考文字：row=%v title=%v", ok1, ok2)
+	}
+	if math.Abs(float64(titleBounds.X-rowBounds.X)) > 1 {
+		t.Fatalf("带 (i) 图标的分组标题应与面板内文字左对齐：%.1f / %.1f", titleBounds.X, rowBounds.X)
+	}
+	focusable := false
+	for _, ctrl := range view.AccessAll() {
+		if ctrl.Name == "添加词格式说明" && ctrl.Focusable {
+			focusable = true
+			break
+		}
+	}
+	if !focusable {
+		t.Fatal("添加词旁的 (i) 信息提示按钮必须支持键盘聚焦")
+	}
+}
+
+// 验证同步配额提示不再在分组面板内套底色框。
+func TestSyncQuotaNoticeAvoidsNestedBox(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		state, _ := newTestSettings()
+		state.syncDir = t.TempDir()
+		state.loadSync()
+		state.sync.Enabled, state.sync.Automatic, state.sync.DailyLimit = true, true, 5
+		state.autoSyncStatus = autoSyncState{
+			Message: "今日自动同步次数已用完",
+			Day:     time.Now().Format("2006-01-02"),
+			Count:   5,
+		}
+		state.page = "sync"
+		view := ui.NewTester(state.view, 1000, 1400)
+		view.SetDark(dark)
+		view.Frame()
+		notice, ok := view.Find("今日自动同步次数已用完")
+		if !ok {
+			t.Fatalf("dark=%v 缺少配额提示", dark)
+		}
+		// 取标题右侧空白区域，确认背景保持面板底色而非嵌套 subtle 底色块。
+		wantCard := ui.Hex("#ffffff")
+		if dark {
+			wantCard = ui.Hex("#222225")
+		}
+		px := view.Image().RGBAAt(int(notice.X+notice.W+24), int(notice.Y+notice.H/2))
+		if px.R != wantCard.R || px.G != wantCard.G || px.B != wantCard.B {
+			t.Fatalf("dark=%v 配额提示不应嵌套底色框：got=%v want=%v", dark, px, wantCard)
+		}
+	}
+}

@@ -101,7 +101,7 @@ var settingsItems = []settingItem{
 	{"features/v + 空格打开工具栏", "启用工具栏", "全拼输入小写 v，双拼输入大写 V，然后按空格；也可在「快捷键」设置组合键", "工具栏与表情", "剪贴板 常用语 符号 表情 拆字查字 英文候选"},
 	{"features/记录剪贴板历史", "记录剪贴板历史", "保留最近 20 条剪贴板记录；关闭服务后清除；跳过程序禁止记录的内容", "工具栏与表情", ""},
 	{"features/清空剪贴板历史", "清空剪贴板历史", "", "工具栏与表情", ""},
-	{"features/推荐 emoji", "推荐表情", "按输入内容推荐表情；输入开心可选 😊，输入八可选 8️⃣", "工具栏与表情", "emoji"},
+	{"features/推荐 emoji", "推荐表情", "按输入内容推荐表情；输入开心可选 😊，输入赞可选 👍", "工具栏与表情", "emoji"},
 	{"features/整句增强模型", "整句增强模型", "", "智能输入", "NNLM 微信 导入"},
 	{"features/Nova 增强模型", "Nova 增强模型", "可单独启用或与 Supernova 共用", "智能输入", "GPT-2 模型 下载 更新"},
 	{"features/Supernova 增强模型", "Supernova 增强模型", "适合中英技术语境；权重限个人与非商业研究使用", "智能输入", "Llama 模型 下载 更新"},
@@ -502,7 +502,7 @@ func (s *settings) commandResult(c *ui.Context, cmd quickCommand, active bool) {
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(space1).Children(func() {
 				ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 					ui.Text(c, cmd.title).FontWeight(600).Wrap()
-					ui.Text(c, "快捷指令").FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).SingleLine()
+					statusPill(c, "快捷指令", pillNeutral)
 				})
 				if cmd.description != "" {
 					caption(c, cmd.description)

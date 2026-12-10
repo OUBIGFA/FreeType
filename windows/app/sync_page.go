@@ -332,12 +332,17 @@ func (s *settings) syncStatusSummary(c *ui.Context) {
 			if message == "" {
 				message = "同步未能完成"
 			}
-			ui.Text(c, message).FontSize(textSize(c, fontBody)).FontWeight(600).TextColor(c.Theme().Danger).LineHeight(1.4).Wrap()
+			ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+				statusPill(c, "同步失败", pillDanger)
+				ui.Text(c, message).FontSize(textSize(c, fontBody)).FontWeight(600).TextColor(c.Theme().Danger).LineHeight(1.4).Wrap()
+			})
 			s.syncRecoveryActions(c, "plan", message, s.syncBusy != "" || status.Busy)
 		} else if quotaReached {
-			ui.Column(c).Key("sync-quota-notice").FillWidth().Padding(space3, space4).Radius(controlRadius).
-				Background(p.subtle).Gap(space1).Children(func() {
-				ui.Text(c, "今日自动同步次数已用完").FontSize(textSize(c, fontBody)).FontWeight(600).LineHeight(1.4).Wrap()
+			ui.Column(c).Key("sync-quota-notice").FillWidth().Padding(0, 0, space3, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Gap(space1).Children(func() {
+				ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+					statusPill(c, "已达上限", pillWarning)
+					ui.Text(c, "今日自动同步次数已用完").FontSize(textSize(c, fontBody)).FontWeight(600).LineHeight(1.4).Wrap()
+				})
 				caption(c, "达到每日上限后暂停自动同步，次日自动恢复；可点击下方「立即同步」手动同步，或调高每日最多次数")
 			})
 		} else if message != "" {
@@ -407,9 +412,8 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 	default:
 		guidance = "同步未能完成；可先重试一次，仍失败时可重建本机同步记录或以本机数据重置云端"
 	}
-	// 故障说明只用一块浅底色标出，确认步骤用细线隔开，不再在里面套框。
-	ui.Column(c).Key("sync-recovery-"+area).FillWidth().Padding(space3, space4).Radius(controlRadius).
-		Background(p.subtle).Gap(space3).Children(func() {
+	// 故障说明与恢复步骤用顶部细线区隔，不在面板内套底色框。
+	ui.Column(c).Key("sync-recovery-"+area).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space3).Children(func() {
 		ui.Text(c, guidance).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.5).Wrap()
 		ui.Row(c).FillWidth().Wrap().GapX(space2).GapY(space2).AlignItems(ui.Center).Children(func() {
 			switch kind {

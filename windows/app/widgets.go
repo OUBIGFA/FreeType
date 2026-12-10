@@ -34,8 +34,9 @@ const (
 	candidatePaddingMax       = 24
 	candidateItemPaddingYMax  = 16
 
-	// 小控件（按钮、输入框、导航项、键帽）与分组面板的圆角。
+	// 小控件（按钮、输入框、导航项、键帽）、紧凑胶囊与分组面板的圆角。
 	controlRadius float32 = 8
+	pillRadius    float32 = 12
 	panelRadius   float32 = 16
 	rowInset      float32 = space5
 	// 圆钮轮廓使用半 DIP 描边，避免在亮底条上显得过重。
@@ -97,6 +98,8 @@ func settingsTheme(c *ui.Context) *ui.Theme {
 		// 分段按钮使用此色表示选中；保留浅色文字的可读性。
 		result.SurfacePressed = ui.Hex("#62626b")
 		result.Border = ui.Hex("#4a4a50")
+		// 深色面板（#222225）上改用更柔和且对比度达标的红字（6.3:1），浅色保持不变。
+		result.Danger = ui.Hex("#f87171")
 	} else {
 		result.Surface = ui.Hex("#f2f2f4")
 		result.SurfaceHover = ui.Hex("#e8e8eb")
@@ -249,6 +252,16 @@ func sectionTitle(c *ui.Context, title string) ui.Element {
 	return ui.Text(c, title).FontSize(textSize(c, fontSection)).FontWeight(600).Margin(0, rowInset).Wrap()
 }
 
+// sectionTitleWithInfo 在分组标题右侧放置紧凑 (i) 信息图标，稳定预留 24px 行高并保持标题与面板内文字左对齐。
+func sectionTitleWithInfo(c *ui.Context, title, tipLabel, tip string) ui.Element {
+	return ui.Row(c).FillWidth().Padding(0, rowInset).Gap(space1).MinHeight(max(space6, textSize(c, space6))).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).FontSize(textSize(c, fontSection)).FontWeight(600).Wrap()
+		if tip != "" {
+			infoHint(c, tipLabel, tip)
+		}
+	})
+}
+
 // section 是一组设置：只在相邻项目之间画浅色细线，首尾不增加分隔线。
 // 有标题的分组与上方内容拉开 32 像素（含页面列的 8 像素间隙），无标题的拉开 16 像素。
 func section(c *ui.Context, title string, fn func()) {
@@ -260,6 +273,23 @@ func section(c *ui.Context, title string, fn func()) {
 	ui.Column(c).Gap(space3).Margin(before, 0, 0, 0).Children(func() {
 		if title != "" {
 			sectionTitle(c, title)
+		}
+		panel(c).Padding(space1, rowInset).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(fn)
+		})
+	})
+}
+
+// sectionWithInfo 是带 (i) 悬停说明的分组：把低频格式或规则说明收进标题旁的提示按钮，避免铺成文字墙。
+func sectionWithInfo(c *ui.Context, title, tipLabel, tip string, fn func()) {
+	p := colors(c)
+	before := space6
+	if title == "" {
+		before = space2
+	}
+	ui.Column(c).Gap(space3).Margin(before, 0, 0, 0).Children(func() {
+		if title != "" {
+			sectionTitleWithInfo(c, title, tipLabel, tip)
 		}
 		panel(c).Padding(space1, rowInset).Children(func() {
 			ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(fn)
@@ -353,6 +383,30 @@ func controls(c *ui.Context, control func()) {
 func row(c *ui.Context, title, desc string, control func()) {
 	line(c, false).Children(func() {
 		texts(c, title, desc)
+		controls(c, control)
+	})
+}
+
+// rowWithMeta 是带状态胶囊和显式错误行的设置行：标题与胶囊同排（主角与状态层），次要说明居中，风险/错误直出。
+func rowWithMeta(c *ui.Context, title string, meta func(), desc, errMsg string, control func()) {
+	line(c, false).Children(func() {
+		ui.Column(c).Grow(1).Basis(200).MinWidth(160).Shrink(1).Gap(space1).Children(func() {
+			ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, title).FontSize(textSize(c, fontBody)).FontWeight(500).LineHeight(1.4).Wrap()
+				if meta != nil {
+					meta()
+				}
+			})
+			if desc != "" {
+				ui.Text(c, desc).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
+			}
+			if errMsg != "" {
+				ui.Row(c).FillWidth().Gap(space1).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, icons.about).FontSize(textSize(c, 13)).TextColor(c.Theme().Danger)
+					errorText(c, errMsg).FontWeight(500)
+				})
+			}
+		})
 		controls(c, control)
 	})
 }
@@ -510,6 +564,61 @@ func keyCap(c *ui.Context, text string) ui.Element {
 	p := colors(c)
 	return ui.Text(c, text).FontSize(textSize(c, fontCaption)).FontWeight(500).Padding(space1, space2).Radius(controlRadius).
 		Border(1, p.border).Background(p.subtle).SingleLine().MaxWidthPercent(100)
+}
+
+type pillTone int
+
+const (
+	pillNeutral pillTone = iota
+	pillActive
+	pillWarning
+	pillDanger
+)
+
+// statusPill 是紧凑胶囊标签原语：高度至少 24px、全圆角 12px、等宽数字；
+// 仅复用现有语义色阶（浅色配色保持不变），活跃与警告状态配图标，不单靠颜色传递信息。
+func statusPill(c *ui.Context, text string, tone pillTone) ui.Element {
+	p := colors(c)
+	t := c.Theme()
+	highContrast := c.Preferences().HighContrast
+	bg, border, fg := p.subtle, p.border, p.muted
+	weight := 500
+	var icon *ui.SVG
+	switch tone {
+	case pillActive:
+		bg, border, fg, weight, icon = p.chosen, t.Border, p.text, 600, statusCheck
+	case pillWarning:
+		bg, border, fg, weight, icon = p.card, t.Border, p.text, 600, icons.about
+	case pillDanger:
+		bg, border, fg, weight = p.card, t.Danger, t.Danger, 600
+	}
+	if highContrast {
+		bg, border, fg = p.card, p.border, p.text
+	}
+	return ui.Row(c).MinHeight(max(space6, textSize(c, space6))).Padding(0, space2).Gap(space1).
+		Radius(pillRadius).Background(bg).Border(1, border).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).FontSize(textSize(c, 13)).TextColor(fg)
+		}
+		ui.Text(c, text).FontSize(textSize(c, fontCaption)).FontWeight(weight).TextColor(fg).FontFeatures("tnum").SingleLine()
+	})
+}
+
+// infoHint 是紧凑的 (i) 悬停与聚焦说明按钮：不铺长文在主路径，键盘与指针均可查看完整规则。
+func infoHint(c *ui.Context, label, tip string) ui.Element {
+	p := colors(c)
+	size := max(space6, textSize(c, space6))
+	button := ui.ButtonBase(c).Size(size, size).Radius(controlRadius).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label(label).Tooltip(tip)
+	iconColor := p.muted
+	if button.Hovered() || button.FocusWithin() {
+		button.Background(p.cardHover)
+		iconColor = p.text
+	}
+	button.Children(func() {
+		ui.Icon(c, icons.about).FontSize(textSize(c, 15)).TextColor(iconColor)
+	})
+	return button
 }
 
 // onIntent 让列表行里的次要操作（如单条删除）平时隐藏，指针悬停或键盘焦点进入该行时淡入。

@@ -63,37 +63,55 @@ func (s *settings) refreshDefaultTip(change bool) {
 
 func (s *settings) defaultTipRow(c *ui.Context) {
 	value := "未检测"
+	tone := pillNeutral
 	if s.defaultTipBusy {
 		value = "正在读取"
 	} else if s.defaultTipKnown {
 		if s.defaultTipActive {
 			value = "已设为默认"
+			tone = pillActive
 		} else {
 			value = "未设为默认"
+			tone = pillWarning
 		}
 	}
-	s.settingRowValue(c, "general/默认输入法", value, func() {
-		if ui.Button(c, "设为默认").Disabled(s.defaultTip == nil || s.defaultTipBusy || s.defaultTipActive).Clicked() {
-			s.refreshDefaultTip(true)
-		}
-		if ui.Button(c, "系统设置").Disabled(s.openURL == nil).Clicked() {
-			s.openLink("ms-settings:regionlanguage")
-		}
+	s.settingBlock(c, "general/默认输入法", func() {
+		rowWithMeta(c, setting("general/默认输入法").Title, func() {
+			statusPill(c, value, tone)
+		}, "", "", func() {
+			canSetDefault := s.defaultTip != nil && !s.defaultTipBusy && !s.defaultTipActive
+			if s.defaultTipKnown && !s.defaultTipActive && s.defaultTip != nil {
+				if ui.PrimaryButton(c, "设为默认").Disabled(!canSetDefault).Clicked() {
+					s.refreshDefaultTip(true)
+				}
+			} else if ui.Button(c, "设为默认").Disabled(!canSetDefault).Clicked() {
+				s.refreshDefaultTip(true)
+			}
+			if ui.Button(c, "系统设置").Disabled(s.openURL == nil).Clicked() {
+				s.openLink("ms-settings:regionlanguage")
+			}
+		})
 	})
 }
 
 func (s *settings) neuralModelRow(c *ui.Context) {
 	label := map[string]string{"bundled": "内置模型", "external": "导入模型"}[s.status.NeuralModel]
+	tone := pillActive
 	if label == "" {
 		label = "未加载"
+		tone = pillNeutral
 	}
-	s.settingRowValue(c, "features/整句增强模型", label, func() {
-		if ui.Button(c, "导入模型").Disabled(!s.status.Ready || s.openModel == nil || s.modelBusy).Clicked() {
-			s.changeNeuralModel(true)
-		}
-		if s.status.NeuralModel == "external" && ui.Button(c, "恢复内置模型").Disabled(s.modelBusy).Clicked() {
-			s.confirmModelReset = true
-		}
+	s.settingBlock(c, "features/整句增强模型", func() {
+		rowWithMeta(c, setting("features/整句增强模型").Title, func() {
+			statusPill(c, label, tone)
+		}, "", "", func() {
+			if ui.Button(c, "导入模型").Disabled(!s.status.Ready || s.openModel == nil || s.modelBusy).Clicked() {
+				s.changeNeuralModel(true)
+			}
+			if s.status.NeuralModel == "external" && ui.Button(c, "恢复内置模型").Disabled(s.modelBusy).Clicked() {
+				s.confirmModelReset = true
+			}
+		})
 	})
 	if confirmDialog(c, &s.confirmModelReset, "移除外部模型", "移除 FreeType 保存的副本，原文件不会改变", "取消", "移除") == 1 {
 		s.changeNeuralModel(false)
