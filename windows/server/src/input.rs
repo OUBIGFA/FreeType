@@ -1062,8 +1062,10 @@ impl ClientState {
                 self.tool = None;
                 self.current(false, env)
             }
-            Outcome::Commit { text, emoji } => {
-                self.tool = None;
+            Outcome::Commit { text, emoji, keep } => {
+                if !(keep && env.config.shift_keeps_panel) {
+                    self.tool = None;
+                }
                 let mut out = self.current(true, env);
                 out.frame.commit = Some(self.emit(&text, env));
                 if emoji {
@@ -1072,6 +1074,18 @@ impl ClientState {
                 out
             }
         }
+    }
+
+    /// 按住 Shift 点了这一屏的第 index 个：符号、表情面板按设置保持打开，其他同 [`Self::select`]。
+    pub fn shift_select(&mut self, index: usize, env: &Env) -> Out {
+        if self.lookup.is_none() {
+            if let Some(tool) = self.tool.as_mut() {
+                self.pending_symbol = None;
+                let outcome = tool.click(index, true, &env.sources());
+                return self.tool_outcome(outcome, env);
+            }
+        }
+        self.select(index, env)
     }
 
     /// 鼠标点了这一屏的第 index 个。
@@ -1083,7 +1097,7 @@ impl ClientState {
             return self.lookup_action(action, env);
         }
         if let Some(tool) = self.tool.as_mut() {
-            let outcome = tool.click(index, &env.sources());
+            let outcome = tool.click(index, false, &env.sources());
             return self.tool_outcome(outcome, env);
         }
         if let Some(raw) = &self.raw {

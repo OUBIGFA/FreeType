@@ -1149,22 +1149,36 @@ fn sentence_editor_lifecycle_and_pointer_routes_are_independent() {
         SendMessageW(editor, WM_LBUTTONUP, Some(WPARAM(0)), Some(block));
     }
     assert!(clicks.borrow().is_empty());
-    // 顶部空间不足只收起辅助窗；主窗仍按原来的光标规则定位。
+    // 顶部空间不足时辅助窗换到下方；主窗仍按原来的光标规则定位。
     let work = work_area(300, 400);
+    let rects = || unsafe {
+        let (mut candidate, mut assist) = (RECT::default(), RECT::default());
+        GetWindowRect(window.hwnd, &mut candidate).unwrap();
+        GetWindowRect(editor, &mut assist).unwrap();
+        (candidate, assist)
+    };
     window.reposition(rect(work.left + 20, work.top, 2, 24));
-    assert!(!unsafe { IsWindowVisible(editor).as_bool() });
-    let mut r = RECT::default();
-    unsafe {
-        GetWindowRect(window.hwnd, &mut r).unwrap();
-    }
+    assert!(unsafe { IsWindowVisible(editor).as_bool() });
+    let (r, e) = rects();
     assert_eq!(r.top, work.top + 28);
+    assert!(e.top >= r.bottom, "换到候选窗下方：{e:?} {r:?}");
     window.reposition(rect(300, 400, 2, 24));
     assert!(unsafe { IsWindowVisible(editor).as_bool() });
-    // 下方不足也只收起辅助窗；候选窗保持普通翻转后的矩形。
+    assert!(
+        rects().1.bottom <= 400,
+        "空间够时仍在上方，且不遮住光标所在的行"
+    );
+    // 下方不足时换到上方；候选窗保持普通翻转后的矩形。
     frame.sentence_editor_above = false;
     frame.page_revision += 1;
     let bottom = rect(work.left + 20, work.bottom - 24, 2, 24);
     window.update(&frame, Some(bottom));
+    assert!(unsafe { IsWindowVisible(editor).as_bool() });
+    let (r, e) = rects();
+    assert!(r.bottom <= bottom.top, "候选窗照常翻到光标上方：{r:?}");
+    assert!(e.bottom <= r.top, "换到候选窗上方：{e:?} {r:?}");
+    // 两侧都放不下才收起辅助窗。
+    window.reposition(rect(work.left + 20, work.top, 2, work.bottom - work.top));
     assert!(!unsafe { IsWindowVisible(editor).as_bool() });
     frame.sentence_editor_above = true;
     window.update(&frame, Some(rect(300, 400, 2, 24)));
@@ -1493,6 +1507,21 @@ impl PrivateDesktop {
 
 impl Drop for PrivateDesktop {
     fn drop(&mut self) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, MSG, PM_REMOVE,
+        };
+        // TSF 和 COM 停用后可能还排着销毁自己隐藏窗口的消息；处理完再切回。
+        // 真正遗留的窗口或钩子处理消息后仍在，照样报错。
+        for _ in 0..50 {
+            if unsafe { SetThreadDesktop(self.previous) }.is_ok() {
+                return;
+            }
+            let mut message = MSG::default();
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe { DispatchMessageW(&message) };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         unsafe {
             SetThreadDesktop(self.previous).unwrap();
         }

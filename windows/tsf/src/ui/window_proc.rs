@@ -445,6 +445,11 @@ pub(super) unsafe extern "system" fn window_proc(
                                 .is_some_and(|v| v.cursor.is_some())
                             {
                                 CandidateAction::SentenceChoose { index: i }
+                            } else if wparam.0
+                                & windows::Win32::System::SystemServices::MK_SHIFT.0 as usize
+                                != 0
+                            {
+                                CandidateAction::ShiftSelect { index: i }
                             } else {
                                 CandidateAction::Select { index: i }
                             },

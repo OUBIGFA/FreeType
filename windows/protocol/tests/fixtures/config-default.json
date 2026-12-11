@@ -104,6 +104,7 @@
   "select_keys": "off",
   "sentence_editor": false,
   "sentence_editor_position": "below",
+  "shift_keeps_panel": false,
   "shift_toggle": "both",
   "show_settings_after_update": false,
   "shuangpin": false,

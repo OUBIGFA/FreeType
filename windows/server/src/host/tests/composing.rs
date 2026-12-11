@@ -474,6 +474,60 @@ fn emoji_shortcut_toggles_the_panel_like_upstream() {
 }
 
 #[test]
+fn shift_click_keeps_the_emoji_panel_only_when_enabled() {
+    let mut host = host("emoji-shift-keep");
+    configure(&mut host, |c| c.hotkey_emoji = "ctrl+shift+e".into());
+    let open = |host: &mut Host| key_with(host, 1, 'e' as u32, modifier::CTRL | modifier::SHIFT);
+    let shift_click = |host: &mut Host, revision: u64| {
+        host.handle(
+            1,
+            Request::CandidateAction {
+                revision,
+                action: CandidateAction::ShiftSelect { index: 1 },
+            },
+        )
+        .frame
+        .unwrap()
+    };
+    let opened = open(&mut host);
+    let closed = shift_click(&mut host, opened.page_revision);
+    assert_eq!(
+        closed.commit.as_deref(),
+        Some(opened.candidates[1].as_str())
+    );
+    assert!(
+        closed.candidates.is_empty(),
+        "默认关闭：Shift 点选后照常关掉面板"
+    );
+
+    configure(&mut host, |c| c.shift_keeps_panel = true);
+    let opened = open(&mut host);
+    let kept = shift_click(&mut host, opened.page_revision);
+    assert_eq!(kept.commit.as_deref(), Some(opened.candidates[1].as_str()));
+    assert!(
+        !kept.candidates.is_empty(),
+        "开启后面板保持打开，可以接着选"
+    );
+    let again = shift_click(&mut host, kept.page_revision);
+    assert!(again.commit.is_some() && !again.candidates.is_empty());
+    let last = host
+        .handle(
+            1,
+            Request::CandidateAction {
+                revision: again.page_revision,
+                action: CandidateAction::Select { index: 0 },
+            },
+        )
+        .frame
+        .unwrap();
+    assert!(
+        last.commit.is_some() && last.candidates.is_empty(),
+        "不按 Shift 选择照常关掉面板"
+    );
+    cleanup(&host);
+}
+
+#[test]
 fn email_completion_page_keys_match_the_visible_page_arrows() {
     let mut host = host("email-page-keys");
     let first = typing(&mut host, "abc@");

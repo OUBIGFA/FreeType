@@ -188,7 +188,7 @@ pub struct Config {
     pub candidate_preedit: bool,
     /// 独立显示整句编辑区；旧配置缺字段时也默认关闭。
     pub sentence_editor: bool,
-    /// below（默认）或 above；空间不足时收起，不挪动候选窗。
+    /// below（默认）或 above；一侧空间不足时换到另一侧，两侧都不足时收起，不挪动候选窗。
     pub sentence_editor_position: String,
     /// 0 按候选字号自动缩放。
     pub preedit_size: u32,
@@ -306,6 +306,8 @@ pub struct Config {
     pub toolbar: bool,
     /// 记录剪贴板历史（只在内存里），工具栏里能选。
     pub clipboard_history: bool,
+    /// 在符号、表情面板按住 Shift 选择时上屏后不关面板，默认关。
+    pub shift_keeps_panel: bool,
     /// 邮箱、网址补全：打 @ 出常用邮箱后缀，打 gmail. 出 .com 等。
     pub email_completion: bool,
     /// 至少四个完整音节后补一个词库长词，默认开启，与上屏联想独立。
@@ -467,6 +469,7 @@ impl Default for Config {
             calculator: true,
             toolbar: true,
             clipboard_history: false,
+            shift_keeps_panel: false,
             email_completion: true,
             long_word_completion: true,
             mixed_english: false,

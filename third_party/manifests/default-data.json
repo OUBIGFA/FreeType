@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-14.1",
+  "version": "2026-12-11.1",
   "frequencyTotal": 7500000000,
   "minimumEntries": 500000,
   "blocklist": "data/blocklist.tsv",
@@ -25,6 +25,7 @@
       "skipImports": ["cn_dicts/41448", "cn_dicts/GB18030-2022", "cn_dicts/corrections"],
       "importAliases": {"cn_dicts_cell/extthot": "cn_dicts_cell/exthot"},
       "extraChars": ["cn_dicts/41448.dict.yaml", "cn_dicts/GB18030-2022.dict.yaml"],
+      "standardChars": "cn_dicts/8105.dict.yaml",
       "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml", "en_dicts/cn_en.txt"]
     },
     {

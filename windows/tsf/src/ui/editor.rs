@@ -1,4 +1,4 @@
-//! 整句编辑区窗口：层级低于候选窗，空间不足时收起。
+//! 整句编辑区窗口：层级低于候选窗；指定侧空间不足时换到另一侧，两侧都不足时收起。
 use super::*;
 
 impl EditorWindow {
@@ -44,7 +44,7 @@ impl EditorWindow {
         }
     }
 
-    pub(super) fn show(&self, mut view: View, candidate: HWND) {
+    pub(super) fn show(&self, mut view: View, candidate: HWND, caret: Option<RECT>) {
         if !self.alive.get() {
             return;
         }
@@ -77,15 +77,10 @@ impl EditorWindow {
                 }
             };
             let gap = (6.0 * scale).round() as i32;
-            let y = if view.editor_above {
-                anchor.top - gap - layout.height
-            } else {
-                anchor.bottom + gap
-            };
-            if y < work.top
-                || y + layout.height > work.bottom
-                || layout.width > work.right - work.left
-            {
+            let placed = (layout.width <= work.right - work.left)
+                .then(|| editor_y(anchor, caret, layout.height, gap, work, view.editor_above))
+                .flatten();
+            let Some(y) = placed else {
                 self.hide();
                 if let Some(data) = data_of(self.hwnd) {
                     data.view = view.clone();
@@ -100,7 +95,7 @@ impl EditorWindow {
                     );
                 }
                 return;
-            }
+            };
             let x = anchor.left.min(work.right - layout.width).max(work.left);
             let target = rect(x, y, layout.width, layout.height);
             let mut current = RECT::default();
@@ -141,6 +136,33 @@ impl Drop for EditorWindow {
             }
         }
     }
+}
+
+/// 整句编辑区的纵坐标：先放用户选的一侧，放不下换另一侧，两侧都放不下返回 `None`。
+/// 两侧都排在候选窗和光标合起来的那一段之外，换边后不遮住正在输入的文字。
+pub(super) fn editor_y(
+    candidate: RECT,
+    caret: Option<RECT>,
+    height: i32,
+    gap: i32,
+    work: RECT,
+    above_first: bool,
+) -> Option<i32> {
+    let (top, bottom) = caret.map_or((candidate.top, candidate.bottom), |caret| {
+        (
+            candidate.top.min(caret.top),
+            candidate.bottom.max(caret.bottom),
+        )
+    });
+    let (above, below) = (top - gap - height, bottom + gap);
+    let sides = if above_first {
+        [above, below]
+    } else {
+        [below, above]
+    };
+    sides
+        .into_iter()
+        .find(|&y| y >= work.top && y + height <= work.bottom)
 }
 
 /// 提示窗的左上角：放在光标的哪一边。

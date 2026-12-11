@@ -24,7 +24,9 @@ TOOL_INPUTS = (
     "tools/add_hotwords.py",
     "tools/blend-freq.py",
     "tools/lexdata.py",
+    "core/data/s2t.tsv",
 )
+S2T = ROOT / "core" / "data" / "s2t.tsv"
 
 
 def sha256(path):
@@ -87,6 +89,33 @@ def scale_frequencies(entries, total):
         factor = total / current
         for key in entries:
             entries[key] *= factor
+
+
+def traditional_only_chars(s2t_path, standard):
+    """简繁表里只作繁体用的字；简体写法和规范字表里的字（於、乾等）不算。"""
+    simplified, traditional = set(), set()
+    for line in s2t_path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or "\t" not in line:
+            continue
+        simp, trad = line.split("\t", 1)
+        if len(simp) == 1:
+            simplified.add(simp)
+            if len(trad) == 1 and trad != simp:
+                traditional.add(trad)
+    return traditional - simplified - standard
+
+
+def drop_traditional(entries, standard_table, s2t_path):
+    """万象和大字表的单字表简繁混排，白霜也夹着少量繁体词；简体模式不转换候选，
+    只作繁体用的字在这里去掉，开繁体时由简繁表转换。"""
+    standard = {word for _, word in load_entries(standard_table, set(), False) if len(word) == 1}
+    if not standard:
+        raise ValueError(f"规范字表为空：{standard_table}")
+    traditional = traditional_only_chars(s2t_path, standard)
+    dropped = [key for key in entries if any(char in traditional for char in key[1])]
+    for key in dropped:
+        del entries[key]
+    return len(dropped)
 
 
 def snapshot_sources(directory, sources):
@@ -200,6 +229,7 @@ def build_data(args):
             added_count += 1
     del additional
     extra_count = sum(add_extra_chars(entries, frost / name) for name in primary["extraChars"])
+    traditional_count = drop_traditional(entries, frost / primary["standardChars"], S2T)
     if len(entries) < manifest["minimumEntries"]:
         raise ValueError("词库条数低于固定输入要求，未生成不完整数据。")
     raw = scratch / "merged.tsv"
@@ -257,6 +287,7 @@ def build_data(args):
         "万象表：" + ", ".join(supplement["dictionaries"]) + "。",
         "改动：拼音去声调，ü 转 v；同音同词保留白霜权重，万象只补缺；两库分别归一化词频。",
         "白霜的 extthot 引用修正为 exthot；两张大字表只补缺字，频次小于 1。",
+        "去掉含只作繁体用的字的条目（按 core/data/s2t.tsv，白霜规范字表里的字保留）；繁体输出由简繁表转换。",
         "不收白霜 corrections 和万象 cuoyin 错音错字表：FreeType 没有 Rime 的纠音提示。",
         "项目热词由 data/hotwords.tsv 合入（默认最低词频 30000，支持按行词频与多读音）；过滤词由 blocklist 整词移除。",
     ])
@@ -281,7 +312,8 @@ def build_data(args):
         "version": manifest["version"],
         "sources": sources,
         "inputs": input_record(manifest_path, manifest, args.hotwords, blocklist, corpus_freq),
-        "counts": {"base": base_count, "wanxiangAdded": added_count, "extraChars": extra_count, "entries": count},
+        "counts": {"base": base_count, "wanxiangAdded": added_count, "extraChars": extra_count,
+                   "traditionalDropped": traditional_count, "entries": count},
         "files": {path.name: {"bytes": path.stat().st_size, "sha256": sha256(path)} for path in built.iterdir()},
     }
     (built / "MANIFEST.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n",
@@ -290,7 +322,7 @@ def build_data(args):
     for path in sorted(built.iterdir(), key=lambda item: item.name == "MANIFEST.json"):
         os.replace(path, args.output / path.name)
     check_data(args.output, manifest_path, args.hotwords)
-    print(f"白霜 {base_count} 条，万象补缺 {added_count} 条；过程文件：{scratch}")
+    print(f"白霜 {base_count} 条，万象补缺 {added_count} 条，去掉繁体 {traditional_count} 条；过程文件：{scratch}")
 
 
 def main():

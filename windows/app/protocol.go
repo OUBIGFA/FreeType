@@ -112,6 +112,7 @@ type Config struct {
 	Calculator             bool     `json:"calculator"`
 	Toolbar                bool     `json:"toolbar"`
 	ClipboardHistory       bool     `json:"clipboard_history"`
+	ShiftKeepsPanel        bool     `json:"shift_keeps_panel"`
 	EmailCompletion        bool     `json:"email_completion"`
 	LongWordCompletion     bool     `json:"long_word_completion"`
 	MixedEnglish           bool     `json:"mixed_english"`

@@ -209,6 +209,7 @@ def archive_default_sources(archive, sources, snapshots, model_license):
                         visit(Path(imported).relative_to(snapshot).as_posix())
             visit(source["dictionary"])
             selected.update(source.get("extraChars", []))
+            selected.update(filter(None, [source.get("standardChars")]))
             selected.update(source.get("english", []))
         for path in sorted(snapshot.rglob("*")):
             if not path.is_file():

@@ -1221,6 +1221,7 @@ func (s *settings) featuresPage(c *ui.Context) {
 			})
 		})
 		changed = s.settingSwitch(c, "features/推荐 emoji", false, &s.config.EmojiSuggest) || changed
+		changed = s.settingSwitch(c, "features/Shift 连续选择", false, &s.config.ShiftKeepsPanel) || changed
 	})
 	section(c, "智能输入", func() {
 		s.neuralModelRow(c)

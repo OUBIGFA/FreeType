@@ -646,3 +646,61 @@ fn custom_hotkey_runs_through_real_tsf_key_callbacks_once() {
         assert_eq!(state.borrow().mode, after, "repeat must not switch back");
     });
 }
+
+#[test]
+fn shift_click_keeps_the_emoji_panel_open_without_switching_mode() {
+    in_editor(|editor, state, keys| unsafe {
+        use_test_host(&state);
+        {
+            let mut s = state.borrow_mut();
+            let mut config = s.client.call(&Request::GetConfig).unwrap().config.unwrap();
+            config.shift_keeps_panel = true;
+            assert!(s.client.call(&Request::SetConfig { config }).unwrap().ok);
+        }
+        for key in [b'V', b' ', b'4'] {
+            assert!(keys
+                .OnKeyDown(&editor.context, WPARAM(usize::from(key)), LPARAM(0))
+                .unwrap()
+                .as_bool());
+        }
+        super::super::richedit_tests::pump();
+        // 测试文档不会像真实应用那样在清空组字后收回选区。
+        let end = editor.store.text.borrow().len() as i32;
+        editor.store.move_caret(end);
+        let text = || String::from_utf16_lossy(&editor.store.text.borrow());
+        let window = || state.borrow().window.as_ref().unwrap().visible();
+        assert!(window(), "表情面板应已打开");
+        let mode = state.borrow().mode;
+        let shift = WPARAM(0x10);
+        assert!(!keys
+            .OnTestKeyDown(&editor.context, shift, LPARAM(0))
+            .unwrap()
+            .as_bool());
+        let _ = keys.OnKeyDown(&editor.context, shift, LPARAM(0));
+        for index in [0, 1] {
+            let hwnd = state.borrow().window.as_ref().unwrap().hwnd();
+            crate::ui::click_item(hwnd, index, true);
+            super::super::richedit_tests::pump();
+            assert!(window(), "按住 Shift 选择后面板保持打开");
+        }
+        let _ = keys.OnTestKeyUp(&editor.context, shift, LPARAM(0));
+        let _ = keys.OnKeyUp(&editor.context, shift, LPARAM(0));
+        assert_eq!(
+            state.borrow().mode,
+            mode,
+            "Shift 点选后松开 Shift 不切换中英文"
+        );
+        let chosen = text();
+        assert_eq!(
+            chosen.chars().count(),
+            2,
+            "两次 Shift 点选各上屏一个表情：{chosen}"
+        );
+        let hwnd = state.borrow().window.as_ref().unwrap().hwnd();
+        crate::ui::click_item(hwnd, 0, false);
+        super::super::richedit_tests::pump();
+        assert!(!window(), "普通点选上屏后关闭面板");
+        assert_eq!(text().chars().count(), 3);
+        assert!(text().starts_with(&chosen));
+    });
+}

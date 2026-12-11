@@ -111,7 +111,16 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
             };
             request
         }
-        Click::Candidate { revision, action } => Request::CandidateAction { revision, action },
+        Click::Candidate { revision, action } => {
+            // 按着 Shift 点选不算单按 Shift，松开时不切换中英文。
+            if matches!(
+                action,
+                freetype_protocol::CandidateAction::ShiftSelect { .. }
+            ) {
+                state.borrow_mut().shift.cancel();
+            }
+            Request::CandidateAction { revision, action }
+        }
         Click::PinChoices { .. } => return,
         Click::Dismiss => return dismiss_prediction(&state),
         Click::PredictionSpaceTimeout => return prediction_space_timeout(&state),

@@ -134,16 +134,39 @@ pub struct TypingDay {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CandidateAction {
-    SentenceFocus { at: usize },
-    SentenceCaret { at: usize },
-    SentencePage { next: bool },
-    SentenceChoose { index: usize },
-    SentenceResize { expand: bool },
+    SentenceFocus {
+        at: usize,
+    },
+    SentenceCaret {
+        at: usize,
+    },
+    SentencePage {
+        next: bool,
+    },
+    SentenceChoose {
+        index: usize,
+    },
+    SentenceResize {
+        expand: bool,
+    },
     SentenceLeave,
-    Select { index: usize },
-    Page { next: bool },
-    Forget { index: usize },
-    Pin { index: usize, place: u8 }, // 0 = 取消固定
+    Select {
+        index: usize,
+    },
+    /// 按住 Shift 点选；宿主按设置决定符号、表情面板是否保持打开，其他场合同 Select。
+    ShiftSelect {
+        index: usize,
+    },
+    Page {
+        next: bool,
+    },
+    Forget {
+        index: usize,
+    },
+    Pin {
+        index: usize,
+        place: u8,
+    }, // 0 = 取消固定
 }
 
 /// 请求。`op` 字段区分种类。

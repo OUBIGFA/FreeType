@@ -328,6 +328,8 @@ pub struct CandidateWindow {
     candidate_content: Cell<bool>,
     // 辅助区拥有独立窗口与排版；不能把其尺寸加入候选窗的几何计算。
     editor: RefCell<Option<EditorWindow>>,
+    // 候选窗最近一次定位用的光标；整句编辑区换边时避开它，不遮住正在输入的文字。
+    placed_caret: Cell<Option<RECT>>,
 }
 
 impl CandidateWindow {
@@ -356,6 +358,7 @@ impl CandidateWindow {
             alive,
             candidate_content: Cell::new(false),
             editor: RefCell::new(None),
+            placed_caret: Cell::new(None),
         })
     }
 
@@ -536,7 +539,7 @@ pub fn primary_button_down() -> bool {
     state < 0
 }
 
-/// 整句编辑区只读取普通候选窗的最终矩形；空间不足就收起，不反向挪动候选窗。
+/// 整句编辑区只读取普通候选窗的最终矩形；一侧空间不足就换边，两侧都不足才收起，不反向挪动候选窗。
 struct EditorWindow {
     hwnd: HWND,
     alive: Rc<Cell<bool>>,
@@ -551,6 +554,34 @@ impl Drop for CandidateWindow {
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
+    }
+}
+
+/// 测试用：像鼠标一样按下、松开这一屏的第 index 个候选。
+#[cfg(test)]
+pub(crate) fn click_item(hwnd: HWND, index: usize, shift: bool) {
+    let r = data_of(hwnd)
+        .and_then(|data| data.layout.items.get(index).copied())
+        .expect("候选窗没有这一项");
+    let point = LPARAM((((r.top + r.bottom) / 2) << 16 | ((r.left + r.right) / 2)) as isize);
+    let keys = WPARAM(if shift {
+        windows::Win32::System::SystemServices::MK_SHIFT.0 as usize
+    } else {
+        0
+    });
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+            hwnd,
+            WM_LBUTTONDOWN,
+            Some(keys),
+            Some(point),
+        );
+        windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+            hwnd,
+            WM_LBUTTONUP,
+            Some(keys),
+            Some(point),
+        );
     }
 }
 
@@ -576,6 +607,55 @@ mod tests {
             hint_origin("bogus", caret, 30, 30, 4),
             (106, 224),
             "不认识的写法放右下"
+        );
+    }
+
+    #[test]
+    fn sentence_editor_switches_sides_when_the_chosen_one_is_short() {
+        let work = rect(0, 0, 1000, 1000);
+        let caret = rect(100, 900, 2, 20);
+        // 横排候选窗放在光标下方，下面只剩 20 像素。
+        let candidate = rect(100, 924, 400, 56);
+        assert_eq!(
+            editor_y(candidate, Some(caret), 80, 6, work, false),
+            Some(814)
+        );
+        assert_eq!(
+            editor_y(candidate, Some(caret), 80, 6, work, true),
+            Some(814),
+            "上方同样避开光标所在的行"
+        );
+        // 下方空间够时保持原有位置。
+        let candidate = rect(100, 324, 400, 56);
+        let caret = rect(100, 300, 2, 20);
+        assert_eq!(
+            editor_y(candidate, Some(caret), 80, 6, work, false),
+            Some(386)
+        );
+        assert_eq!(
+            editor_y(candidate, Some(caret), 80, 6, work, true),
+            Some(214)
+        );
+        // 候选窗翻到光标上方时，下方编辑区排在光标之下。
+        let candidate = rect(100, 600, 200, 296);
+        let caret = rect(100, 900, 2, 20);
+        assert_eq!(
+            editor_y(candidate, Some(caret), 60, 6, work, false),
+            Some(926)
+        );
+        assert_eq!(
+            editor_y(candidate, Some(caret), 80, 6, work, false),
+            Some(514)
+        );
+        assert_eq!(
+            editor_y(candidate, Some(caret), 700, 6, work, false),
+            None,
+            "两侧都放不下时收起"
+        );
+        assert_eq!(
+            editor_y(candidate, None, 80, 6, work, false),
+            Some(902),
+            "没有光标时只按候选窗计算"
         );
     }
 

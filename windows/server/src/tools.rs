@@ -9,6 +9,8 @@
 //!
 //! 数字选（网格里选光标所在行的第几个），方向键移光标，空格、回车选光标处的，
 //! 退格先删搜索词、再回上一层，Esc 关掉。带 Ctrl、Alt、Win 的键关掉面板、交给应用。
+//! 符号、表情网格里按住 Shift 点选、按 Shift+空格或 Shift+回车，结果标记 `keep`，
+//! 宿主按设置决定上屏后是否保持面板打开。
 
 use freetype_protocol::{keysym, modifier, Key, Panel};
 use wowtype_core::Engine;
@@ -76,10 +78,12 @@ pub enum Outcome {
         refresh: bool,
     },
     Close,
-    /// 上屏这段文字并关掉面板；`emoji`：记进最近用过的 emoji。
+    /// 上屏这段文字并关掉面板；`emoji`：记进最近用过的 emoji；
+    /// `keep`：在符号、表情网格里按着 Shift 选的，设置开启时面板保持打开。
     Commit {
         text: String,
         emoji: bool,
+        keep: bool,
     },
     /// 关掉面板，这个键交给应用。
     Pass,
@@ -193,7 +197,7 @@ impl Tool {
         }
     }
 
-    fn select(&mut self, index: usize, sources: &Sources) -> Outcome {
+    fn select(&mut self, index: usize, shift: bool, sources: &Sources) -> Outcome {
         let Some(item) = self.items.get(index).cloned() else {
             return Outcome::Stay { refresh: false };
         };
@@ -218,16 +222,17 @@ impl Tool {
         Outcome::Commit {
             text: item.commit,
             emoji: self.page == Page::Emoji,
+            keep: shift && self.grid(),
         }
     }
 
-    /// 鼠标点了这一屏的第 index 个。
-    pub fn click(&mut self, index: usize, sources: &Sources) -> Outcome {
+    /// 鼠标点了这一屏的第 index 个；`shift`：点的时候按着 Shift。
+    pub fn click(&mut self, index: usize, shift: bool, sources: &Sources) -> Outcome {
         let start = self.start();
         if start + index >= self.items.len() {
             return Outcome::Stay { refresh: false };
         }
-        self.select(start + index, sources)
+        self.select(start + index, shift, sources)
     }
 
     /// 翻页按钮。
@@ -303,7 +308,7 @@ impl Tool {
                 if self.items.is_empty() {
                     return Outcome::Close;
                 }
-                return self.select(self.cursor, sources);
+                return self.select(self.cursor, key.modifiers & modifier::SHIFT != 0, sources);
             }
             keysym::LEFT => self.step(-1),
             keysym::RIGHT => self.step(1),
@@ -326,7 +331,7 @@ impl Tool {
                         self.start() + self.per_page()
                     };
                     if index < row_end && index < self.items.len() {
-                        return self.select(index, sources);
+                        return self.select(index, false, sources);
                     }
                     return Outcome::Stay { refresh: false };
                 }
@@ -464,7 +469,8 @@ mod tests {
             tool.key(&press(0x20), &s),
             Outcome::Commit {
                 text: "北京市\n海淀区".into(),
-                emoji: false
+                emoji: false,
+                keep: false
             }
         );
         tool.key(&press(keysym::BACKSPACE), &s);
@@ -495,7 +501,8 @@ mod tests {
             tool.key(&press('1' as u32), &s),
             Outcome::Commit {
                 text: first,
-                emoji: true
+                emoji: true,
+                keep: false
             }
         );
         // 退格先删搜索词；直接打开的表情面板删完再退格关掉
@@ -506,6 +513,44 @@ mod tests {
             Outcome::Stay { .. }
         ));
         assert_eq!(tool.key(&press(keysym::BACKSPACE), &s), Outcome::Close);
+    }
+
+    #[test]
+    fn shift_selection_keeps_only_grid_panels() {
+        let phrases = vec!["你好".to_string()];
+        let recent = vec!["🎉".to_string(), "👍".to_string()];
+        let s = sources(&phrases, &recent);
+        let shift = |sym: u32| Key {
+            keysym: sym,
+            modifiers: modifier::SHIFT,
+            test: false,
+        };
+        let mut tool = Tool::open(Page::Emoji, &s);
+        assert_eq!(
+            tool.key(&shift(keysym::RETURN), &s),
+            Outcome::Commit {
+                text: "🎉".into(),
+                emoji: true,
+                keep: true
+            }
+        );
+        assert_eq!(
+            tool.click(1, true, &s),
+            Outcome::Commit {
+                text: "👍".into(),
+                emoji: true,
+                keep: true
+            }
+        );
+        assert!(matches!(
+            tool.click(1, false, &s),
+            Outcome::Commit { keep: false, .. }
+        ));
+        let mut tool = Tool::open(Page::Phrases, &s);
+        assert!(matches!(
+            tool.key(&shift(0x20), &s),
+            Outcome::Commit { keep: false, .. }
+        ));
     }
 
     #[test]

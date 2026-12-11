@@ -499,7 +499,7 @@ components:
 | --- | --- | --- |
 | 候选窗 | 默认窗口边距 8；候选项左右留白 6、上下留白 3；支持逐像素调节与紧凑预设；选中与悬停底色块圆角 4；窗口圆角由系统 `DWMWCP_ROUND` 决定；系统投影 `CS_DROPSHADOW` | `windows/tsf/src/ui/layout.rs`、`paint.rs`、`ui.rs`、`window_proc.rs` |
 | 候选皮肤 | 内置粉、蓝、微信绿、搜狗和自定义配色；正文对比度至少 4.5:1（微信绿白字至少 1.95:1） | `windows/tsf/src/ui/theme.rs`、`windows/app/pages.go` |
-| 整句编辑区 | 默认关闭；无投影；层级低于候选窗；空间不足时收起 | `windows/tsf/src/ui/editor.rs` |
+| 整句编辑区 | 默认关闭；无投影；层级低于候选窗；一侧空间不足时换到另一侧，两侧都不足时收起 | `windows/tsf/src/ui/editor.rs` |
 | 候选右键菜单 | 内边距 6；悬停底色块圆角 4 | `windows/tsf/src/ui/menu.rs` |
 | 悬浮状态栏 | 按钮上下各留 4；悬停底色块圆角 6；默认在桌面右下角，距右 24、距下 16 | `windows/server/src/desktop.rs` |
 

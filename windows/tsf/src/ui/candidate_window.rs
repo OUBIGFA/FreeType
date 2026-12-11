@@ -114,7 +114,7 @@ impl CandidateWindow {
             if let Some(editor) = self.editor.borrow().as_ref() {
                 if editor.alive.get() {
                     if let Some(data) = data_of(editor.hwnd).filter(|d| d.view.sentence.is_some()) {
-                        editor.show(data.view.clone(), self.hwnd);
+                        editor.show(data.view.clone(), self.hwnd, self.placed_caret.get());
                     }
                 }
             }
@@ -194,6 +194,7 @@ impl CandidateWindow {
                     Err(error) => crate::log::write("更新候选窗显示标记失败", &error.to_string()),
                 }
             }
+            self.placed_caret.set((!hint).then_some(caret));
             let (mut x, mut y) = if hint {
                 hint_origin(&view.hint_position, caret, w, h, gap)
             } else {
@@ -300,6 +301,6 @@ impl CandidateWindow {
             wrap: true,
             ..View::default()
         };
-        editor.show(view, self.hwnd);
+        editor.show(view, self.hwnd, self.placed_caret.get());
     }
 }

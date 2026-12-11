@@ -244,6 +244,9 @@ impl Host {
             CandidateAction::Select { index } => {
                 self.with_client(id, |state, env| state.select(index, env))
             }
+            CandidateAction::ShiftSelect { index } => {
+                self.with_client(id, |state, env| state.shift_select(index, env))
+            }
             CandidateAction::Page { next } => {
                 self.with_client(id, |state, env| state.page(next, env))
             }

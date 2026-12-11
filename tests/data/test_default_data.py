@@ -38,6 +38,7 @@ class DefaultDataTests(unittest.TestCase):
             "cn_dicts/base.dict.yaml": "...\n你好\tni hao\t100\n"
             "常用\tchang yong\t50\n吕布\tlv bu\t10\n",
             "cn_dicts_cell/exthot.dict.yaml": "...\n重跑\tchong pao\t0\n",
+            "cn_dicts/8105.dict.yaml": "...\n你\tni\t9\n於\tyu\t1\n",
             "cn_dicts/41448.dict.yaml": "...\n㕈\thou\t0\n",
             "cn_dicts/GB18030-2022.dict.yaml": "...\n𠮷\tji\t0\n",
             "cn_dicts/corrections.dict.yaml": "...\n角色\tjiao se\t0\n",
@@ -73,6 +74,7 @@ class DefaultDataTests(unittest.TestCase):
                     "skipImports": ["cn_dicts/41448", "cn_dicts/GB18030-2022", "cn_dicts/corrections"],
                     "importAliases": {"cn_dicts_cell/extthot": "cn_dicts_cell/exthot"},
                     "extraChars": ["cn_dicts/41448.dict.yaml", "cn_dicts/GB18030-2022.dict.yaml"],
+                    "standardChars": "cn_dicts/8105.dict.yaml",
                     "english": ["en_dicts/en.dict.yaml", "en_dicts/en_ext.dict.yaml", "en_dicts/cn_en.txt"],
                 },
                 {
@@ -141,6 +143,21 @@ class DefaultDataTests(unittest.TestCase):
         self.assertNotIn(("jiao se", "角色"), rows)
         self.assertEqual(rows[("hou", "㕈")], 0.8)
         self.assertEqual(rows[("ji", "𠮷")], 0.7)
+
+    def test_drops_entries_with_traditional_only_characters(self):
+        self.frost_files["cn_dicts/base.dict.yaml"] += "组\tzu\t40\n於\tyu\t3\n大學\tda xue\t20\n"
+        self.frost_files["cn_dicts/41448.dict.yaml"] += "鏃\tzu\t0\n镞\tzu\t0\n"
+        self.wanxiang_files["dicts/zi.dict.yaml"] += "組\tzǔ\t9\n於\tyú\t2\n於\twū\t1\n乾\tqián\t3\n"
+        self.wanxiang_files["dicts/jichu.dict.yaml"] += "組合\tzǔ hé\t7\n组合\tzǔ hé\t70\n"
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self.entries()
+        for key in [("zu", "組"), ("zu he", "組合"), ("zu", "鏃"), ("da xue", "大學")]:
+            self.assertNotIn(key, rows)
+        for key in [("zu", "组"), ("zu he", "组合"), ("zu", "镞"), ("yu", "於"), ("wu", "於"), ("qian", "乾")]:
+            self.assertIn(key, rows)
+        record = json.loads((self.output / "MANIFEST.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["counts"]["traditionalDropped"], 4)
 
     def test_project_hotwords_keep_their_declared_reading(self):
         result = self.build()

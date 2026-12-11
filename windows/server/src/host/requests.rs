@@ -79,7 +79,7 @@ impl Host {
                 ..
             } | Request::Select { .. }
                 | Request::CandidateAction {
-                    action: CandidateAction::Select { .. },
+                    action: CandidateAction::Select { .. } | CandidateAction::ShiftSelect { .. },
                     ..
                 }
         );
