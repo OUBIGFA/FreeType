@@ -194,6 +194,9 @@ pub struct Config {
     pub preedit_size: u32,
     pub candidate_follow: bool,
     pub candidate_single_line: bool,
+    /// 应用声称自己显示候选时仍显示 FreeType 候选窗；默认开启。部分游戏接管后不显示候选，
+    /// 关闭后才按应用的 BeginUIElement 回答交出显示；候选列表始终照常发布给应用。
+    pub force_candidate_window: bool,
     /// 逗号分隔的字体族名，按顺序供 DirectWrite 补字。
     pub font_fallbacks: String,
 
@@ -401,6 +404,7 @@ impl Default for Config {
             preedit_size: 0,
             candidate_follow: true,
             candidate_single_line: true,
+            force_candidate_window: true,
             font_fallbacks: String::new(),
             fuzzy: false,
             fuzzy_groups: fuzzy::DEFAULT,

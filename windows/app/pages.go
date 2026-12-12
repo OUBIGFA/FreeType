@@ -646,6 +646,7 @@ func (s *settings) candidatesPage(c *ui.Context) {
 		})
 		changed = s.settingSwitch(c, "candidates/跟随光标", false, &s.config.CandidateFollow) || changed
 		changed = s.settingSwitch(c, "candidates/横排保持单行", false, &s.config.CandidateSingleLine) || changed
+		changed = s.settingSwitch(c, "candidates/应用自绘时仍显示候选窗", false, &s.config.ForceCandidateWindow) || changed
 		s.settingRow(c, "candidates/补充字体", func() {
 			if ui.TextInput(c, &s.config.FontFallbacks).Label("补充字体").Tooltip("主字体缺字时按顺序使用这些字体；多个字体名称用逗号分隔").Placeholder("Microsoft YaHei, SimSun").Width(220).MaxWidthPercent(100).Changed() {
 				changed = true

@@ -49,6 +49,24 @@ fn candidate_spacing_preserves_old_defaults_and_round_trips_compact_values() {
 }
 
 #[test]
+fn old_configs_and_frames_keep_the_freetype_candidate_window() {
+    // Issue #47: the popup stays on unless the user trusts the host's pbShow answer.
+    let old: Config = serde_json::from_str("{}").unwrap();
+    assert!(old.force_candidate_window);
+    let old_frame: freetype_protocol::Frame =
+        serde_json::from_value(serde_json::json!({"handled":false,"preedit":"","candidates":[]}))
+            .unwrap();
+    assert!(!old_frame.host_candidate_ui);
+    let off: Config =
+        serde_json::from_value(serde_json::json!({"force_candidate_window": false})).unwrap();
+    assert!(
+        !serde_json::to_value(off.sanitized()).unwrap()["force_candidate_window"]
+            .as_bool()
+            .unwrap()
+    );
+}
+
+#[test]
 fn themes_default_to_system_and_round_trip() {
     let old: Config = serde_json::from_str("{}").unwrap();
     assert_eq!(old.theme_mode, "system");

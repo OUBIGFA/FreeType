@@ -63,6 +63,7 @@
   "font_fallbacks": "",
   "font_family": "Microsoft YaHei",
   "font_size": 18,
+  "force_candidate_window": true,
   "fullwidth_punct": true,
   "fuzzy": false,
   "fuzzy_groups": 1991,

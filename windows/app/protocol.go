@@ -51,6 +51,7 @@ type Config struct {
 	PreeditSize            int    `json:"preedit_size"`
 	CandidateFollow        bool   `json:"candidate_follow"`
 	CandidateSingleLine    bool   `json:"candidate_single_line"`
+	ForceCandidateWindow   bool   `json:"force_candidate_window"`
 	FontFallbacks          string `json:"font_fallbacks"`
 
 	Fuzzy             bool   `json:"fuzzy"`
@@ -171,7 +172,7 @@ func defaultConfig() Config {
 		VoiceModel:       "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500,
 		EnglishCorrection: true, EnglishSpace: true, EnglishGloss: true, HotkeyEnglish: "off", HotkeyRadical: "off",
 		PageSize: 7, Horizontal: true, FontSize: 18, FontFamily: "Microsoft YaHei", CandidateStyle: "pink", CandidateSkin: defaultCandidateSkin(), BrandIcon: "default", PinBadge: "pushpin",
-		InlinePreedit: "segmented", CandidatePreedit: true, CandidateFollow: true, CandidateSingleLine: true, SentenceEditorPosition: "below",
+		InlinePreedit: "segmented", CandidatePreedit: true, CandidateFollow: true, CandidateSingleLine: true, ForceCandidateWindow: true, SentenceEditorPosition: "below",
 		FuzzyGroups: fuzzyDefault, ShuangpinScheme: "xiaohe", TypoCorrection: true, TypoKinds: 15,
 		ShiftToggle: "both", PageKeys: pageKeyMinus, SelectKeys: "off", PickChar: true, ArrowKeys: "candidates", NumpadDot: true,
 		FullwidthPunct: true, DigitHalfwidthPunct: true, DigitPunctExceptions: true, DigitPunctFullwidth: digitPunctDefault,

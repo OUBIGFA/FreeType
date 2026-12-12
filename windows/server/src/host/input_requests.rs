@@ -91,6 +91,7 @@ impl Host {
         frame.preedit_size = self.config.preedit_size;
         frame.lock_candidate_position = !self.config.candidate_follow;
         frame.wrap_candidates = !self.config.candidate_single_line;
+        frame.host_candidate_ui = !self.config.force_candidate_window;
         // 词典注解较长，查询模式按行展示；普通候选的横竖排偏好保持独立。
         frame.font_fallbacks = self.config.font_fallbacks.clone();
         frame.vertical = !frame.annotations.is_empty() || !self.config.horizontal;

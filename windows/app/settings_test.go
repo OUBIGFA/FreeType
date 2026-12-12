@@ -642,6 +642,29 @@ func TestSentenceEditorDefaultsOffAndSavesIndependently(t *testing.T) {
 
 // 没开「记录剪贴板历史」时，指定软件的规则区也必须能操作（以前整块被禁用成灰色）。
 
+// Issue #47：部分游戏声称自己显示候选却不显示，默认仍由 FreeType 显示；关闭后保存并重新读取。
+func TestForceCandidateWindowDefaultsOnAndSaves(t *testing.T) {
+	s, backend := newTestSettings()
+	s.locateSetting(setting("candidates/应用自绘时仍显示候选窗"))
+	tt := ui.NewTester(s.view, 1000, 900)
+	tt.Frame()
+	if !s.config.ForceCandidateWindow {
+		t.Fatal("应用自绘时仍显示候选窗应默认开启")
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	saveUIFrame(t, "force-candidate-window", tt)
+	if err := tt.Click("应用自绘时仍显示候选窗"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	s.refresh()
+	tt.Frame()
+	if s.config.ForceCandidateWindow || backend.config.ForceCandidateWindow {
+		t.Fatal("关闭后，保存和重新读取必须保留选择")
+	}
+}
+
 func TestMixedInputSwitchesDefaultOffAndSave(t *testing.T) {
 	for _, c := range []struct {
 		id, label string

@@ -38,12 +38,33 @@ impl ITfUIElementSink_Impl for CandidateHost_Impl {
     }
 }
 
+/// `honor_host` turns off the default "always show our popup" setting, so the
+/// host's pbShow answer decides who draws.
 fn with_candidate_host(
     show: bool,
+    honor_host: bool,
     test: impl FnOnce(&Editor, Rc<RefCell<State>>, ITfKeyEventSink, &ComObject<CandidateHost>),
 ) {
     in_editor(|editor, state, keys| unsafe {
         use_test_host(&state);
+        // The test host's data directory is per thread and outlives a test,
+        // so always write this test's choice instead of trusting the default.
+        let mut config = state
+            .borrow_mut()
+            .client
+            .call(&Request::GetConfig)
+            .unwrap()
+            .config
+            .unwrap();
+        config.force_candidate_window = !honor_host;
+        assert!(
+            state
+                .borrow_mut()
+                .client
+                .call(&Request::SetConfig { config })
+                .unwrap()
+                .ok
+        );
         state.borrow_mut().thread_mgr = Some(editor.manager.cast().unwrap());
         let host = CandidateHost {
             manager: editor.manager.cast().unwrap(),
@@ -90,7 +111,7 @@ fn type_keys(editor: &Editor, keys: &ITfKeyEventSink, text: &[u8]) {
 
 #[test]
 fn uiless_host_requiring_async_edits_receives_composition_and_commit() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
         editor.store.deny_sync_write.set(true);
         for key in b"CESHI" {
             type_keys(editor, &keys, &[*key]);
@@ -112,7 +133,7 @@ fn uiless_host_requiring_async_edits_receives_composition_and_commit() {
 
 #[test]
 fn uiless_host_receives_candidates_and_commits_without_a_popup() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
         type_keys(editor, &keys, b"CESHI");
         let element = host
             .element
@@ -139,8 +160,53 @@ fn uiless_host_receives_candidates_and_commits_without_a_popup() {
 }
 
 #[test]
+fn hosts_that_claim_but_never_draw_candidates_keep_the_popup_by_default() {
+    // Issue #47: World of Warships answers pbShow=FALSE, sometimes after a
+    // UIELEMENTENABLEDONLY activation, and then draws nothing. The default
+    // setting keeps the ordinary popup and still publishes the candidate list.
+    let mut ordinary = None;
+    with_candidate_host(true, false, |editor, state, keys, _host| {
+        type_keys(editor, &keys, b"CESHI");
+        ordinary = Some(crate::ui::render_tests::candidate_geometry(
+            state.borrow().window.as_ref().unwrap(),
+        ));
+    });
+    for flags in [0, TF_TMF_UIELEMENTENABLEDONLY] {
+        with_candidate_host(false, false, |editor, state, keys, host| unsafe {
+            state.borrow_mut().activation_flags = flags;
+            type_keys(editor, &keys, b"CESHI");
+            let element = host
+                .element
+                .borrow()
+                .clone()
+                .expect("the host still receives the candidate list");
+            let candidates: ITfCandidateListUIElementBehavior = element.cast().unwrap();
+            assert_eq!(candidates.GetString(0).unwrap().to_string(), "测试");
+            assert!(state.borrow().window.as_ref().unwrap().visible());
+            assert!(element.IsShown().unwrap().as_bool());
+            assert_eq!(
+                Some(crate::ui::render_tests::candidate_geometry(
+                    state.borrow().window.as_ref().unwrap()
+                )),
+                ordinary,
+                "the kept popup must match the ordinary window and click geometry"
+            );
+            element.Show(false).unwrap();
+            assert!(state.borrow().window.as_ref().unwrap().visible());
+            type_keys(editor, &keys, b" ");
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "测试"
+            );
+            assert_eq!(host.ends.get(), 1);
+            assert!(!state.borrow().window.as_ref().unwrap().visible());
+        });
+    }
+}
+
+#[test]
 fn ordinary_host_can_read_candidates_while_the_existing_popup_is_visible() {
-    with_candidate_host(true, |editor, state, keys, host| unsafe {
+    with_candidate_host(true, true, |editor, state, keys, host| unsafe {
         type_keys(editor, &keys, b"CESHI");
         let element = host
             .element
@@ -165,7 +231,7 @@ fn ordinary_host_can_read_candidates_while_the_existing_popup_is_visible() {
 
 #[test]
 fn uiless_focus_loss_ends_the_page_and_rejects_stale_host_actions() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
         type_keys(editor, &keys, b"CESHI");
         let old: ITfCandidateListUIElementBehavior =
             host.element.borrow().as_ref().unwrap().cast().unwrap();
@@ -183,7 +249,7 @@ fn uiless_focus_loss_ends_the_page_and_rejects_stale_host_actions() {
 
 #[test]
 fn uiless_host_can_finalize_or_abort_and_switch_display_owner_next_time() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
         type_keys(editor, &keys, b"CESHI");
         let old: ITfCandidateListUIElementBehavior =
             host.element.borrow().as_ref().unwrap().cast().unwrap();
@@ -217,8 +283,8 @@ fn uiless_host_can_finalize_or_abort_and_switch_display_owner_next_time() {
 
 #[test]
 fn uiless_predictions_support_escape_and_background_page_updates() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
-        open_prediction(editor, &state, false);
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
+        open_prediction_with(editor, &state, false, true);
         let element = host.element.borrow().clone().unwrap();
         let candidates: ITfCandidateListUIElement = element.cast().unwrap();
         assert_eq!(candidates.GetString(0).unwrap().to_string(), "下雨");
@@ -227,6 +293,7 @@ fn uiless_predictions_support_escape_and_background_page_updates() {
             candidates: vec!["晴天".into(), "下雨".into()],
             predict: true,
             page_revision: 2,
+            host_candidate_ui: true,
             ..Frame::default()
         };
         show_window(&state, &frame);
@@ -266,7 +333,7 @@ fn uiless_predictions_support_escape_and_background_page_updates() {
 
 #[test]
 fn uiless_imm32_bridge_commits_without_surrounding_document_support() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
         let _bridge = Imm32Host::new(editor, false);
         type_keys(editor, &keys, b"CESHI ");
         assert_eq!(
@@ -280,7 +347,7 @@ fn uiless_imm32_bridge_commits_without_surrounding_document_support() {
 
 #[test]
 fn uiless_delayed_finalize_cannot_commit_a_replaced_page() {
-    with_candidate_host(false, |editor, state, keys, host| unsafe {
+    with_candidate_host(false, true, |editor, state, keys, host| unsafe {
         type_keys(editor, &keys, b"CESHI");
         let element: ITfCandidateListUIElementBehavior =
             host.element.borrow().as_ref().unwrap().cast().unwrap();
@@ -297,11 +364,12 @@ fn uiless_delayed_finalize_cannot_commit_a_replaced_page() {
 
 #[test]
 fn uiless_mode_hint_ends_when_its_timer_expires() {
-    with_candidate_host(false, |_editor, state, _keys, host| unsafe {
+    with_candidate_host(false, true, |_editor, state, _keys, host| unsafe {
         show_window(
             &state,
             &Frame {
                 hint: Some("中".into()),
+                host_candidate_ui: true,
                 ..Frame::default()
             },
         );
@@ -361,7 +429,7 @@ fn input_mode_is_visible_to_system_hosts_and_preserves_other_conversion_bits() {
 
 #[test]
 fn uiless_reentrant_abort_does_not_restore_a_stale_page() {
-    with_candidate_host(false, |editor, state, keys, host| {
+    with_candidate_host(false, true, |editor, state, keys, host| {
         type_keys(editor, &keys, b"CESHI");
         host.abort_on_update.set(true);
         show_window(
@@ -370,6 +438,7 @@ fn uiless_reentrant_abort_does_not_restore_a_stale_page() {
                 preedit: "ce shi".into(),
                 candidates: vec!["测试".into()],
                 page_revision: shown_revision(&state),
+                host_candidate_ui: true,
                 ..Frame::default()
             },
         );

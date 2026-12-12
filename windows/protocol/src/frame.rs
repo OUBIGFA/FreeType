@@ -83,6 +83,9 @@ pub struct Frame {
     pub lock_candidate_position: bool,
     #[serde(default)]
     pub wrap_candidates: bool,
+    /// 应用在 BeginUIElement 回答自行显示时交出候选窗；缺省为 false，旧服务也照常显示。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_candidate_ui: bool,
     #[serde(default)]
     pub font_fallbacks: String,
     /// 候选窗顶上的标题（工具栏、表情面板、邮箱补全的说明）。

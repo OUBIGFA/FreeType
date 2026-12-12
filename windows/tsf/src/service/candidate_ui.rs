@@ -18,7 +18,17 @@ struct Snapshot {
     selection: Cell<u32>,
     pages: RefCell<Vec<u32>>,
     active: Cell<bool>,
+    /// The host's latest answer from BeginUIElement or Show.
     show: Cell<bool>,
+}
+
+impl Snapshot {
+    /// pbShow=FALSE only means the host *may* draw. CUAS bridges and some games
+    /// (World of Warships, issue #47) answer FALSE and draw nothing, so we keep
+    /// our popup unless the user chose to trust that answer.
+    fn ime_draws(&self) -> bool {
+        self.show.get() || !self.frame.borrow().host_candidate_ui
+    }
 }
 
 pub(super) struct Session {
@@ -31,7 +41,7 @@ pub(super) struct Session {
 impl Session {
     /// A host-rendered page is usable even though our HWND has never painted it.
     pub(super) fn revision(&self) -> Option<u64> {
-        (self.data.active.get() && !self.data.show.get())
+        (self.data.active.get() && !self.data.ime_draws())
             .then(|| self.data.frame.borrow().page_revision)
     }
 }
@@ -122,12 +132,12 @@ impl ITfUIElement_Impl for CandidateElement_Impl {
         let state = self.owner()?;
         self.data.show.set(show.as_bool());
         let frame = self.data.frame.borrow().clone();
-        render(&state, &frame, show.as_bool());
+        render(&state, &frame, self.data.ime_draws());
         Ok(())
     }
     fn IsShown(&self) -> Result<BOOL> {
         Ok((self.data.active.get()
-            && self.data.show.get()
+            && self.data.ime_draws()
             && self.data.owner.upgrade().is_some_and(|state| {
                 state
                     .borrow()
@@ -311,11 +321,13 @@ pub(super) fn update(state: &Rc<RefCell<State>>, frame: &Frame) -> bool {
                 crate::log::write("更新系统候选失败", &error.to_string());
             }
         }
-        return session.data.active.get() && session.data.show.get();
+        return session.data.active.get() && session.data.ime_draws();
     }
     end(state);
+    // Without a usable UIElement answer, only a trusted UI-less activation hides us.
+    let fallback = !frame.host_candidate_ui || flags & TF_TMF_UIELEMENTENABLEDONLY == 0;
     let Some(manager) = manager.and_then(|manager| manager.cast::<ITfUIElementMgr>().ok()) else {
-        return flags & TF_TMF_UIELEMENTENABLEDONLY == 0;
+        return fallback;
     };
     let data = Rc::new(Snapshot {
         owner: Rc::downgrade(state),
@@ -349,12 +361,12 @@ pub(super) fn update(state: &Rc<RefCell<State>>, frame: &Frame) -> bool {
             }
             session.id.set(Some(id));
             data.show.set(show.as_bool());
-            show.as_bool()
+            data.ime_draws()
         }
         Err(error) => {
             crate::log::write("开始系统候选失败", &error.to_string());
             end(state);
-            flags & TF_TMF_UIELEMENTENABLEDONLY == 0
+            fallback
         }
     }
 }

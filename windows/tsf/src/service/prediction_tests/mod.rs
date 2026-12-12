@@ -534,6 +534,15 @@ fn in_editor(test: impl FnOnce(&Editor, Rc<RefCell<State>>, ITfKeyEventSink)) {
 }
 
 fn open_prediction(editor: &Editor, state: &Rc<RefCell<State>>, double: bool) -> u64 {
+    open_prediction_with(editor, state, double, false)
+}
+
+fn open_prediction_with(
+    editor: &Editor,
+    state: &Rc<RefCell<State>>,
+    double: bool,
+    host_candidate_ui: bool,
+) -> u64 {
     let frame = Frame {
         handled: true,
         commit: Some("今天".into()),
@@ -544,6 +553,7 @@ fn open_prediction(editor: &Editor, state: &Rc<RefCell<State>>, double: bool) ->
         page_revision: 1,
         font_family: "Microsoft YaHei".into(),
         font_size: 18,
+        host_candidate_ui,
         ..Frame::default()
     };
     apply(state, Some(&editor.context), frame, true);
