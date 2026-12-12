@@ -121,7 +121,7 @@ func (h *mascotHost) applyPlacement() {
 		} else {
 			h.win.Hide()
 		}
-		h.native.SetVisible(show, time.Now())
+		h.native.SetVisible(show && !h.screenLocked, time.Now())
 	}
 	h.isVisible.Store(show)
 	if show {

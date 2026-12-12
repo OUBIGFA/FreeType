@@ -239,6 +239,49 @@ func TestNativeOutlineIsRoundAndAntialiased(t *testing.T) {
 	if got := render(0, 128, nil).out.RGBAAt(8, 8); got != (color.RGBA{50, 30, 10, 128}) {
 		t.Fatalf("disabled outline changed premultiplied pixels: %v", got)
 	}
+	// Each row takes the border of every dot within reach, also where its
+	// own coverage, or that of the dot's row, ends far from the other dot.
+	picture := image.NewNRGBA(image.Rect(0, 0, 16, 9))
+	picture.SetNRGBA(2, 2, color.NRGBA{A: 255})
+	picture.SetNRGBA(13, 6, color.NRGBA{A: 255})
+	two := &nativeJob{picture: picture, w: 16, h: 9, pad: 4, samples: 1, outline: 3}
+	r.render(two)
+	for _, tc := range []struct {
+		x, y int
+		want uint8
+	}{{2, 5, 255}, {5, 2, 255}, {13, 3, 255}, {10, 6, 255}, {13, 2, 0}, {6, 2, 0}, {9, 6, 0}} {
+		if got := two.out.RGBAAt(4+tc.x, 4+tc.y).A; got != tc.want {
+			t.Errorf("border of two dots at (%d,%d) = %d, want %d", tc.x, tc.y, got, tc.want)
+		}
+	}
+}
+
+// Thin slices of a disc share their edges: span clipping must leave no
+// pixel centre inside the disc uncovered and cover none outside it.
+func TestNativeRasterThinSlicesStayWatertight(t *testing.T) {
+	const slices, radius = 97, 40.0
+	cx, cy := float32(50.37), float32(49.81)
+	white := color.NRGBA{255, 255, 255, 255}
+	var fan []nativeTriangle
+	corner := func(i int) nativeVertex {
+		a := 2 * math.Pi * float64(i) / slices
+		return nativeVertex{X: cx + float32(radius*math.Cos(a)), Y: cy + float32(radius*math.Sin(a)), Z: 1}
+	}
+	for i := 0; i < slices; i++ {
+		fan = append(fan, nativeTriangle{V: [3]nativeVertex{{X: cx, Y: cy, Z: 1}, corner(i), corner(i + 1)}, Color: white})
+	}
+	frame := rasterNative(image.Pt(100, 100), fan, nil)
+	// The polygon's edges lie within radius*(1-cos(π/slices)) of the circle.
+	inner, outer := radius*math.Cos(math.Pi/slices)-.01, radius+.01
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 100; x++ {
+			d := math.Hypot(float64(float32(x)+.5-cx), float64(float32(y)+.5-cy))
+			covered := frame.NRGBAAt(x, y).A != 0
+			if d < inner && !covered || d > outer && covered {
+				t.Fatalf("pixel (%d,%d) at %.2f px from the centre: covered %v", x, y, d, covered)
+			}
+		}
+	}
 }
 
 // Edges average 2×2 samples: a half-covered pixel is half transparent, so

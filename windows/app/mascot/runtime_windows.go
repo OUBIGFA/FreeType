@@ -139,6 +139,8 @@ func RunProcess(opts RunOptions) error {
 		}
 		stopFollowing := host.startFollowing(stopCh)
 		mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { stopFollowing() })
+		mygo.Power.OnLockScreen(func() { host.setScreenLocked(true) })
+		mygo.Power.OnUnlockScreen(func() { host.setScreenLocked(false) })
 		go func() {
 			for {
 				select {
@@ -280,7 +282,9 @@ type mascotHost struct {
 	onPopupMenu      func(*mygo.Menu)
 	// Mouse state last given to the window; read and written on the main thread.
 	inputApplied, inputIgnored bool
-	inputRects                 []mygo.Rectangle
+	// The session is locked; read and written on the main thread.
+	screenLocked bool
+	inputRects   []mygo.Rectangle
 }
 
 type fileStamp struct {
@@ -666,8 +670,21 @@ func (h *mascotHost) Ready() {
 		preventActivation(h.hwnd.Load())
 		h.applyInputRegionsLocked()
 		h.applyPlacement()
-		h.native.SetVisible(h.isVisible.Load(), time.Now())
+		h.native.SetVisible(h.isVisible.Load() && !h.screenLocked, time.Now())
 	})
+}
+
+// setScreenLocked pauses drawing while the session is locked. Nobody sees
+// the desktop then, yet a shown pet would keep drawing 12 to 60 frames a
+// second on the CPU. The window and its place stay as they are; unlocking
+// draws the current pose at once, as showing a hidden pet does.
+func (h *mascotHost) setScreenLocked(locked bool) {
+	h.screenLocked = locked
+	if h.win == nil || h.native == nil || h.native.IsDestroyed() {
+		return
+	}
+	h.native.SetVisible(h.isVisible.Load() && !locked, time.Now())
+	h.win.Invalidate()
 }
 
 func (h *mascotHost) SetHitRegions(regions [][4]float64) {

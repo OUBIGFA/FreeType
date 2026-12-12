@@ -23,7 +23,7 @@ type nativeStrokePoint struct {
 
 // nativeStroke renders sub-pixel 3D curves with analytic distance coverage
 // against the rasterized depth buffer so thin whiskers stay smooth and stable
-// across breathing frames instead of flickering on a 2×2 sample grid.
+// across breathing frames instead of flickering on a 2鑴? sample grid.
 type nativeStroke struct {
 	Points     []nativeStrokePoint
 	InnerColor color.NRGBA
@@ -32,6 +32,10 @@ type nativeStroke struct {
 }
 
 func edge(ax, ay, bx, by, x, y float32) float32 { return (x-ax)*(by-ay) - (y-ay)*(bx-ax) }
+
+// edgeTolerance is the least barycentric weight of a covered pixel centre. Slightly
+// negative, so a centre on an edge two triangles share passes for both.
+const edgeTolerance = -0.00001
 
 // rasterInto draws triangles with one sample at each pixel centre. Only
 // stale, the area the previous call drew, is cleared: the model covers a
@@ -78,17 +82,33 @@ func rasterInto(frame *image.NRGBA, depth []float32, triangles []nativeTriangle,
 		px, py := float32(x0)+.5, float32(y0)+.5
 		row0, row1 := edge(b.X, b.Y, c.X, c.Y, px, py)*inv, edge(c.X, c.Y, a.X, a.Y, px, py)*inv
 		za, zb := a.Z-c.Z, b.Z-c.Z
-		const inside = -0.00001
+		last := x1 - x0
 		for y := y0; y <= y1; y, row0, row1 = y+1, row0+ay, row1+by {
-			l0, l1 := row0, row1
-			for x := x0; x <= x1; x, l0, l1 = x+1, l0+ax, l1+bx {
+			// A thin or slanted triangle covers a small part of its
+			// bounding box: scan only the pixels each weight can pass
+			// (spanClip), so the exact test below decides fewer pixels.
+			// Boxes a few pixels wide skip the clip, which costs more.
+			lo, hi := 0, last
+			if last > 5 {
+				lo, hi = spanClip(row0, ax, lo, hi)
+				lo, hi = spanClip(row1, bx, lo, hi)
+				lo, hi = spanClip(1-row0-row1, -ax-bx, lo, hi)
+			}
+			if lo > hi {
+				continue
+			}
+			k := float32(lo)
+			l0, l1 := row0+k*ax, row1+k*bx
+			depthRow := depth[y*w : y*w+w]
+			pixRow := frame.Pix[y*frame.Stride : y*frame.Stride+w*4]
+			first, end := -1, -1
+			for x := x0 + lo; x <= x0+hi; x, l0, l1 = x+1, l0+ax, l1+bx {
 				l2 := 1 - l0 - l1
-				if l0 < inside || l1 < inside || l2 < inside {
+				if l0 < edgeTolerance || l1 < edgeTolerance || l2 < edgeTolerance {
 					continue
 				}
-				i := y*w + x
 				z := c.Z + l0*za + l1*zb
-				if z <= depth[i] {
+				if z <= depthRow[x] {
 					continue
 				}
 				tint := t.Color
@@ -102,10 +122,16 @@ func rasterInto(frame *image.NRGBA, depth []float32, triangles []nativeTriangle,
 				if tint.A == 0 {
 					continue
 				}
-				depth[i] = z
-				j := y*frame.Stride + x*4
-				frame.Pix[j], frame.Pix[j+1], frame.Pix[j+2], frame.Pix[j+3] = tint.R, tint.G, tint.B, tint.A
-				minX, minY, maxX, maxY = min(minX, x), min(minY, y), max(maxX, x), max(maxY, y)
+				depthRow[x] = z
+				pixel := pixRow[x*4 : x*4+4 : x*4+4]
+				pixel[0], pixel[1], pixel[2], pixel[3] = tint.R, tint.G, tint.B, tint.A
+				if first < 0 {
+					first = x
+				}
+				end = x
+			}
+			if first >= 0 {
+				minX, minY, maxX, maxY = min(minX, first), min(minY, y), max(maxX, end), max(maxY, y)
 			}
 		}
 	}
@@ -114,4 +140,32 @@ func rasterInto(frame *image.NRGBA, depth []float32, triangles []nativeTriangle,
 		drawn = image.Rect(minX, minY, maxX+1, maxY+1)
 	}
 	return drawn
+}
+
+// spanClip narrows [lo, hi], pixel offsets along a row, to the offsets k
+// where the weight r+k*a can reach edgeTolerance. It keeps one pixel
+// of slack on each side, as r+k*a is computed with rounding, and returns an
+// empty span (lo > hi) when no offset can pass.
+func spanClip(r, a float32, lo, hi int) (int, int) {
+	switch {
+	case a > 0: // the weight grows along the row: it passes from k on
+		k := (edgeTolerance - r) / a
+		if k > float32(hi) {
+			return lo, lo - 1
+		}
+		if k > float32(lo+1) {
+			lo = int(k) - 1
+		}
+	case a < 0: // the weight shrinks along the row: it passes up to k
+		k := (edgeTolerance - r) / a
+		if k < float32(lo) {
+			return lo, lo - 1
+		}
+		if k < float32(hi-1) {
+			hi = int(k) + 1
+		}
+	case r < edgeTolerance: // constant along the row and outside
+		return lo, lo - 1
+	}
+	return lo, hi
 }

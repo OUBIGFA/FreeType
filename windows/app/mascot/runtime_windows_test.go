@@ -173,6 +173,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 		}
 		return false
 	})
+	testScreenLockPausesDrawing(t)
 	original := testHost.native
 	testFollowingWindow(t)
 	if original != testHost.native {
@@ -184,6 +185,31 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 	if resources.Processes != 1 {
 		t.Errorf("native mascot must not launch browser subprocesses; got %d processes", resources.Processes)
 	}
+}
+
+// A locked session draws no frames and keeps no drawing worker, even while
+// the pose is busy; unlocking draws again with the same renderer.
+func testScreenLockPausesDrawing(t *testing.T) {
+	t.Helper()
+	var view *NativeView
+	var frames uint64
+	mygo.RunOnMain(func() {
+		view = testHost.native
+		if !testHost.isVisible.Load() {
+			t.Fatal("the lock fixture needs a shown pet")
+		}
+		view.Action("typing", time.Now())
+		testHost.setScreenLocked(true)
+		frames = view.Frames
+	})
+	time.Sleep(400 * time.Millisecond)
+	mygo.RunOnMain(func() {
+		if view.Frames != frames || view.worker != nil {
+			t.Errorf("a locked session kept drawing: %d frames, worker %v", view.Frames-frames, view.worker != nil)
+		}
+		testHost.setScreenLocked(false)
+	})
+	waitNative(t, func() bool { return testHost.native == view && view.Frames > frames })
 }
 
 func testNativePetKeepsKeyboardFocus(t *testing.T) {

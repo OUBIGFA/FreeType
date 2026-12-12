@@ -42,6 +42,7 @@ type nativeRenderer struct {
 	scaled  *image.NRGBA
 	alpha   []uint8 // model coverage per output pixel
 	spans   []uint8 // horizontal maxima of alpha, one plane per half-width
+	covered []int   // first and last covered column of each outline source row
 }
 
 func (r *nativeRenderer) render(job *nativeJob) {
@@ -294,14 +295,33 @@ func (r *nativeRenderer) outline(job *nativeJob, box image.Rectangle) {
 		r.spans = make([]uint8, plane*(reach+1))
 	}
 	spans := r.spans[:plane*(reach+1)]
+	if cap(r.covered) < 2*bh {
+		r.covered = make([]int, 2*bh)
+	}
+	// covered holds, for each source row, the first and last band column
+	// with coverage (first > last when none). The model is much narrower
+	// than its bounding box above the keyboard: columns farther than reach
+	// from any covered pixel of the rows in reach get no outline, so the
+	// passes below skip them.
+	covered := r.covered[:2*bh]
 	// spans[k] holds, for each source row, the most coverage within k pixels
 	// to either side. Rows outside box have none.
 	for y := 0; y < bh; y++ {
 		row := r.alpha[(box.Min.Y+y)*width : (box.Min.Y+y+1)*width]
-		copy(spans[y*bw:(y+1)*bw], row[band.Min.X:band.Max.X])
+		source := row[band.Min.X:band.Max.X]
+		copy(spans[y*bw:(y+1)*bw], source)
+		first, last := bw, -1
+		for x, a := range source {
+			if a != 0 {
+				first = min(first, x)
+				last = x
+			}
+		}
+		covered[2*y], covered[2*y+1] = first, last
 		for k := 1; k <= reach; k++ {
 			prev, next := spans[(k-1)*plane+y*bw:(k-1)*plane+(y+1)*bw], spans[k*plane+y*bw:k*plane+(y+1)*bw]
-			for x := 0; x < bw; x++ {
+			clear(next)
+			for x := max(0, first-k); x <= min(bw-1, last+k); x++ {
 				value := prev[x]
 				if left := band.Min.X + x - k; left >= 0 && row[left] > value {
 					value = row[left]
@@ -322,30 +342,40 @@ func (r *nativeRenderer) outline(job *nativeJob, box image.Rectangle) {
 			halves[i] = append(halves[i], int(math.Sqrt(float64(radius*radius+radius-dy*dy))))
 		}
 	}
-	disc := func(widths []int, x, y int) uint8 {
-		radius := len(widths) / 2
-		value := uint8(0)
-		for dy := -radius; dy <= radius; dy++ {
-			row := y + dy - box.Min.Y
-			if row < 0 || row >= bh {
-				continue
-			}
-			if v := spans[widths[dy+radius]*plane+row*bw+x-band.Min.X]; v > value {
-				value = v
+	// rows[i] lists, for the output row being drawn, where each source row
+	// of disc i starts in spans: the plane of its half-width at that dy.
+	var rows [2][]int
+	for y := band.Min.Y; y < band.Max.Y; y++ {
+		from, to := bw, -1
+		for i, widths := range halves {
+			radius := len(widths) / 2
+			rows[i] = rows[i][:0]
+			for dy := -radius; dy <= radius; dy++ {
+				row := y + dy - box.Min.Y
+				if row < 0 || row >= bh {
+					continue
+				}
+				rows[i] = append(rows[i], widths[dy+radius]*plane+row*bw)
+				from, to = min(from, covered[2*row]-reach), max(to, covered[2*row+1]+reach)
 			}
 		}
-		return value
-	}
-	for y := band.Min.Y; y < band.Max.Y; y++ {
-		for x := band.Min.X; x < band.Max.X; x++ {
-			i := (y*width + x) * 4
+		for x := max(0, from); x <= min(bw-1, to); x++ {
+			i := (y*width + band.Min.X + x) * 4
 			a := uint32(job.out.Pix[i+3])
 			if a == 255 {
 				continue // inside the model, which hides the outline
 			}
-			coverage := float64(disc(halves[0], x, y))
+			near := uint8(0)
+			for _, start := range rows[0] {
+				near = max(near, spans[start+x])
+			}
+			coverage := float64(near)
 			if fraction > 0 {
-				coverage += (float64(disc(halves[1], x, y)) - coverage) * fraction
+				far := uint8(0)
+				for _, start := range rows[1] {
+					far = max(far, spans[start+x])
+				}
+				coverage += (float64(far) - coverage) * fraction
 			}
 			o := uint32(coverage + .5)
 			if o == 0 {
