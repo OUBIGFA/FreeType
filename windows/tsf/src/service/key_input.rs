@@ -225,21 +225,55 @@ pub(super) fn caps_changed(state: &Rc<RefCell<State>>, context: Option<&ITfConte
 pub(super) fn note_key_down(state: &Rc<RefCell<State>>, wparam: WPARAM, lparam: LPARAM) {
     let vk = wparam.0 as u16;
     let repeat = lparam.0 & (1 << 30) != 0;
-    let mut s = state.borrow_mut();
     let modifiers = moment();
-    s.shift.key_down(vk, modifiers, repeat);
-    if !keys::is_modifier(vk) {
-        s.focus_notice.cancel();
-    }
-    if matches!(vk, 0x08 | 0x09 | 0x0d | 0x1b | 0x21..=0x28 | 0x2d | 0x2e)
-        || (!keys::is_modifier(vk) && modifiers.other_modifiers)
     {
-        let pending = s.caret_move.is_some();
-        drop(s);
-        if pending {
-            pair::finish(state, true);
+        let mut s = state.borrow_mut();
+        s.shift.key_down(vk, modifiers, repeat);
+        if !keys::is_modifier(vk) {
+            s.focus_notice.cancel();
         }
     }
+    watch_shift(state);
+    if (matches!(vk, 0x08 | 0x09 | 0x0d | 0x1b | 0x21..=0x28 | 0x2d | 0x2e)
+        || (!keys::is_modifier(vk) && modifiers.other_modifiers))
+        && state.borrow().caret_move.is_some()
+    {
+        pair::finish(state, true);
+    }
+}
+
+/// 单按 Shift 还没判定完时，Shift 按着的同时还按着别的键或鼠标键（[`keys::other_input_held`]）
+/// 就是组合键，取消这次单按。按键回调收不到的组合（被系统热键吃掉的键、Shift+点击）也这样认出。
+///
+/// 只在 Shift 还按着时看：处理这条按键消息时可能已经晚了，Shift 松开以后才按下的键
+/// （单按 Shift 后马上打的字）不算，不会让这次切换失效。判定还没完就交给候选窗定时再看
+/// （[`shift_watch_tick`]），判定结束（切换、取消、Shift 已松开）就停。
+pub(super) fn watch_shift(state: &Rc<RefCell<State>>) {
+    watch_shift_with(state, |vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0);
+}
+
+/// [`watch_shift`]，`held` 报告虚拟键此刻是否按着（测试的私有桌面看不到真实键盘，由测试给出）。
+pub(super) fn watch_shift_with(state: &Rc<RefCell<State>>, held: impl Fn(u16) -> bool) {
+    let shift = held(0x10);
+    let watch = {
+        let mut s = state.borrow_mut();
+        if s.shift.pending() && shift && keys::other_input_held(&held) {
+            s.shift.cancel();
+        }
+        s.shift.pending() && shift
+    };
+    if std::mem::replace(&mut state.borrow_mut().shift_watch, watch) != watch {
+        with_window(state, |window| window.watch_shift(watch));
+    }
+}
+
+/// 候选窗定时到点：再看一次单按 Shift。`mouse`：判定期间本线程按了鼠标或滚了滚轮。
+/// 鼠标消息排在 Shift 松开之前（同一个输入队列按时间排），所以一定发生在 Shift 按着时。
+pub(super) fn shift_watch_tick(state: &Rc<RefCell<State>>, mouse: bool) {
+    if mouse {
+        state.borrow_mut().shift.cancel();
+    }
+    watch_shift(state);
 }
 
 /// 有键松开（OnTestKeyUp、OnKeyUp 共用）：是单按 Shift 就切换中英文。
@@ -296,6 +330,7 @@ pub(super) fn key_released(
         return;
     }
     let shift = state.borrow_mut().shift.key_up(vk, moment());
+    watch_shift(state);
     if !shift || check_sensitive(state, context) {
         return;
     }

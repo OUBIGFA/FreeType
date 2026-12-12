@@ -109,7 +109,8 @@ pub fn virtual_key(keysym: u32) -> Option<u16> {
 /// 按下、松开 Shift 那一刻的情况。
 ///
 /// 和常见输入法一样：Shift 按下到松开之间没有按别的键就切换，按多久都算。
-/// 只有和 Ctrl、Alt、Win 一起按（Ctrl+Shift 是切换键盘布局）不算。
+/// 和 Ctrl、Alt、Win 一起按（Ctrl+Shift 是切换输入语言）不算；按键回调收不到的组合
+/// 由 [`other_input_held`] 在 Shift 按着期间认出。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Moment {
     /// Ctrl、Alt、Win 有没有按着。
@@ -169,10 +170,25 @@ impl ShiftTap {
     pub fn cancel(&mut self) {
         self.down = None;
     }
+
+    /// Shift 按下以后还没按过别的键：松开时会切换。
+    pub fn pending(&self) -> bool {
+        self.down.is_some()
+    }
 }
 
 fn is_shift(vk: u16) -> bool {
     matches!(vk, 0x10 | 0xa0 | 0xa1)
+}
+
+/// Shift 以外还有没有别的键或鼠标键按着（`down` 报告虚拟键此刻是否按着）。
+///
+/// 按键回调认不全 Shift 组合键：系统的「输入语言」热键（如 Ctrl+Shift）和输入法热键
+/// （如 Shift+空格）在文本服务之前吃掉按键，Shift+点击、点到别的窗口也不经过按键回调。
+/// 系统的按键状态表照样记着这些键，Shift 按着期间看它就能认出来。
+/// `VK_PROCESSKEY`、`VK_PACKET` 只是软件发的记号，不算。
+pub fn other_input_held(down: impl Fn(u16) -> bool) -> bool {
+    (0x01u16..0xff).any(|vk| !is_shift(vk) && !matches!(vk, 0xe5 | 0xe7) && down(vk))
 }
 
 /// 哪边的 Shift：虚拟键分得出就用它，分不出（0x10）看扫描码（右 Shift 是 0x36）。
@@ -377,6 +393,18 @@ mod tests {
         assert!(!tap.key_up(0x10, PLAIN), "Ctrl 先按着：Ctrl+Shift");
         tap.key_down(0x10, PLAIN, false);
         assert!(!tap.key_up(0x10, CTRL), "松开前按了 Ctrl");
+    }
+
+    #[test]
+    fn other_keys_and_mouse_buttons_make_a_shift_combination() {
+        let held = |keys: &[u16]| other_input_held(|vk| keys.contains(&vk));
+        assert!(!held(&[]));
+        assert!(!held(&[0x10, 0xa0, 0xa1]), "只按着左右 Shift");
+        assert!(!held(&[0x10, 0xe5, 0xe7]), "软件发的记号不是按键");
+        // Ctrl、左 Ctrl、Alt、Win、空格、字母、鼠标左右键和侧键
+        for other in [0x11, 0xa2, 0x12, 0x5b, 0x20, 0x41, 0x01, 0x02, 0x05] {
+            assert!(held(&[0xa0, other]), "Shift 和 {other:#x} 一起按着");
+        }
     }
 
     #[test]

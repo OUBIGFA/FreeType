@@ -125,6 +125,8 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
         Click::Dismiss => return dismiss_prediction(&state),
         Click::PredictionSpaceTimeout => return prediction_space_timeout(&state),
         Click::FocusNotice => return focus_notice::on_timer(&state),
+        Click::ShiftWatch => return shift_watch_tick(&state, false),
+        Click::ShiftMouse => return shift_watch_tick(&state, true),
         Click::RestoreKeyboardOpen => {
             let (manager, client_id) = {
                 let s = state.borrow();

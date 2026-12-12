@@ -1,4 +1,4 @@
-//! 数字占键、Ctrl+空格与中英文间自动空格。
+//! 数字占键、Ctrl+空格、单按 Shift 与中英文间自动空格。
 use super::*;
 
 #[test]
@@ -233,6 +233,79 @@ fn host_error_after_a_completed_write_does_not_duplicate_the_commit() {
         assert_eq!(
             String::from_utf16_lossy(&editor.store.text.borrow()),
             "测试"
+        );
+    });
+}
+
+/// Only a lone Shift switches. Combinations the key sink never sees (a
+/// system hotkey such as the Ctrl+Shift input language switch eats Ctrl;
+/// Shift+click and Shift+wheel are mouse input) show in the key state while
+/// Shift is held, or reach the thread's mouse hook. The private desktop has
+/// no physical keyboard, so the test gives the key state the watch reads.
+#[test]
+fn shift_combinations_the_key_sink_never_sees_do_not_switch() {
+    in_editor(|editor, state, keys| unsafe {
+        use_test_host(&state);
+        let shift = WPARAM(0xa0);
+        let tap = |during: &dyn Fn()| {
+            // Shift itself always reaches the application.
+            assert!(!keys
+                .OnTestKeyDown(&editor.context, shift, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(!keys
+                .OnKeyDown(&editor.context, shift, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            during();
+            assert!(!keys
+                .OnTestKeyUp(&editor.context, shift, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(!keys
+                .OnKeyUp(&editor.context, shift, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(!state.borrow().shift_watch, "the watch ends with the press");
+            state.borrow().mode
+        };
+        let start = state.borrow().mode;
+        let switched = match start {
+            Mode::Chinese => Mode::English,
+            Mode::English => Mode::Chinese,
+        };
+        let shift_alone = |vk: u16| matches!(vk, 0x10 | 0xa0);
+        assert_eq!(
+            tap(&|| {
+                watch_shift_with(&state, shift_alone);
+                assert!(state.borrow().shift_watch, "a pending tap is watched");
+            }),
+            switched,
+            "a lone Shift switches"
+        );
+        let ctrl_eaten = |vk: u16| matches!(vk, 0x10 | 0xa0 | 0x11 | 0xa2);
+        assert_eq!(
+            tap(&|| watch_shift_with(&state, ctrl_eaten)),
+            switched,
+            "Shift+Ctrl does not switch"
+        );
+        let space_eaten = |vk: u16| matches!(vk, 0x10 | 0xa0 | 0x20);
+        assert_eq!(
+            tap(&|| watch_shift_with(&state, space_eaten)),
+            switched,
+            "Shift+Space does not switch"
+        );
+        let mouse = Rc::downgrade(&state);
+        assert_eq!(
+            tap(&|| on_click(&mouse, Click::ShiftMouse)),
+            switched,
+            "Shift+click or Shift+wheel does not switch"
+        );
+        // Shift is up: a key pressed after the tap belongs to the next input.
+        assert_eq!(
+            tap(&|| watch_shift_with(&state, |vk| vk == 0x41)),
+            start,
+            "typing right after a lone Shift keeps its switch"
         );
     });
 }

@@ -123,6 +123,63 @@ pub(super) unsafe extern "system" fn voice_press_proc(
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
+/// 单按 Shift 判定期间盯住本线程的鼠标按下和滚轮（Shift+点击选字、Shift+滚轮横向滚动），
+/// 跟判定同开同关。只装线程钩子，不吞消息；装不上时仍靠定时查看鼠标键。
+pub(super) fn watch_shift_mouse(hwnd: HWND, on: bool) {
+    SHIFT_MOUSE.with(|cell| match (cell.get(), on) {
+        (None, true) => {
+            let hook = unsafe {
+                SetWindowsHookExW(WH_MOUSE, Some(shift_mouse_proc), None, GetCurrentThreadId())
+            };
+            match hook {
+                Ok(hook) => cell.set(Some((hook, hwnd))),
+                Err(error) => {
+                    static LOGGED: std::sync::Once = std::sync::Once::new();
+                    LOGGED.call_once(|| {
+                        crate::log::write("Shift 鼠标监视安装失败", &error.to_string())
+                    });
+                }
+            }
+        }
+        (Some((hook, _)), false) => {
+            unsafe {
+                let _ = UnhookWindowsHookEx(hook);
+            }
+            cell.set(None);
+        }
+        _ => {}
+    });
+}
+
+/// 鼠标按下或滚轮：通知候选窗，回到消息循环再取消单按 Shift。
+pub(super) unsafe extern "system" fn shift_mouse_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let pressed = matches!(
+        wparam.0 as u32,
+        WM_LBUTTONDOWN
+            | WM_RBUTTONDOWN
+            | WM_MBUTTONDOWN
+            | WM_XBUTTONDOWN
+            | WM_NCLBUTTONDOWN
+            | WM_NCRBUTTONDOWN
+            | WM_NCMBUTTONDOWN
+            | WM_NCXBUTTONDOWN
+            | WM_MOUSEWHEEL
+            | WM_MOUSEHWHEEL
+    );
+    if code == HC_ACTION as i32 && pressed {
+        if let Some((_, owner)) = SHIFT_MOUSE.with(Cell::get) {
+            unsafe {
+                let _ = PostMessageW(Some(owner), WM_SHIFT_MOUSE, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
 /// 按下落在候选窗和它的右键菜单以外就通知候选窗。钩子里不直接收起：
 /// 收起要找服务进程，放回消息循环再做，点击照常交给应用（光标照常挪过去）。
 pub(super) unsafe extern "system" fn outside_click_proc(
@@ -542,6 +599,14 @@ pub(super) unsafe extern "system" fn window_proc(
             dismiss_on_leave(hwnd);
             LRESULT(0)
         }
+        WM_SHIFT_MOUSE => {
+            dispatch(Click::ShiftMouse);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == SHIFT_TIMER => {
+            dispatch(Click::ShiftWatch);
+            LRESULT(0)
+        }
         WM_ACTIVATEAPP if wparam.0 == 0 => {
             dismiss_on_leave(hwnd);
             LRESULT(0)
@@ -623,6 +688,12 @@ pub(super) unsafe extern "system" fn window_proc(
                 .is_some_and(|(_, owner, _)| owner == hwnd)
             {
                 watch_voice_press(hwnd, 0);
+            }
+            if SHIFT_MOUSE
+                .with(Cell::get)
+                .is_some_and(|(_, owner)| owner == hwnd)
+            {
+                watch_shift_mouse(hwnd, false);
             }
             let ptr = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut Data;
             if !ptr.is_null() {

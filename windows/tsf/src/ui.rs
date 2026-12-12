@@ -55,10 +55,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWLP_HWNDPARENT, GWLP_USERDATA, HC_ACTION, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM,
     MA_NOACTIVATE, MOUSEHOOKSTRUCT, SM_CXDRAG, SM_CYDRAG, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
     WH_MOUSE, WM_ACTIVATEAPP, WM_APP, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDOWN,
-    WM_NCMBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_PAINT,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 const CLASS_NAME: PCWSTR = w!("FreeTypeCandidateWindow");
@@ -96,6 +96,12 @@ const VOICE_POLL_MS: u32 = 50;
 const LONG_PRESS_MS: u32 = 500;
 /// 联想显示时，本线程里点到候选窗以外（见 [`watch_outside_clicks`]）。
 const WM_OUTSIDE_CLICK: u32 = WM_APP + 4;
+/// 单按 Shift 还没判定完：隔这么久看一次键盘和鼠标（见 [`CandidateWindow::watch_shift`]）。
+/// 人按一下键至少几十毫秒，这个间隔看得到 Shift 按着期间按过的键。
+const SHIFT_TIMER: usize = 11;
+const SHIFT_POLL_MS: u32 = 10;
+/// 单按 Shift 判定期间，本线程里有鼠标按下或滚轮（见 [`watch_shift_mouse`]）。
+const WM_SHIFT_MOUSE: u32 = WM_APP + 7;
 /// 鼠标离开窗口（TrackMouseEvent）。
 const WM_MOUSELEAVE: u32 = 0x02a3;
 
@@ -129,6 +135,10 @@ pub enum Click {
     FocusNotice,
     /// 离开 TSF 状态通知后恢复键盘打开，避免在锁定的 compartment 内写回。
     RestoreKeyboardOpen,
+    /// 单按 Shift 判定期间到点看一次键盘和鼠标。
+    ShiftWatch,
+    /// 单按 Shift 判定期间本线程里按了鼠标或滚了滚轮：是 Shift 组合，不切换。
+    ShiftMouse,
 }
 
 thread_local! {
@@ -144,6 +154,8 @@ thread_local! {
     static VOICE_PRESS: Cell<Option<(HHOOK, HWND, u32)>> = const { Cell::new(None) };
     /// 正在计时的左键按下位置；移动超出拖动阈值或松开即作废。
     static VOICE_PRESS_AT: Cell<Option<POINT>> = const { Cell::new(None) };
+    /// 单按 Shift 判定期间装着的本线程鼠标钩子，和要通知的候选窗。
+    static SHIFT_MOUSE: Cell<Option<(HHOOK, HWND)>> = const { Cell::new(None) };
 }
 
 pub fn set_click_handler(handler: Option<Box<dyn Fn(Click)>>) {
@@ -466,6 +478,22 @@ impl CandidateWindow {
                 None => {
                     let _ = KillTimer(Some(self.hwnd), PREDICTION_SPACE_TIMER);
                 }
+            }
+        }
+    }
+
+    /// 单按 Shift 判定期间（`on`）定时看键盘和鼠标，并盯住本线程的鼠标按下和滚轮；
+    /// 判定结束就停。平时打字不开，按住 Shift 打大写字母时随即停下。
+    pub fn watch_shift(&self, on: bool) {
+        if !self.alive.get() {
+            return;
+        }
+        watch_shift_mouse(self.hwnd, on);
+        unsafe {
+            if on {
+                SetTimer(Some(self.hwnd), SHIFT_TIMER, SHIFT_POLL_MS, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), SHIFT_TIMER);
             }
         }
     }

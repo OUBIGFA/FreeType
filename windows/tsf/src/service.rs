@@ -150,6 +150,8 @@ struct State {
     key_preview: Option<KeyPreview>,
     client: Client,
     shift: ShiftTap,
+    /// 单按 Shift 判定期间正定时看键盘和鼠标（见 [`key_input::watch_shift`]）。
+    shift_watch: bool,
     /// 成对标点上屏后还没挪的光标（等用户松开 Shift）。
     caret_move: Option<keys::CaretMove>,
     pair_delivery: pair::Delivery,
@@ -253,6 +255,7 @@ impl TextService {
                 key_preview: None,
                 client: Client::new(),
                 shift: ShiftTap::default(),
+                shift_watch: false,
                 caret_move: None,
                 pair_delivery: Default::default(),
                 sensitive: false,
