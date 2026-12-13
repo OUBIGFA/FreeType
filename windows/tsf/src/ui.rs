@@ -45,7 +45,7 @@ use editor::*;
 use text::{BadgeIcon, Fonts, Painter, Text};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    GetCapture, GetFocus, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursor, GetCursorPos,
@@ -376,11 +376,27 @@ impl CandidateWindow {
 
     /// Windows shell input requires an owned popup. Reuse it across keystrokes;
     /// if the host destroyed it, recover before displaying the next candidate page.
+    /// An app container (Microsoft Store) may report a view window outside its
+    /// sandbox, which it cannot own (ERROR_INVALID_PARAMETER); an unowned popup
+    /// stays invisible there. Fall back to this thread's focus window, the same
+    /// fallback the IME requirements give for a missing view window.
     pub fn set_owner(&mut self, owner: HWND) -> Result<()> {
         if !self.alive.get() {
             *self = Self::new(self.instance).ok_or_else(|| Error::from_thread())?;
         }
-        set_popup_owner(self.hwnd, owner)?;
+        let owner = match set_popup_owner(self.hwnd, owner) {
+            Ok(()) => owner,
+            Err(error) => {
+                let focus = unsafe { GetFocus() };
+                if focus.is_invalid()
+                    || focus == owner
+                    || set_popup_owner(self.hwnd, focus).is_err()
+                {
+                    return Err(error);
+                }
+                focus
+            }
+        };
         if let Some(editor) = self.editor.borrow().as_ref().filter(|e| e.alive.get()) {
             set_popup_owner(editor.hwnd, owner)?;
         }

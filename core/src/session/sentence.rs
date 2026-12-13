@@ -1,5 +1,21 @@
 //! 整句编辑区与可选增强模型的异步结果。
+//!
+//! 词块、备选和固定的选择都存词库里的写法：学词、切分记录和模型约束按它查。
+//! 开着繁体时只在显示（[`Session::sentence_view`]）和上屏时转换一次。
 use super::*;
+
+/// 候选在词库里的写法。分词不转繁体，有分词时直接拼回；没有分词时按引擎查。
+pub(super) fn plain_text(engine: &Engine, candidate: &Candidate) -> String {
+    if engine.config().traditional && !candidate.words.is_empty() {
+        candidate
+            .words
+            .iter()
+            .map(|(word, _)| word.as_str())
+            .collect()
+    } else {
+        engine.lexicon_form(&candidate.text)
+    }
+}
 
 impl<'e> Session<'e> {
     pub fn enhancement_pending(&self) -> bool {
@@ -46,7 +62,8 @@ impl<'e> Session<'e> {
         {
             return false;
         }
-        if first.text == answer.text && first.words == answer.words {
+        let previous = plain_text(engine, first);
+        if previous == answer.text && first.words == answer.words {
             return false;
         }
         // 打的是完整、正确的拼音且首选就按它读时，模型改了读音（xide 读成 xi di 的「洗地」）的结果
@@ -62,7 +79,7 @@ impl<'e> Session<'e> {
             && first.consumed == self.input.len()
             && letters(&first.pinyin) == typed
             && letters(&answer.pinyin) != typed;
-        let previous: Vec<_> = first.text.chars().collect();
+        let previous: Vec<_> = previous.chars().collect();
         let text = engine.shown_text(&answer.text);
         // 模型只能提升已有建议或加入新建议；原首选仍必须可选。按消费长度区分
         // 完整候选与同文本句首候选，避免替换上屏语义；复用已有词的读音与固定排位资格。
@@ -87,11 +104,7 @@ impl<'e> Session<'e> {
                 ..Candidate::default()
             });
         suggestion.pinyin = answer.pinyin;
-        suggestion.words = answer
-            .words
-            .into_iter()
-            .map(|(w, p)| (engine.shown_text(&w), p))
-            .collect();
+        suggestion.words = answer.words;
         if behind_exact {
             self.candidates
                 .insert(1.min(self.candidates.len()), suggestion);
@@ -104,7 +117,7 @@ impl<'e> Session<'e> {
         let first = &self.candidates[0];
         self.sentence.accept_model(
             &self.input,
-            &first.text,
+            &plain_text(engine, first),
             &first.pinyin,
             &first.words,
             engine,
@@ -125,13 +138,26 @@ impl<'e> Session<'e> {
     }
 
     /// Sentence metadata is independent of the optional enhancement model.
-    pub fn sentence_view(&mut self) -> Option<&crate::sentence::View> {
+    /// 返回显示用的副本：开着繁体时词块、整句和备选都换成候选里的写法。
+    pub fn sentence_view(&mut self) -> Option<crate::sentence::View> {
         if !self.config.sentence_editor || self.stroke_filter.is_some() {
             return None;
         }
         self.candidates();
-        (!self.sentence.view.blocks.is_empty() && self.selections.is_empty())
-            .then_some(&self.sentence.view)
+        if self.sentence.view.blocks.is_empty() || !self.selections.is_empty() {
+            return None;
+        }
+        let mut view = self.sentence.view.clone();
+        if let Some(engine) = self.engine {
+            view.text = engine.shown_text(&view.text);
+            for block in &mut view.blocks {
+                block.text = engine.shown_text(&block.text);
+            }
+            for alternative in &mut view.alternatives {
+                alternative.text = engine.shown_text(&alternative.text);
+            }
+        }
+        Some(view)
     }
 
     /// Keyboard and pointer commands share one state transition. Picking a block
@@ -150,9 +176,12 @@ impl<'e> Session<'e> {
         let handled = self
             .engine
             .is_some_and(|engine| self.sentence.action(action, engine));
-        if handled && !self.sentence.view.text.is_empty() {
+        if let Some(engine) = self
+            .engine
+            .filter(|_| handled && !self.sentence.view.text.is_empty())
+        {
             if let Some(first) = self.candidates.first_mut() {
-                first.text = self.sentence.view.text.clone();
+                first.text = engine.shown_text(&self.sentence.view.text);
                 first.commit = first.text.clone();
                 first.pinyin = self
                     .sentence
@@ -227,15 +256,14 @@ impl<'e> Session<'e> {
                     if let Some(block) = self.sentence.view.blocks.first().filter(|b| {
                         b.from == 0 && b.to < self.input.len() && b.pinyin.contains(' ')
                     }) {
-                        if let Some(tail) = top.text.strip_prefix(&block.text) {
+                        if let Some(tail) = plain_text(engine, top).strip_prefix(&block.text) {
                             let raw = &self.input[..block.to];
                             let at = crate::now_ms();
-                            let tail = engine.lexicon_form(tail);
                             let length = block.pinyin.split_whitespace().count();
                             let preferred = query
                                 .candidates
                                 .iter()
-                                .filter_map(|s| s.strip_suffix(tail.as_str()))
+                                .filter_map(|s| s.strip_suffix(tail))
                                 .filter(|s| s.chars().count() == length)
                                 .map(|s| (s, engine.code_choice_heat(raw, s, at)))
                                 .filter(|(_, heat)| *heat >= crate::learn::MIN_PICK_HEAT)

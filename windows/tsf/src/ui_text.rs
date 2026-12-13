@@ -209,6 +209,12 @@ impl Text {
         (middle + self.baseline - self.middle).round() - self.baseline
     }
 
+    /// 与 `row` 同一基线时框的上边。逐字排开的同一行共用整行的基线，
+    /// 不按各字的墨迹上下居中，否则 d、g 这类字母会高低错开。
+    pub fn top_on_baseline_of(&self, row: &Text, area: &RECT) -> f32 {
+        row.centered_y(area) + row.baseline - self.baseline
+    }
+
     /// 框的左上角在 (x, y) 时墨迹占的地方（向外取整）。
     pub fn ink_at(&self, x: f32, y: f32) -> RECT {
         RECT {

@@ -373,3 +373,56 @@ fn model_preserves_the_learned_head_of_competing_compounds() {
     assert_eq!(q.letters[1], vec!['气']);
     assert!(s.candidates().iter().any(|c| c.text == "机器阀"));
 }
+
+#[test]
+fn traditional_model_answer_keeps_lexicon_words_and_shows_converted_blocks() {
+    let mut e = Engine::new(
+        Arc::new(
+            MemoryLexicon::from_tsv_str(
+                "ni hao	你号	10000
+ni	你	9000
+ni	泥	1000
+hao	好	8000
+hao	号	1000
+",
+            )
+            .unwrap(),
+        ),
+        Arc::new(BigramLm::default()),
+    );
+    e.install_converter(
+        wowtype_core::Converter::from_tsv_str(
+            "号	號
+",
+        )
+        .unwrap(),
+    );
+    e.set_traditional(true);
+    let d = Arc::new(Delayed::default());
+    e.set_enhancement(Some(d.clone()));
+    let mut s = Session::with_engine(&e);
+    s.configure(wowtype_core::session::Config {
+        sentence_editor: true,
+        ..Default::default()
+    });
+    for c in "nihao".chars() {
+        s.key(&Key::char(c));
+    }
+    let q = d.query.lock().unwrap().clone().unwrap();
+    *d.answer.lock().unwrap() = Some(Answer {
+        uncertain: Vec::new(),
+        key: q.key,
+        text: "泥号".into(),
+        pinyin: "ni hao".into(),
+        words: vec![("泥".into(), "ni".into()), ("号".into(), "hao".into())],
+    });
+    assert!(s.refresh_enhancement());
+    assert_eq!(s.candidates()[0].text, "泥號");
+    assert_eq!(s.candidates()[0].words[1].0, "号", "分词保持词库写法");
+    let view = s.sentence_view().unwrap();
+    let blocks: Vec<_> = view.blocks.iter().map(|b| b.text.as_str()).collect();
+    assert_eq!(blocks, ["泥", "號"]);
+    let corrected: Vec<_> = view.blocks.iter().map(|b| b.corrected).collect();
+    assert_eq!(corrected, [true, false], "只标出模型改动的字");
+    assert_eq!(s.key(&Key::char(' ')).commit.as_deref(), Some("泥號"));
+}

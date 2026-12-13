@@ -363,12 +363,14 @@ impl State {
             return Vec::new();
         };
         let mut state = State::default();
-        let words = c
-            .words
-            .iter()
-            .map(|w| (w.text.clone(), w.pinyin.clone()))
-            .collect::<Vec<_>>();
-        state.rebuild(raw, &c.text, &c.pinyin, &words, engine);
+        let words = words(&c.words);
+        state.rebuild(
+            raw,
+            &engine.lexicon_form(&c.text),
+            &c.pinyin,
+            &words,
+            engine,
+        );
         for b in &mut state.view.blocks {
             b.from += from;
             b.to += from;
@@ -445,17 +447,19 @@ impl State {
                     .filter(|c| c.consumed == z - a && !c.long_completion && !c.pinyin.is_empty())
                     .take(36)
                 {
-                    if c.text == b.text
+                    // 紧接本次 try_input 查词库写法，与词块的写法一致。
+                    let text = engine.lexicon_form(&c.text);
+                    if text == b.text
                         || self
                             .view
                             .alternatives
                             .iter()
-                            .any(|x| x.text == c.text && x.from == a && x.to == z)
+                            .any(|x| x.text == text && x.from == a && x.to == z)
                     {
                         continue;
                     }
                     self.view.alternatives.push(Alternative {
-                        text: c.text,
+                        text,
                         pinyin: c.pinyin,
                         from: a,
                         to: z,

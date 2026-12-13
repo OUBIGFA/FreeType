@@ -354,3 +354,46 @@ fn cycling_back_restores_original_without_learning() {
     s.reset(false);
     assert_eq!(e.export_learning().unwrap(), before);
 }
+
+#[test]
+fn traditional_editor_shows_and_commits_one_script_and_learns_lexicon_form() {
+    let mut e = Engine::new(
+        Arc::new(
+            MemoryLexicon::from_tsv_str(
+                "zhu dong\t主动\t90000\nren shi\t认识\t90000\nren shi\t人事\t80000\nzhu\t主\t9000\ndong\t动\t9000\nren\t人\t9000\nshi\t识\t9000\n",
+            )
+            .unwrap(),
+        ),
+        Arc::new(BigramLm::default()),
+    );
+    e.install_converter(wowtype_core::Converter::from_tsv_str("动\t動\n认\t認\n识\t識\n").unwrap());
+    e.set_traditional(true);
+    let mut s = Session::with_engine(&e);
+    s.configure(wowtype_core::session::Config {
+        sentence_editor: true,
+        ..Default::default()
+    });
+    type_text(&mut s, "zhudongrenshi");
+    assert_eq!(s.candidates()[0].text, "主動認識");
+    let view = s.sentence_view().unwrap();
+    assert_eq!(view.text, "主動認識");
+    let blocks: Vec<_> = view.blocks.iter().map(|b| b.text.as_str()).collect();
+    assert_eq!(blocks, ["主動", "認識"], "分词来的词块也要转繁体");
+
+    s.sentence_action(Action::Focus { at: 13 });
+    let alternatives = s.sentence_view().unwrap().alternatives;
+    assert!(
+        alternatives.iter().all(|a| a.text != "認識"),
+        "当前词块不重复列为备选"
+    );
+    let i = alternatives.iter().position(|a| a.text == "人事").unwrap();
+    s.sentence_action(Action::Choose { index: i });
+    let view = s.sentence_view().unwrap();
+    assert_eq!(view.text, "主動人事");
+    assert_eq!(s.candidates()[0].text, "主動人事");
+    assert_eq!(s.key(&Key::char(' ')).commit.as_deref(), Some("主動人事"));
+    let at = wowtype_core::now_ms();
+    let plain = e.code_choice_heat("zhudongrenshi", "主动人事", at);
+    let shown = e.code_choice_heat("zhudongrenshi", "主動人事", at);
+    assert!(plain > shown, "改过的整句按词库写法学习：{plain} / {shown}");
+}

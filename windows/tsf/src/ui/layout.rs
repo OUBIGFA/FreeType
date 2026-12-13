@@ -78,6 +78,7 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
             let raw_x = pad + s(2.0);
             let mut x = raw_x;
             let letter_h = fonts.small.text("a")?.size.cy;
+            let raw_row = fonts.small.text(&sentence.raw)?;
             let box_h = letter_h + s(4.0);
             let caret_w = s(1.5).max(1);
             let mut focus_run: Option<RECT> = None;
@@ -105,7 +106,8 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                 }
                 let area = rect(x, y, w, box_h);
                 out.letter_hits.push((area, at + ch.len_utf8()));
-                let (lx, ly) = text.centered_in(&area);
+                let lx = text.centered_in(&area).0;
+                let ly = text.top_on_baseline_of(&raw_row, &area);
                 out.parts.push(Piece::new(Part::Letter(at), text, lx, ly));
                 if in_focus {
                     let run_right = area.right + s(2.0);

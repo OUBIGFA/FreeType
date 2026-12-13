@@ -2,6 +2,16 @@
 
 FreeType 使用单个 Windows Text Services Framework（TSF）入口，复用现有候选窗和独立服务进程。本文说明当前分支，正式版是否包含修复以发布说明为准。
 
+## Issue #51 的修正
+
+Issue [#51](https://github.com/OUBIGFA/FreeType/issues/51) 报告：在 Microsoft Store 的搜索框中能输入拼音，但看不到候选窗。
+
+核查属实。本机 Store 沙盒目录下的 `tsf.log` 记录 `WinStore.App.exe` 设置候选窗 owner 失败，错误为「参数错误」（0x80070057）。Store 运行在 AppContainer 沙盒中，TSF 给出的视图窗口在沙盒外。用独立的 AppContainer 探针进程复现：把沙盒外窗口设为 owner 时，`SetWindowLongPtr` 返回 87，`CreateWindowEx` 返回 5（拒绝访问）。候选窗没有 owner，在 Store 中不显示。
+
+Microsoft 的[输入法要求](https://learn.microsoft.com/en-us/windows/apps/develop/input/input-method-editor-requirements#owned-window)规定候选窗必须有 owner：用 `ITfContextView::GetWnd` 的窗口，不可用时改用 `GetFocus`。现在视图窗口不能作 owner 时，也改用本线程的焦点窗口。焦点窗口属于应用自己的进程，可以作 owner。两者都不可用时，仍记录「关联候选窗失败」。视图窗口可用时，owner 不变。
+
+私有桌面测试用不能作 owner 的窗口触发同类失败，确认候选窗改用焦点窗口作 owner 并正常显示；没有焦点窗口时如实报错。UWP 应用不能在私有桌面中运行，因此未在 Store 中实机验证。
+
 ## Issue #47 的修正
 
 Issue [#47](https://github.com/OUBIGFA/FreeType/issues/47) 报告：0.2.9 起，《战舰世界》内能输入中文，但看不到候选窗；0.2.8 正常。
@@ -47,6 +57,7 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 报告部分游戏不
 | 输入法与引擎分离 | 小狼毫、水杉均采用应用内 TSF 与独立服务 | 沿用 Rust 服务、命名管道和轻量 DLL |
 | 预询问与正式按键 | 小狼毫缓存预询问，兼容重复或缺省回调 | 沿用不推进组字的预询问与正式按键；已有重复回调和直接按下回归 |
 | 组字与上屏 | 小狼毫允许 TSF 延后执行编辑会话 | 同步写入被拒后允许异步执行；已执行的写入不重放 |
+| 候选窗 owner | 微软 SampleIME、CorvusSKK 以 `GetWnd` 的窗口为 owner 创建候选窗；微软要求该窗口不可用时改用 `GetFocus` | 沿用；视图窗口在沙盒外、不能作 owner 时也改用 `GetFocus` |
 | 应用接管候选 | UIElement 的 Begin / Update / End 与候选查询；水杉对部分游戏忽略 `pbShow=FALSE` | 已补齐基础候选接口；默认仍显示候选窗，关闭开关后遵守宿主的显示决定 |
 | 无 COM 初始化 | 声明 COMLESS，通过 DLL 类工厂激活 | 已登记；真实无 COM TSF 文档及 DLL 激活分别验证 |
 | 中英文状态可读 | 小狼毫发布标准转换模式的 NATIVE 位 | 已补齐状态发布；模式仍由 FreeType 引擎管理 |
@@ -59,6 +70,8 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 报告部分游戏不
 - 小狼毫 master [`78ca35b4`](https://github.com/rime/weasel/tree/78ca35b4d2bacd8066ac4379b8ba5b2182b5ada7/WeaselTSF)：Register、CandidateList、KeyEventSink、Composition、Compartment、LanguageBar；正式版 0.17.4 对应 `9cc96e20`，与 master 分开记录
 - 清风 v0.121.0 [`4e49773f`](https://github.com/huanfeng/WindInput/tree/4e49773fb0144a82df84b293eb773e55c0014314)：核对 `InstallPaths.cpp`、`Register.cpp` 与 `docs/design/game-compat-tsf-uielement.md` 的系统部署及游戏证据；未扩大为完整项目审计
 - 水杉 develop [`ca565ea4`](https://github.com/metasequoiaime/msime-windows/tree/ca565ea47fc9411a7fd6a3d8a14c323970110a18/windows/src)：Register、CandidateListUIPresenter、CandidateUiLessPolicy；最新正式版 v0.14.1，本次只核查上述接入文件
+- Microsoft SampleIME [`d57fb8ce`](https://github.com/microsoft/Windows-classic-samples/blob/d57fb8ce9fff44fe409a8278c438f710625c3ac2/Samples/IME/cpp/SampleIME/CandidateWindow.cpp)：只核对候选窗的创建与 owner
+- CorvusSKK master [`bb164cc2`](https://github.com/nathancorvussolis/corvusskk/blob/bb164cc296557f86863d20cce676d609f7d565de/imcrvtip/CandidateWindow.cpp)：只核对候选窗的创建与 owner；最新正式版 3.3.6
 - Microsoft：[UI-less 模式](https://learn.microsoft.com/en-us/windows/win32/tsf/uiless-mode-overview)、[线程激活与能力过滤](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfthreadmgrex-activateex)、[输入法激活标志](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itftextinputprocessorex-activateex)
 
 只依据公开接口契约自行实现，没有复制参考项目的代码或引擎。

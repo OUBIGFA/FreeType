@@ -1,5 +1,6 @@
 //! 计算当前输入的候选：日期时间、计算器、表情与键帽建议、分段显示。
 use super::*;
+use sentence::plain_text;
 
 impl<'e> Session<'e> {
     /// 还没选词那部分输入的候选（全部，不分页）。没有引擎、没在打字时为空。
@@ -41,7 +42,7 @@ impl<'e> Session<'e> {
                     {
                         self.sentence.rebuild(
                             &self.input,
-                            &first.text,
+                            &plain_text(engine, first),
                             &first.pinyin,
                             &first.words,
                             engine,
@@ -51,7 +52,7 @@ impl<'e> Session<'e> {
                             && !self.sentence.view.text.is_empty()
                         {
                             let first = &mut self.candidates[0];
-                            first.text = self.sentence.view.text.clone();
+                            first.text = engine.shown_text(&self.sentence.view.text);
                             first.commit = first.text.clone();
                             first.pinyin = self
                                 .sentence

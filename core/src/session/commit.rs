@@ -106,11 +106,14 @@ impl<'e> Session<'e> {
     pub(super) fn commit_with(&mut self, tail: &str, tail_pinyin: &str) {
         let text = self.selected_text() + tail;
         let mark = self.engine.map(Engine::learn_mark);
-        if self.sentence.edited
-            && tail == self.sentence.view.text
-            && !self.no_learn
-            && !self.defer_learning()
-        {
+        // 改过的整句按词块的词库写法学习；上屏的是转换后的字。
+        let sentence = self
+            .engine
+            .filter(|engine| {
+                self.sentence.edited && tail == engine.shown_text(&self.sentence.view.text)
+            })
+            .map(|_| self.sentence.view.text.clone());
+        if sentence.is_some() && !self.no_learn && !self.defer_learning() {
             if let Some(engine) = self.engine {
                 if self.sentence.boundaries_changed {
                     for pair in self
@@ -136,9 +139,16 @@ impl<'e> Session<'e> {
             }
         }
         if self.engine.is_some() && !self.no_learn && !text.is_empty() {
-            if !tail.is_empty() && !self.sentence.merged.iter().any(|(word, _)| word == tail) {
+            let word = sentence.as_deref().unwrap_or(tail);
+            if !word.is_empty()
+                && !self
+                    .sentence
+                    .merged
+                    .iter()
+                    .any(|(merged, _)| merged == word)
+            {
                 // 带上拼音：选够次数后引擎会自动把这个词收进用户词库
-                self.learn(tail, tail_pinyin, self.remaining().len());
+                self.learn(word, tail_pinyin, self.remaining().len());
             }
             // 以词定字取出来的字对不上读音时拼音是空的，这样拼成的不学
             if !self.selections.is_empty()

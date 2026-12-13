@@ -1250,7 +1250,6 @@ func (s *settings) featuresPage(c *ui.Context) {
 		})
 		changed = s.settingSwitch(c, "features/V 模式：计算与数字大写", false, &s.config.Calculator) || changed
 		changed = s.settingSwitch(c, "features/快捷短语混入候选", false, &s.config.QuickPhrases) || changed
-		changed = s.settingSwitch(c, "features/输出繁体", false, &s.config.Traditional) || changed
 	})
 	section(c, "联想", func() {
 		settingGroup(c, func() {

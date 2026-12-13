@@ -1200,6 +1200,65 @@ fn sentence_editor_lifecycle_and_pointer_routes_are_independent() {
 }
 
 #[test]
+fn owner_falls_back_to_the_focus_window_when_the_view_window_cannot_own() {
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
+    use windows::Win32::UI::WindowsAndMessaging::WS_VISIBLE;
+    let _desktop = PrivateDesktop::new();
+    let instance = HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0);
+    let focus = unsafe {
+        CreateWindowExW(
+            Default::default(),
+            w!("STATIC"),
+            None,
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            100,
+            100,
+            None,
+            None,
+            Some(instance),
+            None,
+        )
+        .unwrap()
+    };
+    unsafe {
+        let _ = SetActiveWindow(focus);
+        let _ = SetFocus(Some(focus));
+    }
+    assert_eq!(unsafe { GetFocus() }, focus);
+    // 商店应用给出的沙盒外视图窗口不能作 owner；这里用已销毁的窗口复现同一类失败。
+    let unusable = popup(instance, CLASS_NAME, None).unwrap();
+    unsafe { DestroyWindow(unusable).unwrap() };
+    let mut window = CandidateWindow::new(instance).unwrap();
+    window.set_owner(unusable).unwrap();
+    let owner = || unsafe { GetWindowLongPtrW(window.hwnd, GWLP_HWNDPARENT) } as isize;
+    assert_eq!(owner(), focus.0 as isize, "改用本线程的焦点窗口");
+    window.update(
+        &Frame {
+            preedit: "ni".into(),
+            candidates: vec!["你".into()],
+            font_size: 20,
+            font_family: "Microsoft YaHei".into(),
+            page_revision: 1,
+            ..Default::default()
+        },
+        Some(rect(300, 400, 2, 24)),
+    );
+    assert!(window.visible());
+    window.hide();
+    unsafe {
+        let _ = SetFocus(None);
+    }
+    assert!(
+        window.set_owner(unusable).is_err(),
+        "没有可用的焦点窗口时如实报错"
+    );
+    unsafe { DestroyWindow(focus).unwrap() };
+}
+
+#[test]
 fn prediction_highlight_preserves_window_and_item_rectangles() {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     let _desktop = PrivateDesktop::new();
@@ -1306,6 +1365,16 @@ fn sentence_blocks_and_raw_keys_have_real_layout_and_pointer_targets() {
             .iter()
             .all(|(r, _)| r.left >= 0 && r.right <= layout.width && r.bottom <= layout.height));
         assert_eq!(layout.sentence_hits[1].1, 8);
+        let tops: Vec<f32> = layout
+            .parts
+            .iter()
+            .filter(|p| matches!(p.part, Part::Letter(_)))
+            .map(|p| p.at.1)
+            .collect();
+        assert!(
+            tops.windows(2).all(|t| t[0] == t[1]),
+            "原始字母共用一条基线，h 不比 o 低：{tops:?}"
+        );
         save_render(&format!("sentence-{scale}"), &layout, &pixels);
     }
 }
