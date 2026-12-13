@@ -43,21 +43,22 @@ mod editor;
 use editor::*;
 
 use text::{BadgeIcon, Fonts, Painter, Text};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetFocus, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursor, GetCursorPos,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, KillTimer, LoadCursorW,
-    PostMessageW, RegisterClassExW, SetCursor, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW,
-    GWLP_HWNDPARENT, GWLP_USERDATA, HC_ACTION, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_IBEAM,
-    MA_NOACTIVATE, MOUSEHOOKSTRUCT, SM_CXDRAG, SM_CYDRAG, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
-    WH_MOUSE, WM_ACTIVATEAPP, WM_APP, WM_CAPTURECHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_NCLBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_PAINT,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, GetClassNameW,
+    GetCursor, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, KillTimer, LoadCursorW, PostMessageW,
+    RegisterClassExW, SetCursor, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
+    ShowWindow, UnhookWindowsHookEx, CS_DROPSHADOW, CS_HREDRAW, CS_VREDRAW, GA_ROOT,
+    GWLP_HWNDPARENT, GWLP_USERDATA, GWL_STYLE, HC_ACTION, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
+    IDC_IBEAM, MA_NOACTIVATE, MOUSEHOOKSTRUCT, SM_CXDRAG, SM_CYDRAG, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SW_HIDE, WH_MOUSE, WM_ACTIVATEAPP, WM_APP, WM_CAPTURECHANGED, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCXBUTTONDOWN, WM_PAINT,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_CHILD,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -342,11 +343,17 @@ pub struct CandidateWindow {
     editor: RefCell<Option<EditorWindow>>,
     // 候选窗最近一次定位用的光标；整句编辑区换边时避开它，不遮住正在输入的文字。
     placed_caret: Cell<Option<RECT>>,
+    // 应用给的 owner 原样留给整句编辑区；系统记下的可能是它在别的进程里的顶层窗口。
+    owner: Cell<HWND>,
 }
 
 impl CandidateWindow {
     pub fn new(instance: HINSTANCE) -> Option<Self> {
-        let hwnd = popup(instance, CLASS_NAME, None)?;
+        Self::create(instance, None)
+    }
+
+    fn create(instance: HINSTANCE, owner: Option<HWND>) -> Option<Self> {
+        let hwnd = popup(instance, CLASS_NAME, owner)?;
         let alive = Rc::new(Cell::new(true));
         let data = Box::new(Data {
             alive: alive.clone(),
@@ -371,34 +378,62 @@ impl CandidateWindow {
             candidate_content: Cell::new(false),
             editor: RefCell::new(None),
             placed_caret: Cell::new(None),
+            owner: Cell::new(owner.unwrap_or_default()),
         })
     }
 
     /// Windows shell input requires an owned popup. Reuse it across keystrokes;
     /// if the host destroyed it, recover before displaying the next candidate page.
-    /// An app container (Microsoft Store) may report a view window outside its
-    /// sandbox, which it cannot own (ERROR_INVALID_PARAMETER); an unowned popup
-    /// stays invisible there. Fall back to this thread's focus window, the same
-    /// fallback the IME requirements give for a missing view window.
+    /// Immersive hosts (Microsoft Store) keep only owned top-level windows and
+    /// reject a later owner change (ERROR_INVALID_PARAMETER): their view window is
+    /// a child of a frame in another process. They accept the owner passed to
+    /// CreateWindowEx, as XAML popups and Microsoft's SampleIME use it, so
+    /// recreate the popup with the owner instead.
     pub fn set_owner(&mut self, owner: HWND) -> Result<()> {
-        if !self.alive.get() {
-            *self = Self::new(self.instance).ok_or_else(|| Error::from_thread())?;
-        }
-        let owner = match set_popup_owner(self.hwnd, owner) {
-            Ok(()) => owner,
-            Err(error) => {
-                let focus = unsafe { GetFocus() };
-                if focus.is_invalid()
-                    || focus == owner
-                    || set_popup_owner(self.hwnd, focus).is_err()
-                {
-                    return Err(error);
+        let mut owner = owner;
+        if !self.alive.get() || set_popup_owner(self.hwnd, owner).is_err() {
+            // A view window in another process cannot own our popup there; the
+            // focus window is the host's own view (Microsoft's GetWnd fallback).
+            // Keep the old popup when neither is usable.
+            let focus = unsafe { GetFocus() };
+            let created = Self::create(self.instance, Some(owner)).or_else(|| {
+                (!focus.is_invalid() && focus != owner)
+                    .then(|| Self::create(self.instance, Some(focus)))
+                    .flatten()
+                    .inspect(|_| owner = focus)
+            });
+            let Some(window) = created else {
+                let error = Error::from_thread();
+                let detail = format!(
+                    "{}；owner {}；焦点 {}",
+                    error.message(),
+                    describe_window(owner),
+                    describe_window(focus)
+                );
+                return Err(Error::new(error.code(), detail));
+            };
+            if self.alive.get() {
+                // Its owned menu goes with it; WM_NCDESTROY marks the old window dead.
+                unsafe {
+                    let _ = DestroyWindow(self.hwnd);
                 }
-                focus
             }
-        };
-        if let Some(editor) = self.editor.borrow().as_ref().filter(|e| e.alive.get()) {
-            set_popup_owner(editor.hwnd, owner)?;
+            *self = window;
+            self.owner.set(owner);
+        } else if unsafe { GetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT) } as isize
+            == owner.0 as isize
+        {
+            self.owner.set(owner);
+        }
+        // 系统只记下顶层窗口时（创建时传入的是子窗口），整句编辑区仍用创建时的 owner。
+        let owner = self.owner.get();
+        let mut editor = self.editor.borrow_mut();
+        if editor
+            .as_ref()
+            .is_some_and(|e| e.alive.get() && set_popup_owner(e.hwnd, owner).is_err())
+        {
+            // 下次显示时按同一 owner 重建。
+            *editor = None;
         }
         Ok(())
     }
@@ -424,6 +459,7 @@ impl CandidateWindow {
         }
         watch_outside_clicks(self.hwnd, false);
         // Keep our hidden timer/message window alive when the input host closes.
+        self.owner.set(HWND::default());
         if let Err(error) = set_popup_owner(self.hwnd, HWND::default()) {
             crate::log::write("取消候选窗关联失败", &error.to_string());
         }
@@ -587,6 +623,32 @@ pub fn primary_button_down() -> bool {
 struct EditorWindow {
     hwnd: HWND,
     alive: Rc<Cell<bool>>,
+}
+
+/// 记日志用：窗口类、是否子窗口、是否本进程；不含输入内容。
+fn describe_window(hwnd: HWND) -> String {
+    if hwnd.is_invalid() {
+        return "无".into();
+    }
+    let mut class = [0u16; 128];
+    let mut pid = 0;
+    let (len, child) = unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        (
+            GetClassNameW(hwnd, &mut class).max(0) as usize,
+            GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD.0 != 0,
+        )
+    };
+    let process = if pid == unsafe { GetCurrentProcessId() } {
+        "本进程"
+    } else {
+        "其他进程"
+    };
+    let kind = if child { "子窗口" } else { "顶层窗口" };
+    format!(
+        "{}（{kind}，{process}）",
+        String::from_utf16_lossy(&class[..len])
+    )
 }
 
 impl Drop for CandidateWindow {

@@ -1200,62 +1200,100 @@ fn sentence_editor_lifecycle_and_pointer_routes_are_independent() {
 }
 
 #[test]
-fn owner_falls_back_to_the_focus_window_when_the_view_window_cannot_own() {
+fn recreated_popup_takes_the_owner_at_creation_and_keeps_it_across_keystrokes() {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
-    use windows::Win32::UI::WindowsAndMessaging::WS_VISIBLE;
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, WS_CHILD, WS_VISIBLE};
     let _desktop = PrivateDesktop::new();
     let instance = HINSTANCE(unsafe { GetModuleHandleW(None).unwrap() }.0);
-    let focus = unsafe {
+    let create = |style, parent: Option<HWND>| unsafe {
         CreateWindowExW(
             Default::default(),
             w!("STATIC"),
             None,
-            WS_POPUP | WS_VISIBLE,
+            style,
             0,
             0,
             100,
             100,
-            None,
+            parent,
             None,
             Some(instance),
             None,
         )
         .unwrap()
     };
-    unsafe {
-        let _ = SetActiveWindow(focus);
-        let _ = SetFocus(Some(focus));
-    }
-    assert_eq!(unsafe { GetFocus() }, focus);
-    // 商店应用给出的沙盒外视图窗口不能作 owner；这里用已销毁的窗口复现同一类失败。
-    let unusable = popup(instance, CLASS_NAME, None).unwrap();
-    unsafe { DestroyWindow(unusable).unwrap() };
+    // 商店应用的视图窗口是框架窗口的子窗口；这里用同进程的子窗口代替。
+    let frame = create(WS_POPUP | WS_VISIBLE, None);
+    let view = create(WS_CHILD | WS_VISIBLE, Some(frame));
     let mut window = CandidateWindow::new(instance).unwrap();
-    window.set_owner(unusable).unwrap();
-    let owner = || unsafe { GetWindowLongPtrW(window.hwnd, GWLP_HWNDPARENT) } as isize;
-    assert_eq!(owner(), focus.0 as isize, "改用本线程的焦点窗口");
-    window.update(
-        &Frame {
-            preedit: "ni".into(),
-            candidates: vec!["你".into()],
-            font_size: 20,
-            font_family: "Microsoft YaHei".into(),
-            page_revision: 1,
-            ..Default::default()
-        },
-        Some(rect(300, 400, 2, 24)),
+    let first = window.hwnd;
+    unsafe { DestroyWindow(first).unwrap() };
+    window.set_owner(view).unwrap();
+    let owner_of = |hwnd: HWND| unsafe { GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT) } as isize;
+    assert_ne!(window.hwnd, first);
+    assert_eq!(
+        owner_of(window.hwnd),
+        frame.0 as isize,
+        "重建时把 owner 交给 CreateWindowEx，系统记下它的顶层窗口"
     );
+    let frame_with_sentence = Frame {
+        preedit: "ni'hao".into(),
+        candidates: vec!["你好".into()],
+        font_size: 20,
+        font_family: "Microsoft YaHei".into(),
+        page_revision: 1,
+        sentence: Some(freetype_protocol::SentenceView {
+            raw: "nihao".into(),
+            text: "你好".into(),
+            blocks: vec![freetype_protocol::SentenceBlock {
+                text: "你好".into(),
+                to: 5,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let recreated = window.hwnd;
+    for _ in 0..3 {
+        window.set_owner(view).unwrap();
+        window.update(&frame_with_sentence, Some(rect(300, 400, 2, 24)));
+    }
+    assert_eq!(window.hwnd, recreated, "逐键显示不重建候选窗");
     assert!(window.visible());
-    window.hide();
+    let editor = window.editor.borrow().as_ref().unwrap().hwnd;
+    assert_eq!(
+        owner_of(editor),
+        frame.0 as isize,
+        "整句编辑区用同一个 owner 创建"
+    );
+
+    // 应用给的窗口不能作 owner 时改用本线程的焦点窗口。
+    let gone = create(WS_POPUP, None);
+    unsafe { DestroyWindow(gone).unwrap() };
+    let other = create(WS_POPUP | WS_VISIBLE, None);
+    window.set_owner(other).unwrap();
+    unsafe {
+        let _ = SetActiveWindow(frame);
+        let _ = SetFocus(Some(view));
+    }
+    assert_eq!(unsafe { GetFocus() }, view);
+    window.set_owner(gone).unwrap();
+    assert_eq!(owner_of(window.hwnd), frame.0 as isize);
+    let kept = window.hwnd;
     unsafe {
         let _ = SetFocus(None);
     }
+    let error = window.set_owner(gone).unwrap_err();
     assert!(
-        window.set_owner(unusable).is_err(),
-        "没有可用的焦点窗口时如实报错"
+        error.message().contains("焦点 无"),
+        "两者都不可用时如实报错：{error}"
     );
-    unsafe { DestroyWindow(focus).unwrap() };
+    assert_eq!(window.hwnd, kept, "保留原候选窗");
+    assert!(unsafe { IsWindow(Some(kept)).as_bool() });
+    unsafe { DestroyWindow(other).unwrap() };
+    unsafe { DestroyWindow(frame).unwrap() };
 }
 
 #[test]

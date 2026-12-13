@@ -6,11 +6,23 @@ FreeType 使用单个 Windows Text Services Framework（TSF）入口，复用现
 
 Issue [#51](https://github.com/OUBIGFA/FreeType/issues/51) 报告：在 Microsoft Store 的搜索框中能输入拼音，但看不到候选窗。
 
-核查属实。本机 Store 沙盒目录下的 `tsf.log` 记录 `WinStore.App.exe` 设置候选窗 owner 失败，错误为「参数错误」（0x80070057）。Store 运行在 AppContainer 沙盒中，TSF 给出的视图窗口在沙盒外。用独立的 AppContainer 探针进程复现：把沙盒外窗口设为 owner 时，`SetWindowLongPtr` 返回 87，`CreateWindowEx` 返回 5（拒绝访问）。候选窗没有 owner，在 Store 中不显示。
+核查属实。Store 沙盒目录下的 `tsf.log` 每次开始输入都记录「关联候选窗失败：参数错误」（0x80070057）。第一次修正改用焦点窗口作 owner，报告者确认仍看不到候选窗。
 
-Microsoft 的[输入法要求](https://learn.microsoft.com/en-us/windows/apps/develop/input/input-method-editor-requirements#owned-window)规定候选窗必须有 owner：用 `ITfContextView::GetWnd` 的窗口，不可用时改用 `GetFocus`。现在视图窗口不能作 owner 时，也改用本线程的焦点窗口。焦点窗口属于应用自己的进程，可以作 owner。两者都不可用时，仍记录「关联候选窗失败」。视图窗口可用时，owner 不变。
+报告者在 Store 中输入时，用只读程序记录了 Store 的窗口：
 
-私有桌面测试用不能作 owner 的窗口触发同类失败，确认候选窗改用焦点窗口作 owner 并正常显示；没有焦点窗口时如实报错。UWP 应用不能在私有桌面中运行，因此未在 Store 中实机验证。
+- 视图窗口和焦点窗口是同一个 `Windows.UI.Core.CoreWindow`，属于 Store 进程，但它是 ApplicationFrameHost 进程中框架窗口的子窗口。
+- Store 进程里的顶层窗口都有 owner。XAML 的搜索建议弹出层和系统 IME 窗口都以该框架窗口为 owner。
+- Store 进程里没有 FreeType 候选窗。
+
+FreeType 原先先创建没有 owner 的候选窗，再用 `SetWindowLongPtr` 设置 owner；Store 拒绝这种做法。微软 SampleIME 则在 `CreateWindowEx` 时直接传入 owner，XAML 弹出层的结果与此相同：系统记录 owner 的顶层窗口。现在候选窗不能设置 owner 或已被销毁时，FreeType 用 `CreateWindowEx` 重新创建候选窗，并直接传入应用给的窗口；该窗口不可用时，改用本线程的焦点窗口。整句编辑区使用同一个 owner。之后逐键显示时，系统已记录的顶层窗口视为同一 owner，不再重建。两者都不可用时，保留原窗口，并在日志中记录两个窗口的类型；日志不含输入内容。
+
+私有桌面测试用同进程的子窗口代替 Store 的视图窗口，确认以下结果：
+
+- 重建后的候选窗以框架窗口为 owner，并正常显示。
+- 逐键显示时不重建候选窗。
+- 应用给的窗口无效时改用焦点窗口；两者都无效时保留原窗口并报错。
+
+UWP 应用不能在私有桌面中运行，Store 由本机实机验证：安装测试包后在搜索框输入 `nihao`，候选窗和整句编辑区都显示，二者都以框架窗口为 owner；逐键显示时候选窗句柄不变，`tsf.log` 不再记录关联失败。
 
 ## Issue #47 的修正
 
@@ -57,7 +69,7 @@ Issue [#37](https://github.com/OUBIGFA/FreeType/issues/37) 报告部分游戏不
 | 输入法与引擎分离 | 小狼毫、水杉均采用应用内 TSF 与独立服务 | 沿用 Rust 服务、命名管道和轻量 DLL |
 | 预询问与正式按键 | 小狼毫缓存预询问，兼容重复或缺省回调 | 沿用不推进组字的预询问与正式按键；已有重复回调和直接按下回归 |
 | 组字与上屏 | 小狼毫允许 TSF 延后执行编辑会话 | 同步写入被拒后允许异步执行；已执行的写入不重放 |
-| 候选窗 owner | 微软 SampleIME、CorvusSKK 以 `GetWnd` 的窗口为 owner 创建候选窗；微软要求该窗口不可用时改用 `GetFocus` | 沿用；视图窗口在沙盒外、不能作 owner 时也改用 `GetFocus` |
+| 候选窗 owner | 微软 SampleIME、CorvusSKK 以 `GetWnd` 的窗口为 owner 创建候选窗；微软要求该窗口不可用时改用 `GetFocus` | 沿用：不能改 owner 时，在 `CreateWindowEx` 时传入 owner 重建；应用给的窗口不可用时改用 `GetFocus` |
 | 应用接管候选 | UIElement 的 Begin / Update / End 与候选查询；水杉对部分游戏忽略 `pbShow=FALSE` | 已补齐基础候选接口；默认仍显示候选窗，关闭开关后遵守宿主的显示决定 |
 | 无 COM 初始化 | 声明 COMLESS，通过 DLL 类工厂激活 | 已登记；真实无 COM TSF 文档及 DLL 激活分别验证 |
 | 中英文状态可读 | 小狼毫发布标准转换模式的 NATIVE 位 | 已补齐状态发布；模式仍由 FreeType 引擎管理 |

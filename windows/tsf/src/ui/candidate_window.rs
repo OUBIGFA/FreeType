@@ -264,7 +264,7 @@ impl CandidateWindow {
             return;
         };
         if editor.as_ref().is_none_or(|e| !e.alive.get()) {
-            *editor = EditorWindow::new(self.instance, self.hwnd);
+            *editor = EditorWindow::new(self.instance, self.owner.get());
         }
         let Some(editor) = editor.as_ref() else {
             return;

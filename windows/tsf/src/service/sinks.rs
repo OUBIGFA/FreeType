@@ -135,6 +135,12 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
             s.sink = Some(composition_sink);
             s.layout_sink = Some(layout_sink);
             s.window = CandidateWindow::new(self.instance);
+            if s.window.is_none() {
+                crate::log::write(
+                    "创建候选窗失败",
+                    &windows::core::Error::from_thread().to_string(),
+                );
+            }
             s.button = Some(button);
         }
         publish_input_mode(&self.state);

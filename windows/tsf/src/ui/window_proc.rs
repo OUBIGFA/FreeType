@@ -774,7 +774,10 @@ pub(super) fn popup(instance: HINSTANCE, class: PCWSTR, owner: Option<HWND>) -> 
 
 pub(super) fn set_popup_owner(hwnd: HWND, owner: HWND) -> Result<()> {
     unsafe {
-        if GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT) as isize != owner.0 as isize {
+        let current = GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT) as isize;
+        // CreateWindowEx records a child owner's top-level window.
+        let created = current != 0 && current == GetAncestor(owner, GA_ROOT).0 as isize;
+        if current != owner.0 as isize && !created {
             // Zero can also mean success when the previous owner was null.
             SetLastError(WIN32_ERROR(0));
             if SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner.0 as _) == 0 {

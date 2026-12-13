@@ -2,9 +2,8 @@
 use super::*;
 
 impl EditorWindow {
-    pub(super) fn new(instance: HINSTANCE, owner: HWND) -> Option<Self> {
+    pub(super) fn new(instance: HINSTANCE, host: HWND) -> Option<Self> {
         // 与候选窗共享宿主，而不是成为候选窗的 owned popup；后者会被系统强制压在主窗上面。
-        let host = HWND(unsafe { GetWindowLongPtrW(owner, GWLP_HWNDPARENT) } as *mut _);
         let hwnd = popup(instance, EDITOR_CLASS, Some(host))?;
         let alive = Rc::new(Cell::new(true));
         let data = Box::new(Data {
