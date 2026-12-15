@@ -81,7 +81,7 @@ func (s *settings) body(c *ui.Context, p palette) {
 		ui.Column(c).Width(236).FillHeight().Padding(space1, space3, space4, space3).Gap(space4).Children(func() {
 			ui.Row(c).Gap(space3).AlignItems(ui.Center).Padding(space1, space2).Children(func() {
 				s.logo(c, 32)
-				brandName(c, 16)
+				ui.Text(c, "FreeType").FontSize(textSize(c, 16)).FontWeight(600)
 			})
 			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).Grow(1).FillWidth().Children(func() {
 				ui.Column(c).Gap(space1).Children(func() {
@@ -198,10 +198,7 @@ func (s *settings) statusCard(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(space4).Padding(space5, rowInset).Wrap().AlignItems(ui.Center).Children(func() {
 				s.logo(c, 48)
 				ui.Column(c).Grow(1).Basis(textSize(c, 144)).MinWidth(0).Gap(space1).Children(func() {
-					ui.Row(c).Label("FreeType 输入法").Gap(space1).Wrap().AlignItems(ui.Center).Children(func() {
-						brandName(c, fontHeading)
-						ui.Text(c, "输入法").FontSize(textSize(c, fontHeading)).FontWeight(600)
-					})
+					ui.Text(c, "FreeType 输入法").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
 					switch {
 					case s.restarting:
 						ui.Text(c, "正在重启输入法服务").TextColor(p.muted).Wrap()

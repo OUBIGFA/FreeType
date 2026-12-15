@@ -110,7 +110,7 @@ FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查�
 
 ### 设置界面字体
 
-- [Google Sans](https://github.com/googlefonts/googlesans) 14.000，Copyright 2025 The Google Sans Project Authors。保留拉丁字母和常用标点，排除 ASCII 数字。
+- [Google Sans](https://github.com/googlefonts/googlesans) 14.000，Copyright 2025 The Google Sans Project Authors。保留拉丁字母和常用标点，排除 ASCII 数字；SemiBold 子集补齐上游静态文件缺失的 `STAT` 字重 600 轴值。
 - [Google Sans Code](https://github.com/googlefonts/googlesans-code) 7.001，Copyright 2026 The Google Sans Code Project Authors。只保留 ASCII 数字 0–9。
 - [Noto Sans SC](https://github.com/notofonts/noto-cjk) 2.004，Copyright 2014-2021 Adobe，保留名称 Source。保留 GB2312 汉字、界面补充用字和中日韩标点、全角与半角符号。
 - 使用 fontTools 从三套字体的 Regular、Medium、SemiBold 静态直立款式提取子集。字体以私有别名嵌入应用。三者均采用 SIL Open Font License 1.1，原文随安装包放在 `third-party/asset/GoogleSans@14.000/`、`third-party/asset/GoogleSansCode@7.001/` 和 `third-party/asset/NotoSansSC@2.004/`。

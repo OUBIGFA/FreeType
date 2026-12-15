@@ -13,14 +13,10 @@ import (
 )
 
 func TestSettingsFontFallbackAndPrivateFamilies(t *testing.T) {
-	render := func(text, family string, weight int) []byte {
+	render := func(text, family string, size float32, weight int) []byte {
 		view := ui.NewTester(func(ctx *ui.Context) {
 			ctx.SetTheme(settingsTheme(ctx))
-			if family == "" && text == "FreeType" {
-				brandName(ctx, 28)
-				return
-			}
-			line := ui.Text(ctx, text).FontSize(28).FontWeight(weight)
+			line := ui.Text(ctx, text).FontSize(size).FontWeight(weight)
 			if family != "" {
 				line.Font(family)
 			}
@@ -28,18 +24,40 @@ func TestSettingsFontFallbackAndPrivateFamilies(t *testing.T) {
 		view.Frame()
 		return view.Image().Pix
 	}
-	for _, weight := range []int{400, 500, 600} {
-		latin := "Google Sans ASR"
-		if weight == 600 {
-			latin = "FreeType"
-		}
-		for text, family := range map[string]string{"0123456789": uiDigits, latin: uiLatin, "中文输入法": uiChinese} {
-			actual := render(text, "", weight)
-			if !bytes.Equal(actual, render(text, family, weight)) {
-				t.Errorf("%s 字重 %d 未使用 %s", text, weight, family)
+	for _, spec := range []struct {
+		text   string
+		family string
+		semi   string
+	}{
+		{"0123456789", uiDigits, "assets/fonts/GoogleSansCode-Digits-SemiBold.ttf"},
+		{"FreeType", uiLatin, "assets/fonts/GoogleSans-Latin-SemiBold.ttf"},
+		{"中文输入法", uiChinese, "assets/fonts/NotoSansSC-CJK-SemiBold.ttf"},
+	} {
+		byWeight := map[int][]byte{}
+		for _, weight := range []int{400, 500, 600} {
+			actual := render(spec.text, "", 17, weight)
+			byWeight[weight] = actual
+			if !bytes.Equal(actual, render(spec.text, spec.family, 17, weight)) {
+				t.Errorf("%s 字重 %d 未使用 %s", spec.text, weight, spec.family)
 			}
-			if bytes.Equal(actual, render(text, "Segoe UI", weight)) {
-				t.Errorf("%s 字重 %d 回退到了系统字体", text, weight)
+			if bytes.Equal(actual, render(spec.text, "Segoe UI", 17, weight)) {
+				t.Errorf("%s 字重 %d 回退到了系统字体", spec.text, weight)
+			}
+		}
+		if bytes.Equal(byWeight[400], byWeight[500]) || bytes.Equal(byWeight[500], byWeight[600]) || bytes.Equal(byWeight[400], byWeight[600]) {
+			t.Errorf("%s 的 400/500/600 字重未分别命中对应款式", spec.text)
+		}
+		data, err := settingsFonts.ReadFile(spec.semi)
+		if err != nil {
+			t.Fatal(err)
+		}
+		solo := previewFacePrefix + "semi-" + spec.family
+		if err := ui.RegisterFont(data, solo); err != nil {
+			t.Fatal(err)
+		}
+		for _, size := range []float32{16, 17, 28} {
+			if !bytes.Equal(render(spec.text, "", size, 600), render(spec.text, solo, size, 400)) {
+				t.Errorf("%s 在 %.0fpx 字重 600 下触发了合成加粗或未命中半粗字面", spec.text, size)
 			}
 		}
 	}

@@ -293,8 +293,8 @@
       "reason": "设置界面拉丁字母与标点子集 600",
       "source": "googlefonts/googlesans 14.000 static/GoogleSans-SemiBold.ttf",
       "license": "SIL OFL 1.1",
-      "bytes": 77980,
-      "sha256": "7a7fac490d4064942f425bb1ecfd2ca183f0d8d24c28b4026e63010b920afe7a"
+      "bytes": 78004,
+      "sha256": "8b06b2e7d64b5d2c967cb7758d1b99d2e96e52739aa79a31a5a3428727ddbf0a"
     },
     {
       "path": "windows/app/assets/fonts/NotoSansSC-CJK-Regular.ttf",

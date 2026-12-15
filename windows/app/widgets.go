@@ -73,10 +73,6 @@ const (
 // 显式字号也跟随 Windows 的文字大小；Theme.Rem 已包含系统文字缩放。
 func textSize(c *ui.Context, size float32) float32 { return c.Theme().Rem(size / 14) }
 
-func brandName(ctx *ui.Context, size float32) ui.Element {
-	return ui.Text(ctx, "FreeType").Font(uiLatin).FontSize(textSize(ctx, size)).FontWeight(600)
-}
-
 func controlSize(c *ui.Context, element ui.Element, height float32) ui.Element {
 	font := textSize(c, fontCaption)
 	scaled := height + max(0, font-fontCaption)*1.5

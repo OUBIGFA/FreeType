@@ -35,7 +35,7 @@ func (s *settings) aboutPage(c *ui.Context) {
 		ui.Row(c).FillWidth().Padding(space4, 0).Gap(space4).AlignItems(ui.Center).Children(func() {
 			s.logo(c, 40)
 			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
-				brandName(c, fontHeading)
+				ui.Text(c, "FreeType").FontSize(textSize(c, fontHeading)).FontWeight(600)
 				statusPill(c, "版本 "+s.version, pillNeutral)
 			})
 		})
