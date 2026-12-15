@@ -257,7 +257,7 @@ func (w *snapshotSplitter) Write(p []byte) (int, error) {
 }
 
 func (s *sealingStore) Get(key string, out io.Writer) error {
-	if !sealedSnapshotKey(key) {
+	if _, headerOnly := out.(*syncHeaderReader); headerOnly || !sealedSnapshotKey(key) {
 		return s.remoteStore.Get(key, out)
 	}
 	split := &snapshotSplitter{out: out}

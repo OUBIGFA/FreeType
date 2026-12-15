@@ -35,7 +35,7 @@ CREDENTIAL = re.compile(
 LINK = re.compile(r"!?\[[^\]\n]*\]\(([^)\n]+)\)")
 RESERVED = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
 MACHINE_PATH = re.compile(
-    r"(?:[A-Z]:[\\/](?:Users[\\/][^\\/\s\"']+|_[^\\/\s\"']+)"
+    r"(?:[A-Z]:[\\/](?:Users[\\/]|_)[^\\/\s\"'\x00-\x1f]+"
     r"|/(?:home|Users)/(?!(?:user|username|example)(?:/|$))[^/\s\"']+)",
     re.I,
 )

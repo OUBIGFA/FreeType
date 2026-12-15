@@ -81,7 +81,7 @@ func (s *settings) body(c *ui.Context, p palette) {
 		ui.Column(c).Width(236).FillHeight().Padding(space1, space3, space4, space3).Gap(space4).Children(func() {
 			ui.Row(c).Gap(space3).AlignItems(ui.Center).Padding(space1, space2).Children(func() {
 				s.logo(c, 32)
-				ui.Text(c, "FreeType").FontSize(textSize(c, 16)).FontWeight(600)
+				brandName(c, 16)
 			})
 			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).Grow(1).FillWidth().Children(func() {
 				ui.Column(c).Gap(space1).Children(func() {
@@ -194,11 +194,14 @@ func (s *settings) statusCard(c *ui.Context) {
 	p := colors(c)
 	t := c.Theme()
 	s.settingBlock(c, "general/重启服务", func() {
-		panel(c).Margin(space4, 0, 0, 0).Children(func() {
+		panel(c).Margin(space2, 0, 0, 0).Children(func() {
 			ui.Row(c).FillWidth().Gap(space4).Padding(space5, rowInset).Wrap().AlignItems(ui.Center).Children(func() {
 				s.logo(c, 48)
 				ui.Column(c).Grow(1).Basis(textSize(c, 144)).MinWidth(0).Gap(space1).Children(func() {
-					ui.Text(c, "FreeType 输入法").FontSize(textSize(c, fontHeading)).FontWeight(600).Wrap()
+					ui.Row(c).Label("FreeType 输入法").Gap(space1).Wrap().AlignItems(ui.Center).Children(func() {
+						brandName(c, fontHeading)
+						ui.Text(c, "输入法").FontSize(textSize(c, fontHeading)).FontWeight(600)
+					})
 					switch {
 					case s.restarting:
 						ui.Text(c, "正在重启输入法服务").TextColor(p.muted).Wrap()
@@ -305,7 +308,6 @@ func (s *settings) servicePendingPanel(c *ui.Context) {
 }
 
 func (s *settings) generalPage(c *ui.Context) {
-	pageHeader(c, "常规", "")
 	s.statusCard(c)
 	if !s.loaded {
 		return
@@ -416,7 +418,6 @@ func (cfg *Config) selectFont(family string) {
 }
 
 func (s *settings) candidatesPage(c *ui.Context) {
-	pageHeader(c, "候选窗与外观", "")
 	if !s.loaded {
 		s.candidatePreview(c)
 		return
@@ -1048,7 +1049,6 @@ func (s *settings) sentencePreview(c *ui.Context, family string, weight int, siz
 }
 
 func (s *settings) typingPage(c *ui.Context) {
-	pageHeader(c, "拼音与按键", "")
 	if !s.loaded {
 		s.servicePendingPanel(c)
 		return
@@ -1203,7 +1203,6 @@ func (s *settings) typingPage(c *ui.Context) {
 }
 
 func (s *settings) featuresPage(c *ui.Context) {
-	pageHeader(c, "实用功能", "")
 	if !s.loaded {
 		s.servicePendingPanel(c)
 		return
@@ -1294,7 +1293,6 @@ func (s *settings) featuresPage(c *ui.Context) {
 }
 
 func (s *settings) shortcutsPage(c *ui.Context) {
-	pageHeader(c, "快捷键", "")
 	if !s.loaded {
 		s.servicePendingPanel(c)
 		return
@@ -1345,7 +1343,6 @@ func (r importFeedback) view(c *ui.Context) {
 }
 
 func (s *settings) dictsPage(c *ui.Context) {
-	pageHeader(c, "词库", "")
 	s.dictionaryConversionSection(c)
 	sectionWithInfo(c, "主词库", "主词库格式说明", "自定义主词库每行填写拼音、词语和词频，用制表符分隔；文件无法载入时使用默认词库；其他格式请使用下方的导入词库", func() {
 		current := "默认；白霜＋万象＋项目热词"
@@ -1422,7 +1419,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 	if s.selectedPhrases == nil {
 		s.selectedPhrases = map[string]bool{}
 	}
-	pageHeader(c, "快捷短语", "启用实用功能中的快捷短语候选后，输入完整编码即可选用；编码仅含英文字母")
+	hint(c, "启用实用功能中的快捷短语候选后，输入完整编码即可选用；编码仅含英文字母")
 	if s.loaded && !s.config.QuickPhrases {
 		section(c, "", func() {
 			row(c, "快捷短语候选当前已关闭", "开启后输入完整编码即可在候选中选用短语", func() {
@@ -1626,7 +1623,7 @@ func (s *settings) learnedPage(c *ui.Context) {
 	if s.selectedWords == nil {
 		s.selectedWords = map[string]bool{}
 	}
-	pageHeader(c, "学到的词", "选词次数和搭配影响候选排序；可在此删除学习记录，也可长按候选或按 Ctrl + Delete 删除")
+	hint(c, "选词次数和搭配影响候选排序；可在此删除学习记录，也可长按候选或按 Ctrl + Delete 删除")
 	section(c, "", func() {
 		s.settingRow(c, "learned/导出词库", func() {
 			if actionButton(c, "导出词库").Clicked() {
@@ -1821,7 +1818,7 @@ const (
 var fontNames = func() []string {
 	var out []string
 	for _, f := range ui.FontFamilies() {
-		if f.Registered && strings.HasPrefix(f.Name, previewFacePrefix) {
+		if f.Registered && (f.Name == uiLatin || f.Name == uiDigits || f.Name == uiChinese || strings.HasPrefix(f.Name, previewFacePrefix)) {
 			continue
 		}
 		out = append(out, f.Name)

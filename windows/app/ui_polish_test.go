@@ -538,7 +538,7 @@ func TestSettingsPageLayoutMatrix(test *testing.T) {
 							test.Errorf("缩放后必须保留完整的设置搜索入口：%s %+v", name, search)
 						}
 						if !view.HasText(page.Name) {
-							test.Errorf("没有页面标题：%s", name)
+							test.Errorf("没有导航名称：%s", name)
 						}
 						saveUIFrame(test, strings.ReplaceAll(name, "/", "-"), view)
 					})

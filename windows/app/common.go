@@ -10,7 +10,7 @@ import (
 
 // 常用语独立于快捷短语：没有编码，只从 v + 空格的工具栏中选择。
 func (s *settings) commonPage(c *ui.Context) {
-	pageHeader(c, "常用语", "常用语无需编码；启用工具栏后，打开工具栏并选择「常用语」")
+	hint(c, "常用语无需编码；启用工具栏后，打开工具栏并选择「常用语」")
 	if s.loaded && !s.config.Toolbar {
 		section(c, "", func() {
 			row(c, "工具栏当前已关闭", "开启 v + 空格工具栏后才能调出常用语", func() {

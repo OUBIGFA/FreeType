@@ -108,6 +108,13 @@ Nova 模型是用户主动从发布方下载的独立可选数据，不随 FreeT
 
 FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查询注意力、旋转位置编码和混合分词，并使用同一候选融合接口。Nova 和 Supernova 权重由用户从各自仓库的正式版主动下载。模型来源与发布者声明的许可见 `third_party/manifests/optional-enhancement.json`。Supernova 权重采用 CC BY-NC 4.0，并受发布者 [NOTICE](https://github.com/Ben-Daming/supernova-model/blob/main/NOTICE) 中的上游使用条款约束。
 
+### 设置界面字体
+
+- [Google Sans](https://github.com/googlefonts/googlesans) 14.000，Copyright 2025 The Google Sans Project Authors。保留拉丁字母和常用标点，排除 ASCII 数字。
+- [Google Sans Code](https://github.com/googlefonts/googlesans-code) 7.001，Copyright 2026 The Google Sans Code Project Authors。只保留 ASCII 数字 0–9。
+- [Noto Sans SC](https://github.com/notofonts/noto-cjk) 2.004，Copyright 2014-2021 Adobe，保留名称 Source。保留 GB2312 汉字、界面补充用字和中日韩标点、全角与半角符号。
+- 使用 fontTools 从三套字体的 Regular、Medium、SemiBold 静态直立款式提取子集。字体以私有别名嵌入应用。三者均采用 SIL Open Font License 1.1，原文随安装包放在 `third-party/asset/GoogleSans@14.000/`、`third-party/asset/GoogleSansCode@7.001/` 和 `third-party/asset/NotoSansSC@2.004/`。
+
 ### 吉祥物（7paws）
 
 FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可）的三维形状、动作、键盘布局和配色。运行时改为 Go 与 mygo 原生绘制、音频和提醒；呼噜音频原样保留。布局与配色由 `tools/prepare_mascot_native.py` 从校验后的上游源码提取。修改与功能映射见 `docs/MASCOT.md`，完整许可随包位于 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt`。已移除 Three.js 运行库。mygo 音频使用的 `github.com/hajimehoshi/go-mp3 v0.3.4` 采用 Apache-2.0，许可由 Go 依赖清单收集。

@@ -171,7 +171,6 @@ func (s *settings) mascotPage(c *ui.Context) {
 	}
 	p := colors(c)
 
-	pageHeader(c, s.mascotText("宠物"), "")
 	s.mascotPreviewPanel(c)
 
 	// 基础开关与运行状态：总开关放在首行，形象与显示模式随后；从属设置用子项缩进表达。

@@ -167,7 +167,7 @@ func statsKeyboard(c *ui.Context, keys map[int]uint64) {
 			}
 		}
 		keyChip := func(scan int) {
-			ui.Row(c).Gap(8).Padding(8, 12).Radius(controlRadius).Background(p.subtle).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(space1).Padding(1, pillInset).Radius(pillRadius).Background(p.subtle).AlignItems(ui.Center).Children(func() {
 				bg, _ := keyboardHeatColors(c, keyboardHeatLevel(keys[scan], peak))
 				ui.Box(c).Size(10, 10).Radius(3).Background(bg)
 				ui.Text(c, physicalKeyName(scan)).FontSize(textSize(c, fontCaption)).FontWeight(500)

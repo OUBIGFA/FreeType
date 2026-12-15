@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -50,6 +51,7 @@ const remoteHeaderTimeout = 30 * time.Second
 
 func remoteClient(followRedirects bool) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSHandshakeTimeout = remoteHeaderTimeout
 	transport.ResponseHeaderTimeout = remoteHeaderTimeout
 	client := &http.Client{Transport: transport}
 	if !followRedirects {
@@ -155,6 +157,20 @@ func (w *webdavStore) do(method, address string, body io.Reader, size int64, hea
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
+	resp, err := w.client.Do(req)
+	if err == nil || (method != "PROPFIND" && method != http.MethodGet) {
+		return resp, err
+	}
+	var networkError net.Error
+	if !errors.Is(err, io.EOF) && !(errors.As(err, &networkError) && networkError.Timeout()) {
+		return nil, err
+	}
+	if req.GetBody != nil {
+		req.Body, err = req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+	}
 	return w.client.Do(req)
 }
 
@@ -209,17 +225,90 @@ func (w *webdavStore) put(key string, body io.ReadSeeker, size int64, onlyNew bo
 	if err != nil {
 		return fmt.Errorf("上传失败：%w", err)
 	}
-	defer resp.Body.Close()
 	if onlyNew && resp.StatusCode == http.StatusPreconditionFailed {
+		resp.Body.Close()
 		return errRemoteExists
 	}
 	if resp.StatusCode/100 != 2 {
+		defer resp.Body.Close()
 		return remoteError("上传", resp)
+	}
+	resp.Body.Close()
+	if onlyNew && sealedSnapshotKey(key) {
+		if _, err := body.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		expected := &syncHeaderReader{}
+		if _, err := io.Copy(expected, body); !errors.Is(err, errSyncHeaderComplete) {
+			return errors.New("上传的同步备份缺少首行")
+		}
+		actual := &syncHeaderReader{}
+		if err := w.snapshotHeader(key, actual, size); err != nil {
+			return fmt.Errorf("上传后核对失败：%w", err)
+		}
+		if actual.length != size || !bytes.Equal(actual.line, expected.line) {
+			return fmt.Errorf("%s：上传后核对失败，云端备份内容不完整；已保留旧备份", key)
+		}
+	}
+	return nil
+}
+
+func (w *webdavStore) snapshotHeader(key string, header *syncHeaderReader, verifySize int64) error {
+	address := w.address(cleanKey(key), false)
+	for _, partial := range []bool{true, false} {
+		headers := map[string]string{"Cache-Control": "no-cache", "Accept-Encoding": "identity"}
+		if partial {
+			headers["Range"] = fmt.Sprintf("bytes=0-%d", syncHeaderLimit-1)
+		}
+		resp, err := w.do(http.MethodGet, address, nil, 0, headers)
+		if err != nil {
+			return fmt.Errorf("读取备份首行失败：%w", err)
+		}
+		length := resp.ContentLength
+		if partial && resp.StatusCode == http.StatusPartialContent {
+			var last, total int64
+			if count, _ := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes 0-%d/%d", &last, &total); count != 2 || last < 0 || last >= total || last >= syncHeaderLimit {
+				resp.Body.Close()
+				continue
+			}
+			length = total
+		} else if partial && (resp.StatusCode == http.StatusRequestedRangeNotSatisfiable || resp.StatusCode == http.StatusBadRequest) {
+			resp.Body.Close()
+			continue
+		} else if resp.StatusCode != http.StatusOK {
+			err := remoteError("读取备份首行", resp)
+			resp.Body.Close()
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, syncHeaderLimit))
+		if err == nil && length < 0 && verifySize > 0 {
+			var remaining int64
+			remaining, err = io.Copy(io.Discard, io.LimitReader(resp.Body, verifySize+1-int64(len(data))))
+			length = int64(len(data)) + remaining
+		}
+		resp.Body.Close()
+		if err != nil {
+			if partial {
+				continue
+			}
+			return fmt.Errorf("读取备份首行中断：%w", err)
+		}
+		end := bytes.IndexByte(data, '\n')
+		header.line, header.length = data[:end+1], length
+		if !partial {
+			break
+		}
+		if _, err := header.device(strings.TrimSuffix(key, ".json")); err == nil && (verifySize == 0 || length == verifySize) {
+			break
+		}
 	}
 	return nil
 }
 
 func (w *webdavStore) Get(key string, out io.Writer) error {
+	if header, ok := out.(*syncHeaderReader); ok && sealedSnapshotKey(key) {
+		return w.snapshotHeader(key, header, 0)
+	}
 	resp, err := w.do(http.MethodGet, w.address(cleanKey(key), false), nil, 0, nil)
 	if err != nil {
 		return fmt.Errorf("下载失败：%w", err)

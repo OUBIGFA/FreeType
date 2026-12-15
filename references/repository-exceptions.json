@@ -249,6 +249,78 @@
       "sha256": "bb1d14868ae2c30a8ab306ef1b39b4637d184d07f45c05aa305f27e85ded4bc0"
     },
     {
+      "path": "windows/app/assets/fonts/GoogleSansCode-Digits-Regular.ttf",
+      "reason": "设置界面等宽数字子集 400",
+      "source": "googlefonts/googlesans-code 7.001 static/GoogleSansCode-Regular.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 4752,
+      "sha256": "beb4102aaaec87b2228ae5a949320c5a2a47deab74d73a5150762ae7715d07d0"
+    },
+    {
+      "path": "windows/app/assets/fonts/GoogleSansCode-Digits-Medium.ttf",
+      "reason": "设置界面等宽数字子集 500",
+      "source": "googlefonts/googlesans-code 7.001 static/GoogleSansCode-Medium.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 4772,
+      "sha256": "e3dfce0f001c47906d8ad30013679d8b127fd625db4d7854fa3405bd8d5b61c1"
+    },
+    {
+      "path": "windows/app/assets/fonts/GoogleSansCode-Digits-SemiBold.ttf",
+      "reason": "设置界面等宽数字子集 600",
+      "source": "googlefonts/googlesans-code 7.001 static/GoogleSansCode-SemiBold.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 4784,
+      "sha256": "01cd6d8453e0901da3bc02bef947df4337223c77dbf528f645879a13d532aeee"
+    },
+    {
+      "path": "windows/app/assets/fonts/GoogleSans-Latin-Regular.ttf",
+      "reason": "设置界面拉丁字母与标点子集 400",
+      "source": "googlefonts/googlesans 14.000 static/GoogleSans-Regular.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 77916,
+      "sha256": "934a6b5394dcda994a6bde9fdc848c202fb18d00e81c3486bf4267d55c3dfa91"
+    },
+    {
+      "path": "windows/app/assets/fonts/GoogleSans-Latin-Medium.ttf",
+      "reason": "设置界面拉丁字母与标点子集 500",
+      "source": "googlefonts/googlesans 14.000 static/GoogleSans-Medium.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 78080,
+      "sha256": "dec6cc4a937d140bb489a557fb5166663eabade34972a1f29588b74a407c662a"
+    },
+    {
+      "path": "windows/app/assets/fonts/GoogleSans-Latin-SemiBold.ttf",
+      "reason": "设置界面拉丁字母与标点子集 600",
+      "source": "googlefonts/googlesans 14.000 static/GoogleSans-SemiBold.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 77980,
+      "sha256": "7a7fac490d4064942f425bb1ecfd2ca183f0d8d24c28b4026e63010b920afe7a"
+    },
+    {
+      "path": "windows/app/assets/fonts/NotoSansSC-CJK-Regular.ttf",
+      "reason": "设置界面汉字与标点子集 400",
+      "source": "notofonts/noto-cjk 2.004 static/NotoSansSC-Regular.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 2293556,
+      "sha256": "7aabae538c4e715b50abecf6015b96c335a0fdba6e167e51b51aec40cb5d7d40"
+    },
+    {
+      "path": "windows/app/assets/fonts/NotoSansSC-CJK-Medium.ttf",
+      "reason": "设置界面汉字与标点子集 500",
+      "source": "notofonts/noto-cjk 2.004 static/NotoSansSC-Medium.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 2292352,
+      "sha256": "c6a28ca3bdd600d93c935b8a95610800e6ea70961352841d18fc29d219a701d5"
+    },
+    {
+      "path": "windows/app/assets/fonts/NotoSansSC-CJK-SemiBold.ttf",
+      "reason": "设置界面汉字与标点子集 600",
+      "source": "notofonts/noto-cjk 2.004 static/NotoSansSC-SemiBold.ttf",
+      "license": "SIL OFL 1.1",
+      "bytes": 2291700,
+      "sha256": "b690bd21f57dd831abc47388be4267845a2386b962eea9668471047503c46afe"
+    },
+    {
       "path": "windows/app/mascot/assets/purring-cat.mp3",
       "reason": "吉祥物 3D 小猫内置呼噜录音（7paws 原样嵌入资源）",
       "source": "7wdn/7paws 459fdb11000a060b0adc430065737555f91ba139 (public/audio/purring-cat.mp3)",

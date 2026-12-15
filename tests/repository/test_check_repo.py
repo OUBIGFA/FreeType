@@ -193,6 +193,20 @@ class RepositoryCheckTests(unittest.TestCase):
         self.assertIn("machine-private path", result.stdout + result.stderr)
         self.assertNotIn(private_path, result.stdout + result.stderr)
 
+    def test_binary_glyph_data_is_not_a_windows_directory(self):
+        path = "references/outline.ttf"
+        prefix = b"\xff\x00C:" + b"/_"
+        for suffix in (b"\x01\x03\x06", b"Private/workspace"):
+            content = prefix + suffix
+            self.write(path, content)
+            self.register_binary(path, content)
+            self.git("add", ".")
+            if suffix.startswith(b"\x01"):
+                result = self.run_check()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            else:
+                self.assert_rejected("machine-private path")
+
     def test_public_url_path_named_home_does_not_hide_a_real_private_path(self):
         public = "https://github.com/rime/" + "home/issues/744"
         self.write("references/source.md", f"[Source]({public})\n")

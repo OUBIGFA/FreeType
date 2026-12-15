@@ -1,14 +1,78 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestSettingsFontFallbackAndPrivateFamilies(t *testing.T) {
+	render := func(text, family string, weight int) []byte {
+		view := ui.NewTester(func(ctx *ui.Context) {
+			ctx.SetTheme(settingsTheme(ctx))
+			if family == "" && text == "FreeType" {
+				brandName(ctx, 28)
+				return
+			}
+			line := ui.Text(ctx, text).FontSize(28).FontWeight(weight)
+			if family != "" {
+				line.Font(family)
+			}
+		}, 360, 60)
+		view.Frame()
+		return view.Image().Pix
+	}
+	for _, weight := range []int{400, 500, 600} {
+		latin := "Google Sans ASR"
+		if weight == 600 {
+			latin = "FreeType"
+		}
+		for text, family := range map[string]string{"0123456789": uiDigits, latin: uiLatin, "中文输入法": uiChinese} {
+			actual := render(text, "", weight)
+			if !bytes.Equal(actual, render(text, family, weight)) {
+				t.Errorf("%s 字重 %d 未使用 %s", text, weight, family)
+			}
+			if bytes.Equal(actual, render(text, "Segoe UI", weight)) {
+				t.Errorf("%s 字重 %d 回退到了系统字体", text, weight)
+			}
+		}
+	}
+	names := fontNames()
+	if slices.Contains(names, uiDigits) || slices.Contains(names, uiLatin) || slices.Contains(names, uiChinese) {
+		t.Fatal("设置窗口的私有字体不应出现在候选字体列表中")
+	}
+}
+
+func TestCompactLabelsStayBelowActionHeight(t *testing.T) {
+	view := ui.NewTester(func(ctx *ui.Context) {
+		ctx.SetTheme(settingsTheme(ctx))
+		ui.Column(ctx).Width(240).AlignItems(ui.Start).Gap(space2).Children(func() {
+			statusPill(ctx, "134 MB", pillNeutral).Label("体积")
+			statusPill(ctx, "已启用", pillActive).Label("状态")
+			keyCap(ctx, "Ctrl").Label("按键")
+			miniAction(ctx, "删除").Label("行内")
+			statusPill(ctx, "FunASR Model License 1.1", pillNeutral).Label("许可")
+		})
+	}, 260, 420)
+	for _, scale := range []float32{1, 1.5, 2} {
+		view.SetPreferences(ui.Preferences{TextScale: scale})
+		view.Frame()
+		action, _ := view.Find("行内")
+		for _, name := range []string{"体积", "状态", "按键", "许可"} {
+			bounds, found := view.Find(name)
+			if !found || bounds.W > 240 || bounds.H < 13*scale || (name != "许可" && bounds.H >= action.H) {
+				t.Errorf("%s 缩放 %.1f 标签 %+v，按钮 %+v", name, scale, bounds, action)
+			}
+		}
+		saveUIFrame(t, fmt.Sprintf("compact-labels-%.1f", scale), view)
+	}
+}
 
 func TestControlHierarchyAndStableSelection(t *testing.T) {
 	options := []string{"关", "仅在候选窗出现时显示"}
@@ -592,6 +656,19 @@ func TestSectionInfoHintStaysAlignedAndKeyboardFocusable(t *testing.T) {
 }
 
 // 验证同步配额提示不再在分组面板内套底色框。
+func TestSyncCorruptBackupRecoveryPreservesOtherFiles(t *testing.T) {
+	state, _ := newTestSettings()
+	view := ui.NewTester(func(ctx *ui.Context) {
+		ctx.SetTheme(settingsTheme(ctx))
+		state.syncRecoveryActions(ctx, "plan", "sync-backup.json：云端备份缺少同步信息", false)
+	}, 460, 200)
+	view.Frame()
+	if !view.HasText("重试同步") || !view.HasText("刷新设备列表") || view.HasText("以本机数据重置云端") {
+		t.Fatal(view.Texts())
+	}
+	saveUIFrame(t, "sync-corrupt-backup", view)
+}
+
 func TestSyncQuotaNoticeAvoidsNestedBox(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		state, _ := newTestSettings()

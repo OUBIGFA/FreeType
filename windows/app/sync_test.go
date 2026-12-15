@@ -745,6 +745,124 @@ func TestFlatSnapshotListingReadsOnlyTheHeader(t *testing.T) {
 	}
 }
 
+func TestWebDAVTimeoutRetriesOnlyReadRequests(t *testing.T) {
+	store, err := newWebDAVStore("https://dav.example.invalid", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	store.client.Transport = testModelTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		body, err := io.ReadAll(req.Body)
+		req.Body.Close()
+		if err != nil || string(body) != propfindBody {
+			t.Fatal("missing request body on retry")
+		}
+		return nil, os.ErrDeadlineExceeded
+	})
+	if _, err = store.propfind(store.address(nil, true), "1"); err == nil || calls != 2 {
+		t.Fatalf("PROPFIND: %d, %v", calls, err)
+	}
+	calls = 0
+	if _, err = store.do(http.MethodPut, store.address(nil, true), strings.NewReader(propfindBody), int64(len(propfindBody)), nil); err == nil || calls != 1 {
+		t.Fatalf("PUT: %d, %v", calls, err)
+	}
+}
+
+func TestWebDAVSnapshotHeadersRecoverWithoutReset(t *testing.T) {
+	dav := &fakeDAV{t: t, dirs: map[string]bool{"/dav": true}, files: map[string][]byte{}}
+	var ranges, full atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			if req.Header.Get("Range") == "" {
+				full.Add(1)
+			} else {
+				if ranges.Add(1) == 2 {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				dav.mu.Lock()
+				data := dav.files[req.URL.Path]
+				dav.mu.Unlock()
+				http.ServeContent(w, req, "snapshot.json", time.Time{}, bytes.NewReader(data))
+				return
+			}
+		}
+		dav.ServeHTTP(w, req)
+	}))
+	defer server.Close()
+	store, err := newWebDAVStore(server.URL+"/dav", "me", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := withBackupPassword(store, syncSettings{})
+	file := filepath.Join(t.TempDir(), "snapshot.json")
+	if err := os.WriteFile(file, []byte(`{"value":"`+strings.Repeat("a", 50000)+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	device, err := uploadSnapshot(wrapped, deviceA, "desktop", file, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		devices, err := readDevices(wrapped, true)
+		if err != nil || len(devices) != 1 || devices[0] != device {
+			t.Fatalf("read after upload: %v %v", devices, err)
+		}
+	}
+	if ranges.Load() != 3 || full.Load() != 1 {
+		t.Fatalf("range=%d full=%d", ranges.Load(), full.Load())
+	}
+	dav.mu.Lock()
+	dav.files["/dav/"+device.snapshotKey()] = []byte("{\n}")
+	dav.mu.Unlock()
+	if _, err = readDevices(wrapped, true); err == nil || !strings.Contains(err.Error(), device.snapshotKey()) {
+		t.Fatalf("corrupt header accepted: %v", err)
+	}
+}
+
+func TestWebDAVIncompleteUploadKeepsPriorBackup(t *testing.T) {
+	dav := &fakeDAV{t: t, dirs: map[string]bool{"/dav": true}, files: map[string][]byte{}}
+	var writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPut && writes.Add(1) == 2 {
+			data, _ := io.ReadAll(req.Body)
+			dav.mu.Lock()
+			dav.files[req.URL.Path] = data[:len(data)-2]
+			dav.mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		dav.ServeHTTP(w, req)
+	}))
+	defer server.Close()
+	store, err := newWebDAVStore(server.URL+"/dav", "me", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "snapshot.json")
+	if err := os.WriteFile(file, []byte(`{"value":"valid"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := uploadVersionedSnapshot(store, deviceA, "desktop", file, time.Now(), syncVersion{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = uploadVersionedSnapshot(store, deviceA, "desktop", file, time.Now().Add(time.Second), syncVersion{}, 1); err == nil {
+		t.Fatal("incomplete upload was accepted")
+	}
+	if dav.files["/dav/"+first.snapshotKey()] == nil {
+		t.Fatal("lost last usable snapshot")
+	}
+	if _, err := readDevices(store, true); err == nil || classifySyncProblem(err.Error()) != syncProblemCorruptRemote {
+		t.Fatalf("incomplete backup must not become the latest on retry: %v", err)
+	}
+	devices, err := listDevices(store)
+	if err != nil || len(devices) != 1 || devices[0] != first {
+		t.Fatalf("last usable backup unavailable for recovery: %v, %v", devices, err)
+	}
+}
+
 func TestSyncSettingsKeepSecretsEncryptedOnDiskAndDeviceIDStable(t *testing.T) {
 	dir := t.TempDir()
 	c, err := loadSyncSettings(dir)

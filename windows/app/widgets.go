@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -34,9 +35,10 @@ const (
 	candidatePaddingMax       = 24
 	candidateItemPaddingYMax  = 16
 
-	// 小控件（按钮、输入框、导航项、键帽）、紧凑胶囊与分组面板的圆角。
 	controlRadius float32 = 8
-	pillRadius    float32 = 12
+	pillRadius    float32 = 5
+	pillHeight    float32 = 20
+	pillInset     float32 = 6
 	panelRadius   float32 = 16
 	rowInset      float32 = space5
 	// 圆钮轮廓使用半 DIP 描边，避免在亮底条上显得过重。
@@ -44,8 +46,6 @@ const (
 	// subIndent 是每深一级子项的缩进。
 	subIndent float32 = space6
 
-	// 字阶：页面标题、弹窗与状态标题、分组标题、正文、说明。说明是最小字号，不再用更小的字。
-	fontTitle     float32 = 28
 	fontHeading   float32 = 17
 	fontSection   float32 = 15
 	fontBody      float32 = 14
@@ -72,6 +72,10 @@ const (
 
 // 显式字号也跟随 Windows 的文字大小；Theme.Rem 已包含系统文字缩放。
 func textSize(c *ui.Context, size float32) float32 { return c.Theme().Rem(size / 14) }
+
+func brandName(ctx *ui.Context, size float32) ui.Element {
+	return ui.Text(ctx, "FreeType").Font(uiLatin).FontSize(textSize(ctx, size)).FontWeight(600)
+}
 
 func controlSize(c *ui.Context, element ui.Element, height float32) ui.Element {
 	font := textSize(c, fontCaption)
@@ -135,9 +139,34 @@ var (
 	inkOnPink = ui.Hex("#18181b")
 )
 
-// settingsTheme 统一控件底色、边框和文字；通用强调色与焦点环沿用中性深浅灰。
+const (
+	uiDigits     = "FreeType UI Digits"
+	uiLatin      = "FreeType UI Latin"
+	uiChinese    = "FreeType UI Chinese"
+	settingsFont = uiLatin + ", " + uiDigits + ", " + uiChinese
+)
+
+//go:embed assets/fonts/*.ttf
+var settingsFonts embed.FS
+
+var registerSettingsFonts = sync.OnceFunc(func() {
+	for family, prefix := range map[string]string{uiDigits: "GoogleSansCode-Digits", uiLatin: "GoogleSans-Latin", uiChinese: "NotoSansSC-CJK"} {
+		for _, weight := range []string{"Regular", "Medium", "SemiBold"} {
+			data, err := settingsFonts.ReadFile("assets/fonts/" + prefix + "-" + weight + ".ttf")
+			if err != nil {
+				panic(err)
+			}
+			if err := ui.RegisterFont(data, family); err != nil {
+				panic(err)
+			}
+		}
+	}
+})
+
 func settingsTheme(c *ui.Context) *ui.Theme {
+	registerSettingsFonts()
 	theme := *c.Theme()
+	theme.Font = settingsFont
 	theme.Radius = controlRadius
 	if c.Preferences().HighContrast {
 		return &theme
@@ -283,16 +312,6 @@ func navItem(c *ui.Context, icon *ui.SVG, name string, chosen bool) bool {
 		}
 	})
 	return item.Clicked()
-}
-
-// pageHeader 是页面标题；note 只写使用前提、限制或隐私范围，没有就留空。
-func pageHeader(c *ui.Context, title, note string) {
-	ui.Column(c).Gap(space2).Children(func() {
-		ui.Text(c, title).FontSize(textSize(c, fontTitle)).FontWeight(600).Wrap()
-		if note != "" {
-			ui.Text(c, note).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
-		}
-	})
 }
 
 // panel 是一块分组面板：白底（深色为浅一级的灰）、大圆角、无边框无阴影；
@@ -664,7 +683,7 @@ func listBatchBar(c *ui.Context, inset bool, opts listBatchBarOptions) {
 // keyCap 画一个按键的样子（快捷键页和短语编码用）。
 func keyCap(c *ui.Context, text string) ui.Element {
 	p := colors(c)
-	return listText(c, text).FontSize(textSize(c, fontCaption)).FontWeight(500).Padding(space1, space2).Radius(controlRadius).
+	return listText(c, text).FontSize(textSize(c, fontCaption)).FontWeight(500).Padding(1, pillInset).Radius(pillRadius).
 		Border(1, p.border).Background(p.subtle).SingleLine().MaxWidthPercent(100)
 }
 
@@ -677,18 +696,16 @@ const (
 	pillDanger
 )
 
-// statusPill 是紧凑胶囊标签原语：高度至少 24px、全圆角 12px、等宽数字；
-// 仅复用现有语义色阶（浅色配色保持不变），活跃与警告状态配图标，不单靠颜色传递信息。
 func statusPill(c *ui.Context, text string, tone pillTone) ui.Element {
 	p := colors(c)
 	t := c.Theme()
 	highContrast := c.Preferences().HighContrast
 	bg, border, fg := p.subtle, p.border, p.muted
-	weight := 500
+	weight := 400
 	var icon *ui.SVG
 	switch tone {
 	case pillActive:
-		bg, border, fg, weight, icon = p.chosen, t.Border, p.text, 600, statusCheck
+		bg, fg, weight, icon = p.chosen, p.text, 500, statusCheck
 	case pillWarning:
 		bg, border, fg, weight, icon = p.card, t.Border, p.text, 600, icons.about
 	case pillDanger:
@@ -697,12 +714,16 @@ func statusPill(c *ui.Context, text string, tone pillTone) ui.Element {
 	if highContrast {
 		bg, border, fg = p.card, p.border, p.text
 	}
-	return ui.Row(c).MinHeight(max(space6, textSize(c, space6))).Padding(0, space2).Gap(space1).
-		Radius(pillRadius).Background(bg).Border(1, border).AlignItems(ui.Center).Shrink(0).Children(func() {
+	label := ui.Row(c).MinHeight(max(pillHeight, textSize(c, pillHeight))).Padding(0, pillInset).Gap(space1).
+		Radius(pillRadius).Background(bg).AlignItems(ui.Center).MaxWidthPercent(100)
+	if highContrast || tone == pillWarning || tone == pillDanger {
+		label = label.Border(1, border)
+	}
+	return label.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).FontSize(textSize(c, 13)).TextColor(fg)
 		}
-		ui.Text(c, text).FontSize(textSize(c, fontCaption)).FontWeight(weight).TextColor(fg).FontFeatures("tnum").SingleLine()
+		ui.Text(c, text).FontSize(textSize(c, fontCaption)).FontWeight(weight).TextColor(fg).FontFeatures("tnum").Wrap()
 	})
 }
 

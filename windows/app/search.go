@@ -452,7 +452,6 @@ func clampSearchIndex(idx, total int) int {
 }
 
 func (s *settings) searchPage(c *ui.Context) {
-	pageHeader(c, "搜索设置", "")
 	cmds := s.findCommands(s.settingQuery)
 	found := findSettings(s.settingQuery)
 	total := len(cmds) + len(found)

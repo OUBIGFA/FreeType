@@ -51,7 +51,7 @@ func parseSyncHeader(line []byte, revision string) (syncDevice, error) {
 	var header struct {
 		Device syncDevice `json:"sync_metadata"`
 	}
-	line = bytes.TrimSuffix(line, []byte("\n"))
+	line = bytes.TrimSpace(bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")))
 	if !bytes.HasSuffix(line, []byte(",")) {
 		return syncDevice{}, errors.New("云端备份缺少同步信息")
 	}
@@ -76,8 +76,24 @@ func parseSyncHeader(line []byte, revision string) (syncDevice, error) {
 
 var errSyncHeaderComplete = errors.New("同步信息读取完成")
 
+const syncHeaderLimit = 16 << 10
+
 // 列表只读首行即关闭响应，避免每次同步都重新下载全部历史备份。
-type syncHeaderReader struct{ line []byte }
+type syncHeaderReader struct {
+	line   []byte
+	length int64
+}
+
+func (h *syncHeaderReader) device(revision string) (syncDevice, error) {
+	device, err := parseSyncHeader(h.line, revision)
+	if err != nil {
+		return syncDevice{}, err
+	}
+	if h.length > 0 && h.length-int64(len(h.line))+1 < device.Size {
+		return syncDevice{}, errors.New("云端备份内容不完整")
+	}
+	return device, nil
+}
 
 func (h *syncHeaderReader) Write(p []byte) (int, error) {
 	n := len(p)
@@ -85,7 +101,7 @@ func (h *syncHeaderReader) Write(p []byte) (int, error) {
 	if end >= 0 {
 		n = end + 1
 	}
-	if len(h.line)+n > 16<<10 {
+	if len(h.line)+n > syncHeaderLimit {
 		return 0, errors.New("云端备份的同步信息过长")
 	}
 	h.line = append(h.line, p[:n]...)
@@ -111,7 +127,7 @@ func listFlatSnapshots(store remoteStore, strict bool) ([]syncDevice, error) {
 		if err != nil && !errors.Is(err, errSyncHeaderComplete) {
 			return nil, err
 		}
-		device, err := parseSyncHeader(reader.line, revision)
+		device, err := reader.device(revision)
 		if err != nil {
 			if strict {
 				return nil, fmt.Errorf("%s：%w", entry.Name, err)

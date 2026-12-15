@@ -16,7 +16,7 @@ import (
 )
 
 func (s *settings) statsPage(c *ui.Context) {
-	pageHeader(c, "输入统计", "只在这台电脑保存统计计数；不记录正文、拼音或应用名称")
+	hint(c, "只在这台电脑保存统计计数；不记录正文、拼音或应用名称")
 	if !s.loaded {
 		return
 	}

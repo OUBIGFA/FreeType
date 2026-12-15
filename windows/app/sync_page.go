@@ -10,7 +10,6 @@ import (
 
 // syncPage 是「数据与同步」页：整份数据的导入导出，以及上传到自己的网盘、在别的电脑上合并恢复。
 func (s *settings) syncPage(c *ui.Context) {
-	pageHeader(c, "数据与同步", "")
 	s.backupSection(c)
 	if !s.loaded {
 		return
@@ -406,7 +405,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 	case syncProblemRecordsMismatch:
 		guidance = "同步记录与当前数据不一致，可能是跨版本同步或记录文件损坏；可先重建本机记录后重试，仍失败时可按本机或云端备份重置"
 	case syncProblemCorruptRemote:
-		guidance = "云端备份文件可能未传完、被修改或已损坏；可刷新设备列表确认，或用本机数据重新初始化云端"
+		guidance = "先重试同步；如果同一文件仍报错，请在网盘中保留副本并将该文件移出同步目录，再重试；无需重置其他备份"
 	case syncProblemPassword:
 		guidance = "云端存在加密备份或备份密码不匹配；请先核对并保存备份密码后再重试，若已遗忘密码可用本机数据重置云端"
 	case syncProblemConnection:
@@ -441,12 +440,11 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 					s.confirmForceRestore = false
 				}
 			case syncProblemCorruptRemote:
+				if actionButton(c, "重试同步").Disabled(busy || s.autoSync == nil).Clicked() {
+					s.retrySync()
+				}
 				if actionButton(c, "刷新设备列表").Disabled(busy).Clicked() {
 					s.refreshSyncDevices()
-				}
-				if actionButton(c, "以本机数据重置云端").Disabled(busy).Clicked() {
-					s.confirmSyncResetCloud = true
-					s.confirmForceRestore = false
 				}
 			case syncProblemPassword:
 				if actionButton(c, "填写备份密码").Disabled(busy).Clicked() {

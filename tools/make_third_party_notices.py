@@ -331,6 +331,14 @@ def collect(output):
     components.append(copy_component(output, "asset:solar-icons", "ab241e1bf578dcfe45b0197aee59bd9a08b5fe68",
                                      APP / "assets", ["solar-icons-license.txt",
                                                       "solar-icons-third-party-license.txt"]))
+    for name, version, source in (("GoogleSans", "14.000", "googlefonts/googlesans"),
+                                  ("GoogleSansCode", "7.001", "googlefonts/googlesans-code"),
+                                  ("NotoSansSC", "2.004", "notofonts/noto-cjk")):
+        font = copy_component(output, "asset:" + name, version, ROOT / "third_party/licenses",
+                              [name + "-LICENSE.txt"])
+        font["sourceUrl"] = "https://github.com/" + source
+        font["licenseExpression"] = "OFL-1.1"
+        components.append(font)
     sevenpaws = copy_component(output, "asset:7paws", "459fdb11000a060b0adc430065737555f91ba139",
                                ROOT / "third_party/licenses", ["7paws-LICENSE.txt"])
     sevenpaws["licenseExpression"] = "MIT"

@@ -113,54 +113,48 @@ colors:
 
 ```yaml
 typography:
-  title:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
-    fontSize: 28px
-    fontWeight: 600
-    lineHeight: 1.4
   heading:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 17px
     fontWeight: 600
     lineHeight: 1.4
   section:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 15px
     fontWeight: 600
     lineHeight: 1.4
   body-strong:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 14px
     fontWeight: 500
     lineHeight: 1.4
   body:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 14px
     fontWeight: 400
     lineHeight: 1.4
   caption:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.5
   caption-tabular:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.5
     fontFeature: "tnum"
   keycap:
-    fontFamily: "Segoe UI, Microsoft YaHei UI, system-ui"
+    fontFamily: "FreeType UI Latin, FreeType UI Digits, FreeType UI Chinese"
     fontSize: 13px
     fontWeight: 500
     lineHeight: 1.4
 ```
 
-设置窗口默认沿用 mygo 系统界面字体（`Theme.Font` 留空，在 Windows 上呈现为系统界面字体），所有字号均经 `textSize(c, …)` 换算，跟随 Windows 的文字大小设置同步缩放。
+设置窗口的英文使用 Google Sans，数字 0–9 使用 Google Sans Code，中文使用 Noto Sans SC。三套字形子集随应用提供，只在应用内注册，不安装到系统，不列入候选字体。品牌名直接指定英文款式，缺字由系统补齐。候选预览沿用用户选择，托盘菜单使用 mygo 默认字体。所有设置字号均经 `textSize(c, …)` 换算，跟随 Windows 的文字大小设置同步缩放。
 
 | 规范令牌 | Go 令牌 | 字号 | 字重 | 颜色 | 用于 |
 | --- | --- | --- | --- | --- | --- |
-| `typography.title` | `fontTitle` | 28 | 600 | 主文字 | 页面标题 |
 | `typography.heading` | `fontHeading` | 17 | 600 | 主文字 | 弹窗标题、状态卡标题、同步时间等单个数值 |
 | `typography.section` | `fontSection` | 15 | 600 | 主文字 | 分组标题、列表标题 |
 | `typography.body-strong` | `fontBody` | 14 | 500 | 主文字 | 一级设置名 |
@@ -195,6 +189,8 @@ spacing:
   row-min-height: 64px
   sub-row-min-height: 52px
   mini-height: 24px
+  pill-height: 20px
+  pill-inset: 6px
   control-height: 28px
   primary-height: 30px
   number-input-width: 120px
@@ -217,8 +213,8 @@ spacing:
 
 | 规范令牌 | Go 令牌 | 值 | 常见用途 |
 | --- | --- | --- | --- |
-| `spacing.space1` | `space1` | 4 | 标题与说明之间、键帽上下内边距 |
-| `spacing.space2` | `space2` | 8 | 控件之间、页面列中相邻块之间、无标题分组前、键帽左右内边距 |
+| `spacing.space1` | `space1` | 4 | 标题与说明之间、标签内图文之间 |
+| `spacing.space2` | `space2` | 8 | 控件之间、页面列中相邻块之间、无标题分组前 |
 | `spacing.space3` | `space3` | 12 | 分组标题与面板之间、表单字段之间、子项行上下内边距 |
 | `spacing.space4` | `space4` | 16 | 一级设置行上下内边距、行内文字与控件之间 |
 | `spacing.row-inset` | `space5` / `rowInset` | 20 | 面板左右内边距；面板外的标题和说明也缩进 20，与面板内文字对齐（项目约定） |
@@ -256,7 +252,7 @@ spacing:
 ```yaml
 rounded:
   control: 8px
-  pill: 12px
+  pill: 5px
   panel: 16px
   preview-window: 8px
   preview-item: 4px
@@ -267,8 +263,8 @@ rounded:
 
 | 规范令牌 | Go 令牌 | 值 | 用于 |
 | --- | --- | --- | --- |
-| `rounded.control` | `controlRadius` | 8 | 按钮、输入框、下拉框、导航项、键帽、色卡、提示底色块、宠物预览舞台 |
-| `rounded.pill` | `pillRadius` | 12 | 状态胶囊标签（`statusPill`） |
+| `rounded.control` | `controlRadius` | 8 | 按钮、输入框、下拉框、导航项、色卡、提示底色块、宠物预览舞台 |
+| `rounded.pill` | `pillRadius` | 5 | 状态标签、键帽、按键统计标签 |
 | `rounded.panel` | `panelRadius` | 16 | 分组面板、搜索结果面板 |
 | `rounded.preview-window` | `previewWindowRadius` | 8 | 候选窗预览外窗（模仿 Windows 11 `DWMWCP_ROUND`） |
 | `rounded.preview-item` | `previewItemRadius` | 4 | 候选窗预览选中与悬停底色块（对应 `paint.rs`） |
@@ -403,44 +399,44 @@ components:
     backgroundColor: "{colors.light.subtle}"
     textColor: "{colors.light.text}"
     typography: "{typography.keycap}"
-    rounded: "{rounded.control}"
-    padding: "{spacing.space1}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.pill-inset}"
   keycap-dark:
     backgroundColor: "{colors.dark.subtle}"
     textColor: "{colors.dark.text}"
     typography: "{typography.keycap}"
-    rounded: "{rounded.control}"
-    padding: "{spacing.space1}"
+    rounded: "{rounded.pill}"
+    padding: "{spacing.pill-inset}"
   pill-neutral-light:
     backgroundColor: "{colors.light.subtle}"
     textColor: "{colors.light.muted}"
     typography: "{typography.caption-tabular}"
     rounded: "{rounded.pill}"
-    padding: "{spacing.space2}"
+    padding: "{spacing.pill-inset}"
   pill-neutral-dark:
     backgroundColor: "{colors.dark.subtle}"
     textColor: "{colors.dark.muted}"
     typography: "{typography.caption-tabular}"
     rounded: "{rounded.pill}"
-    padding: "{spacing.space2}"
+    padding: "{spacing.pill-inset}"
   pill-active-light:
     backgroundColor: "{colors.light.chosen}"
     textColor: "{colors.light.text}"
     typography: "{typography.keycap}"
     rounded: "{rounded.pill}"
-    padding: "{spacing.space2}"
+    padding: "{spacing.pill-inset}"
   pill-active-dark:
     backgroundColor: "{colors.dark.chosen}"
     textColor: "{colors.dark.text}"
     typography: "{typography.keycap}"
     rounded: "{rounded.pill}"
-    padding: "{spacing.space2}"
+    padding: "{spacing.pill-inset}"
   pill-danger-dark:
     backgroundColor: "{colors.dark.card}"
     textColor: "{colors.dark.danger}"
     typography: "{typography.keycap}"
     rounded: "{rounded.pill}"
-    padding: "{spacing.space2}"
+    padding: "{spacing.pill-inset}"
   divider-light:
     backgroundColor: "{colors.light.border}"
     height: 1px
@@ -461,18 +457,18 @@ components:
 
 所有组件实现在 `windows/app/widgets.go`，页面代码只组合它们，不直接写散落的布局或配色参数：
 
-- **页面标题** `pageHeader(title, note)`：`note` 只写使用前提、限制或隐私范围（如输入统计「只在这台电脑保存」），没有就留空。
+- **内容区顶部**：侧栏标识当前页，设置页和搜索结果不再重复显示页面标题或预留标题高度。必要的使用条件、限制和隐私说明用 `hint` 与正文左对齐。保留分组标题、服务名称和弹窗标题。
 - **分组** `section(title, fn)` / `sectionWithInfo(title, tipLabel, tip, fn)`：分组标题（可为空）加一块面板；面板内每项之间一条 1 像素细线，首尾不加线。低频格式规则或补充说明收进标题右侧的 `infoHint`（24 × 24 可聚焦 `(i)` 图标），保持标题左边缘与面板内文字对齐且不铺文字墙。
 - **面板** `panel()`：白底（深色为浅一级的灰），圆角 16，无边框、无阴影。不嵌套。
 - **设置行** `row` / `rowWithMeta` / `switchLine` / `choose`：左边名称与说明，右边控件；放不下时控件整组换到下一行，不缩小文字。开关旁不写「开 / 关」。点名称也能切换开关。需要呈现就绪/下载/版本/条数状态的行使用 `rowWithMeta`，在标题旁展示紧凑胶囊，并在底部以 `errorText` 直接显示故障原因。
-- **状态胶囊** `statusPill(text, tone)`：高度至少 24、全圆角 12（`pillRadius`）、等宽数字（`tnum`）。复用现有浅色与深色中性/语义色阶：中性（`pillNeutral`）用于版本、体积、条数与未下载；活跃（`pillActive`）配勾号图标用于使用中、已启用、已设为默认与有新版本；提醒（`pillWarning`）配信息图标用于未设为默认、已停用与已达上限；错误（`pillDanger`）用于加载失败、同步失败与运行提示。
+- **状态标签** `statusPill(text, tone)`：标准高度 20（`pillHeight`），左右各 6（`pillInset`），圆角 5，长文可换行。单行标签低于行内按钮。中性标签用 13 / 400 和等宽数字显示版本、体积与条数；活跃状态用 13 / 500 加勾号。两者默认不描边。提醒用信息图标，错误用危险色；提醒、错误和高对比度下保留细边。
 - **子项** `settingGroup` + `subGroup` / `nestedSubGroup`：父项展开的从属设置每级缩进 24；子项之间和子项区顶部各一条细线，细线从缩进处开始。不画底色框或侧边条。
 - **表单区** `subContent`：子项里的输入框、勾选网格，上下各 12。
 - **列表**：同类记录共用一个面板。多选列表用 `listBatchBar` 提供三态全选、计数、取消选择和删除。选中、悬停和键盘焦点使用 `rowHighlight`，圆角 8，距面板左右至少 8、上下细线至少 4，给滚动条留 16；不缩小行点击区域。细线左右留 20。单条删除用 `onIntent` 在悬停或聚焦时淡入，隐藏时仍可用 Tab 聚焦。仅在文本被截断或有未显示的后续行时提示全文。
 - **列表标题** `listHeader(title, controls)`：在面板上方，左边标题加条数，右边搜索框或刷新按钮。
 - **说明** `hint`（面板下）和 `caption`（面板内）：13 号次要文字，与面板内文字左对齐。
 - **状态与故障提示**：使用 `statusPill`、标题加粗、1 像素细线与 `errorText` 直接呈现状态和恢复动作；面板内不再嵌套 `subtle` 底色框。
-- **键帽** `keyCap`：13 / 500，`subtle` 底加 `border` 边，圆角 8。
+- **键帽** `keyCap`：13 / 500，`subtle` 底加 `border` 边，圆角 5，上下各 1、左右各 6；按键统计标签采用相同内边距与圆角。
 - **搜索结果**：指令和设置分别成组；每条是可聚焦的按钮行，标题后跟「页面 · 分组」，同名时只写一次。方向键切换结果时让选中行进入视口，手动滚动不强制回跳；定位目标使用圆角高亮，不画左侧竖条。搜索快捷键放在悬停提示里。
 - **弹窗**：使用 mygo 的 `Modal` 与统一的 `confirmDialog` / `confirmDialogBody`（不再使用 `ui.AlertDialog`）；`confirmDialogWidth` 440、`confirmDialogBodyMaxHeight` 280；标题 17 / 600（行高 1.4），正文次要文字（行高 1.5），按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。
 - **快捷键录入弹窗**：`shortcutDialogWidth` 480、`shortcutRecorderHeight` 最小高 64；非文字录入区接收组合键，确认后保存；预设选项和关闭继续保留。
@@ -527,7 +523,7 @@ components:
 
    `TestSettingsPageLayoutMatrix` 为每页按浅色和深色分别输出正常、最小窗口、150% 文字、最小窗口 200% 文字、高对比度、125% 缩放和 125% DPI，共 14 张截图；其他测试输出弹窗、搜索、同步故障和统计等状态。
 2. 逐张查看真实截图，核对：
-   - 页面标题、分组标题、设置名、说明的左边缘：分组标题、列表标题、面板下说明与面板内文字对齐；
+   - 内容区无重复页名；分组标题、列表标题、面板外说明与面板内文字左对齐；
    - 右侧控件在同一面板内右对齐，最小窗口和放大文字时不越界、不截字；
    - 面板没有阴影，面板里没有带底色或边框的嵌套框；
    - 通用控件为灰色强调色，复选框勾选、统计图、键盘热度图和品牌图标保留粉色；
