@@ -56,7 +56,7 @@ func (s *settings) candidateOptionsControls(c *ui.Context, kind string) bool {
 	subContent(c, func() {
 		if s.candidateOptionsError != "" {
 			errorText(c, s.candidateOptionsError)
-			if ui.Button(c, "重新读取候选").Clicked() {
+			if actionButton(c, "重新读取候选").Clicked() {
 				s.candidateOptionsError = ""
 				s.loadCandidateOptions()
 			}

@@ -397,20 +397,24 @@ func (s *settings) searchField(c *ui.Context) {
 	if s.settingQuery != s.lastSearchQuery {
 		s.lastSearchQuery = s.settingQuery
 		s.searchSelected = 0
+		s.searchScroll.Y = 0
+		s.revealResult = false
 	}
 	ui.Column(c).FillWidth().Children(func() {
-		search := ui.SearchField(c, &s.settingQuery).Bind(&s.searchHandle).Label("搜索全部设置").Placeholder("搜索设置 (Ctrl+K)").KeyShortcuts(ui.Cmd, ui.KeyK).FillWidth()
+		search := settingSearch(c, &s.settingQuery).Bind(&s.searchHandle).Label("搜索全部设置").Placeholder("搜索设置").KeyShortcuts(ui.Cmd, ui.KeyK).Tooltip("Ctrl+K 或 Ctrl+F").FillWidth()
 		// SearchField 外层是包装容器，使用 OnSubmit 与子树 OnShortcut 接住 Enter/方向键/Esc。
 		search.OnShortcut(0, ui.KeyDown, func() {
 			total := len(s.findCommands(s.settingQuery)) + len(findSettings(s.settingQuery))
 			if total > 0 {
 				s.searchSelected = (s.searchSelected + 1) % total
+				s.revealResult = true
 			}
 		})
 		search.OnShortcut(0, ui.KeyUp, func() {
 			total := len(s.findCommands(s.settingQuery)) + len(findSettings(s.settingQuery))
 			if total > 0 {
 				s.searchSelected = (s.searchSelected - 1 + total) % total
+				s.revealResult = true
 			}
 		})
 		search.OnShortcut(0, ui.KeyEscape, func() {
@@ -455,7 +459,7 @@ func (s *settings) searchPage(c *ui.Context) {
 	if total == 0 {
 		section(c, "", func() {
 			row(c, "没有找到相关设置", "试试更短的关键词，或从侧边栏选择设置页面", func() {
-				if ui.Button(c, "清空搜索").Clicked() {
+				if actionButton(c, "清空搜索").Clicked() {
 					s.settingQuery = ""
 					s.searchSelected = 0
 				}
@@ -468,8 +472,11 @@ func (s *settings) searchPage(c *ui.Context) {
 		ui.Column(c).Gap(space3).Margin(space4, 0, 0, 0).Children(func() {
 			ui.Textf(c, "快捷指令 %d 项", len(cmds)).TextColor(colors(c).muted).FontFeatures("tnum").Padding(0, rowInset)
 			panel(c).Padding(space1, 0).Children(func() {
-				ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
+				ui.Column(c).FillWidth().Children(func() {
 					for i, cmd := range cmds {
+						if i > 0 {
+							insetDivider(c)
+						}
 						s.commandResult(c, cmd, i == selected)
 					}
 				})
@@ -483,8 +490,11 @@ func (s *settings) searchPage(c *ui.Context) {
 	ui.Column(c).Gap(space3).Margin(space4, 0, 0, 0).Children(func() {
 		ui.Textf(c, "找到 %d 项", len(found)).TextColor(colors(c).muted).FontFeatures("tnum").Padding(0, rowInset)
 		panel(c).Padding(space1, 0).Children(func() {
-			ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
 				for i, item := range found {
+					if i > 0 {
+						insetDivider(c)
+					}
 					s.searchResult(c, item, len(cmds)+i == selected)
 				}
 			})
@@ -492,12 +502,19 @@ func (s *settings) searchPage(c *ui.Context) {
 	})
 }
 
-func (s *settings) commandResult(c *ui.Context, cmd quickCommand, active bool) {
-	result := ui.ButtonBase(c).Key(cmd.id).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
-		Cursor(ui.CursorPointer).Label("执行指令 " + cmd.title)
-	if result.Hovered() || active {
-		result.Background(colors(c).cardHover)
+func (s *settings) resultButton(c *ui.Context, id, label string, active bool) ui.Element {
+	result := ui.ButtonBase(c).Key(id).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
+		Cursor(ui.CursorPointer).Label(label)
+	rowHighlight(c, result, active, space2, space2)
+	if active && s.revealResult {
+		result.ScrollIntoView()
+		s.revealResult = false
 	}
+	return result
+}
+
+func (s *settings) commandResult(c *ui.Context, cmd quickCommand, active bool) {
+	result := s.resultButton(c, cmd.id, "执行指令 "+cmd.title, active)
 	result.Children(func() {
 		ui.Row(c).FillWidth().Gap(space3).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(space1).Children(func() {
@@ -509,7 +526,7 @@ func (s *settings) commandResult(c *ui.Context, cmd quickCommand, active bool) {
 					caption(c, cmd.description)
 				}
 			})
-			keyCap(c, "Enter")
+			caption(c, "Enter")
 		})
 	})
 	if result.Clicked() {
@@ -523,20 +540,16 @@ func (s *settings) commandResult(c *ui.Context, cmd quickCommand, active bool) {
 // 使用原生按钮的 Tab、Enter、Space 和焦点环，而不是仅响应鼠标的容器。
 func (s *settings) searchResult(c *ui.Context, item settingItem, active bool) {
 	page, _, _ := strings.Cut(item.ID, "/")
-	result := ui.ButtonBase(c).Key(item.ID).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
-		Cursor(ui.CursorPointer).Label("定位 " + pageName(page) + " / " + item.Title)
-	if result.Hovered() || active {
-		result.Background(colors(c).cardHover)
-	}
+	result := s.resultButton(c, item.ID, "定位 "+pageName(page)+" / "+item.Title, active)
 	result.Children(func() {
 		ui.Column(c).FillWidth().Gap(space1).Children(func() {
 			ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, item.Title).FontWeight(600).Wrap()
 				breadcrumb := pageName(page)
-				if item.Section != "" {
+				if item.Section != "" && item.Section != breadcrumb {
 					breadcrumb += " · " + item.Section
 				}
-				ui.Text(c, breadcrumb).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).SingleLine()
+				caption(c, breadcrumb)
 			})
 			if item.Description != "" {
 				caption(c, item.Description)
@@ -703,15 +716,7 @@ func (s *settings) settingBlock(c *ui.Context, id string, content func()) {
 	chosen := s.locatedSetting == id
 	if chosen {
 		block.Bind(&s.locatedHandle)
-		// 搜索定位后的视觉锚定：在左侧留白处绘制 3px 中性色竖条，不套底色框、不改变文字对齐。
-		accent := c.Theme().Accent
-		block.Draw(func(p *ui.Painter, r ui.Rect) {
-			if r.H <= space6 {
-				return
-			}
-			barH := r.H - space6
-			p.Fill(ui.Rect{X: r.X - 10, Y: r.Y + space3, W: 3, H: barH}, accent, 1.5)
-		})
+		rowHighlight(c, block, true, -space2, -space2)
 	}
 	reason := s.unavailableReason(id)
 	block.Children(func() {

@@ -101,7 +101,7 @@ colors:
 | 品牌粉上的文字 | `colors.ink-on-pink` | `inkOnPink` | `#18181b` | `#18181b` |
 | 深色错误文字与边框 | `colors.dark.danger` | `Theme.Danger` | 沿用 mygo 默认 | `#f87171` |
 
-- 通用强调色用于开关打开、主按钮（`ui.PrimaryButton`）、普通进度条和焦点环；文字颜色由 mygo 根据强调色选择。一个操作区最多一个主按钮。
+- 通用强调色用于开关打开、主按钮、普通进度条和焦点环；文字颜色由 mygo 根据强调色选择。同一页面最多一个实底主操作；弹窗打开时以弹窗操作为主。恢复预览打开时突出确认合并或替换，立即同步退为普通按钮。
 - 深色下开关关闭时为灰色底条，启用时为近白底条；圆钮始终保持白色，并在内部加 0.5 DIP 的细边框（`switchKnobBorderWidth`），颜色为 `Theme.Border` 混合 45% 白色。分段按钮和侧边栏的选中底色使用更亮的灰色，与未选中和悬停状态区分。
 - 复选框勾选后使用品牌粉和深色勾号，未勾选时的悬停边框使用通用强调色。
 - 错误、成功在浅色下沿用 mygo 主题的 `Danger`、`Success`；深色下面板错误文字改用 `#f87171`（对比度 6.3:1），只用于文字、图标与错误胶囊边框，不画彩色状态点。
@@ -194,6 +194,9 @@ spacing:
   min-window-height: 540px
   row-min-height: 64px
   sub-row-min-height: 52px
+  mini-height: 24px
+  control-height: 28px
+  primary-height: 30px
   number-input-width: 120px
   confirm-dialog-width: 440px
   confirm-dialog-body-max-height: 280px
@@ -223,7 +226,9 @@ spacing:
 | `spacing.space10` | `space10` | 40 | 内容区左右边距、导航项最小高度 |
 | `spacing.space12` | `space12` | 48 | 内容区底部留白 |
 
-- 只用 4 的倍数。例外仅限「锁定界面」和图形内部（色卡示意、键盘热度图键帽、图表柱），这些是画出来的图形，不是布局间距。
+- 布局间距只用 4 的倍数。控件内部、锁定界面和图形内部（色卡示意、键盘热度图键帽、图表柱）独立取值。
+- **控件主次**：100% 文字时，行内删除、批量操作和预览工具用 `miniAction`，高 24，水平内边距 8。常规按钮用 `actionButton`，高 28，水平内边距 10。独立主操作用 `standaloneAction`，高 30，水平内边距 12；与其他控件并排时用 `primaryAction`，同高 28。靠实底和字重区分主次，不把整排按钮放大。
+- **表单**：单行输入、搜索、下拉、数字输入和分段选择与常规按钮同高。控件字号 13；每增加 1 DIP 字号，控件增加 1.5 DIP 高度。多行编辑、导航、开关、托盘与打字界面保持各自尺寸。文字放大后，导航名称可换行，服务状态与操作组可分行。
 - 一级设置行最小高 64（`rowMinHeight`），子项行最小高 52（`subRowMin`）。
 - 数字输入框统一宽 120；下拉框按内容取 120–280。快捷键页的下拉框例外：全部同宽，取所有选项中最长文字的宽度（含录入的自定义组合），随文字缩放，不设上限（`shortcutSelectWidth`）。
 - 滚动条须保留独立操作空间。纵向滚动内容右侧、横向内容下方至少留 16 DIP（`scrollGutter`），包含列表、弹窗和多行输入框。表情与符号工具面板在同一次翻页中保持格宽、行高和翻页按钮位置固定。
@@ -361,17 +366,17 @@ components:
   button-primary-light:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    typography: "{typography.body}"
+    typography: "{typography.keycap}"
     rounded: "{rounded.control}"
   button-primary-dark:
     backgroundColor: "{colors.dark.primary}"
     textColor: "{colors.dark.on-primary}"
-    typography: "{typography.body}"
+    typography: "{typography.keycap}"
     rounded: "{rounded.control}"
   button-secondary-light:
     backgroundColor: "{colors.light.subtle}"
     textColor: "{colors.light.text}"
-    typography: "{typography.body}"
+    typography: "{typography.caption}"
     rounded: "{rounded.control}"
   button-secondary-hover-light:
     backgroundColor: "{colors.light.surface-hover}"
@@ -382,7 +387,7 @@ components:
   button-secondary-dark:
     backgroundColor: "{colors.dark.subtle}"
     textColor: "{colors.dark.text}"
-    typography: "{typography.body}"
+    typography: "{typography.caption}"
     rounded: "{rounded.control}"
   button-secondary-hover-dark:
     backgroundColor: "{colors.dark.surface-hover}"
@@ -463,12 +468,12 @@ components:
 - **状态胶囊** `statusPill(text, tone)`：高度至少 24、全圆角 12（`pillRadius`）、等宽数字（`tnum`）。复用现有浅色与深色中性/语义色阶：中性（`pillNeutral`）用于版本、体积、条数与未下载；活跃（`pillActive`）配勾号图标用于使用中、已启用、已设为默认与有新版本；提醒（`pillWarning`）配信息图标用于未设为默认、已停用与已达上限；错误（`pillDanger`）用于加载失败、同步失败与运行提示。
 - **子项** `settingGroup` + `subGroup` / `nestedSubGroup`：父项展开的从属设置每级缩进 24；子项之间和子项区顶部各一条细线，细线从缩进处开始。不画底色框或侧边条。
 - **表单区** `subContent`：子项里的输入框、勾选网格，上下各 12。
-- **列表**：多条同类记录（学到的词、快捷短语、常用语、词库词条、软件规则）放进一块面板（`listPanel` 或 `section`）。可多选的列表在顶部放统一的 `listBatchBar`（三态全选复选框、已选数量、「取消选择」和右对齐「删除选中」）。列表行支持点击行内非控件区域切换勾选，选中或悬停行使用 `cardHover` 铺满面板宽度，相邻行使用左右留 20 像素的细线分隔（`insetDivider`）。单条删除等次要操作用 `onIntent` 平时隐藏，指针悬停或键盘焦点进入该行时淡入；隐藏时仍可用 Tab 聚焦。
+- **列表**：同类记录共用一个面板。多选列表用 `listBatchBar` 提供三态全选、计数、取消选择和删除。选中、悬停和键盘焦点使用 `rowHighlight`，圆角 8，距面板左右至少 8、上下细线至少 4，给滚动条留 16；不缩小行点击区域。细线左右留 20。单条删除用 `onIntent` 在悬停或聚焦时淡入，隐藏时仍可用 Tab 聚焦。仅在文本被截断或有未显示的后续行时提示全文。
 - **列表标题** `listHeader(title, controls)`：在面板上方，左边标题加条数，右边搜索框或刷新按钮。
 - **说明** `hint`（面板下）和 `caption`（面板内）：13 号次要文字，与面板内文字左对齐。
 - **状态与故障提示**：使用 `statusPill`、标题加粗、1 像素细线与 `errorText` 直接呈现状态和恢复动作；面板内不再嵌套 `subtle` 底色框。
 - **键帽** `keyCap`：13 / 500，`subtle` 底加 `border` 边，圆角 8。
-- **搜索结果**：全部结果放一块面板，用细线分隔；每条是可聚焦的按钮行，标题后跟「页面 · 分组」。
+- **搜索结果**：指令和设置分别成组；每条是可聚焦的按钮行，标题后跟「页面 · 分组」，同名时只写一次。方向键切换结果时让选中行进入视口，手动滚动不强制回跳；定位目标使用圆角高亮，不画左侧竖条。搜索快捷键放在悬停提示里。
 - **弹窗**：使用 mygo 的 `Modal` 与统一的 `confirmDialog` / `confirmDialogBody`（不再使用 `ui.AlertDialog`）；`confirmDialogWidth` 440、`confirmDialogBodyMaxHeight` 280；标题 17 / 600（行高 1.4），正文次要文字（行高 1.5），按钮右对齐，确认在最右。弹窗内分组靠留白，不加底色框。
 - **快捷键录入弹窗**：`shortcutDialogWidth` 480、`shortcutRecorderHeight` 最小高 64；非文字录入区接收组合键，确认后保存；预设选项和关闭继续保留。
 - **日期格式弹窗**：`dateFormatDialogWidth` 500、`dateFormatEditorHeight` 160、`dateFormatPreviewHeight` 80；输入区与预览区各自滚动，最小窗口和 150% 文字下保留操作按钮。
@@ -520,7 +525,7 @@ components:
    cd windows\app; ..\..\.local\toolchains\go1.27.4\bin\go.exe test -count=1 .
    ```
 
-   `TestSettingsPageLayoutMatrix` 为每页输出浅色、深色、正常、最小窗口、150% 文字、125% 缩放和 125% DPI 共 10 张截图；其他测试输出弹窗、搜索、同步故障和统计等状态。
+   `TestSettingsPageLayoutMatrix` 为每页按浅色和深色分别输出正常、最小窗口、150% 文字、最小窗口 200% 文字、高对比度、125% 缩放和 125% DPI，共 14 张截图；其他测试输出弹窗、搜索、同步故障和统计等状态。
 2. 逐张查看真实截图，核对：
    - 页面标题、分组标题、设置名、说明的左边缘：分组标题、列表标题、面板下说明与面板内文字对齐；
    - 右侧控件在同一面板内右对齐，最小窗口和放大文字时不越界、不截字；
@@ -528,7 +533,7 @@ components:
    - 通用控件为灰色强调色，复选框勾选、统计图、键盘热度图和品牌图标保留粉色；
    - 列表的单条删除平时隐藏，悬停时出现；
    - 深色和高对比度下文字清楚可读。
-3. `windows/app/design_test.go` 覆盖可自动判断的两条：列表次要操作的隐藏、显示与键盘可达，以及面板内外文字左对齐。新增约定能自动判断时补进该文件。
+3. `windows/app/design_test.go` 验证控件实际尺寸、下拉选项切换、搜索首尾循环、弹窗滚动隔离、列表次要操作、文字对齐、配色与对比度。新增约定能自动判断时补进该文件。
 4. 校验本文的 DESIGN.md 规范格式、令牌引用与 WCAG AA 对比度（确认 `errors: 0` 且 `warnings: 0`）：
 
    ```powershell

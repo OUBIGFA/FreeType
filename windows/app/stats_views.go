@@ -38,10 +38,10 @@ func (s *settings) statsPage(c *ui.Context) {
 			}
 		})
 		row(c, "本机数据", s.statsError, func() {
-			if ui.Button(c, "刷新").Disabled(s.statsBusy).Clicked() {
+			if actionButton(c, "刷新").Disabled(s.statsBusy).Clicked() {
 				s.loadStats(false)
 			}
-			if ui.Button(c, "清空").Disabled(s.statsBusy || (len(s.stats) == 0 && s.statsError == "")).Clicked() {
+			if actionButton(c, "清空").Disabled(s.statsBusy || (len(s.stats) == 0 && s.statsError == "")).Clicked() {
 				s.confirmStatsClear = true
 			}
 		})
@@ -65,9 +65,9 @@ func (s *settings) statsPage(c *ui.Context) {
 	s.statsOverview(c, statsMetrics(s.stats, now), now)
 	hint(c, "速度只统计汉字与字母；两次上屏间隔超过 10 秒视为休息，不计入活跃时长")
 	ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Wrap().Gap(space3).Margin(space6, 0, 0, 0).Children(func() {
-		ui.Segmented(c, &s.statsTab, "按键", "趋势", "类型", "候选").Label("统计分类")
+		settingSegments(c, &s.statsTab, "按键", "趋势", "类型", "候选").Label("统计分类")
 		if s.statsTab == 0 {
-			ui.Segmented(c, &s.statsScope, "今日", "累计").Label("按键统计范围")
+			settingSegments(c, &s.statsScope, "今日", "累计").Label("按键统计范围")
 		}
 	})
 	all := statsScopeCounts(s.stats)

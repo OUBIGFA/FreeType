@@ -14,7 +14,7 @@ func (s *settings) commonPage(c *ui.Context) {
 	if s.loaded && !s.config.Toolbar {
 		section(c, "", func() {
 			row(c, "工具栏当前已关闭", "开启 v + 空格工具栏后才能调出常用语", func() {
-				if ui.Button(c, "立即开启").Clicked() {
+				if actionButton(c, "立即开启").Clicked() {
 					s.config.Toolbar = true
 					s.saveConfig()
 					s.setUndo("已开启 v + 空格工具栏", func() {
@@ -43,7 +43,7 @@ func (s *settings) commonPage(c *ui.Context) {
 				if s.commonError != "" {
 					errorText(c, s.commonError)
 				}
-				if ui.PrimaryButton(c, "添加常用语").AlignSelf(ui.Start).Disabled(s.commonBusy).Clicked() {
+				if standaloneAction(c, "添加常用语").AlignSelf(ui.Start).Disabled(s.commonBusy).Clicked() {
 					s.addCommonPhrase()
 				}
 			})
@@ -51,11 +51,11 @@ func (s *settings) commonPage(c *ui.Context) {
 	})
 	section(c, "批量导入、导出", func() {
 		s.settingRow(c, "common/导入或导出", func() {
-			checkbox(c, &s.replaceCommon, "替换现有常用语")
-			if ui.Button(c, "导入").Disabled(s.commonBusy).Clicked() {
+			inlineSwitch(c, "替换现有常用语", &s.replaceCommon, s.commonBusy)
+			if actionButton(c, "导入").Disabled(s.commonBusy).Clicked() {
 				s.importCommonPhrases()
 			}
-			if ui.Button(c, "导出").Clicked() {
+			if actionButton(c, "导出").Clicked() {
 				s.export("export_common_phrases", "导出常用语", "FreeType 常用语.json")
 			}
 		})
@@ -73,7 +73,7 @@ func (s *settings) commonPage(c *ui.Context) {
 		headerTitle = fmt.Sprintf("常用语 %d / %d 条", len(shown), len(s.common))
 	}
 	listHeader(c, headerTitle, func() {
-		ui.SearchField(c, &s.commonQuery).Label("搜索常用语").Placeholder("搜索常用语").Width(240).MaxWidthPercent(100).Shrink(1)
+		settingSearch(c, &s.commonQuery).Label("搜索常用语").Placeholder("搜索常用语").Width(240).MaxWidthPercent(100).Shrink(1)
 	})
 	listPanel(c, func() {
 		s.settingBlock(c, "common/全部常用语", func() {
@@ -85,7 +85,7 @@ func (s *settings) commonPage(c *ui.Context) {
 					title = "没有匹配的常用语"
 					desc = "换个关键词试试，或清空当前筛选"
 					action = func() {
-						if ui.Button(c, "清空搜索").Clicked() {
+						if actionButton(c, "清空搜索").Clicked() {
 							s.commonQuery = ""
 						}
 					}
@@ -95,7 +95,6 @@ func (s *settings) commonPage(c *ui.Context) {
 				})
 				return
 			}
-			p := colors(c)
 			remove := -1
 			ui.List(c, nil, len(shown), func(k int) {
 				i := shown[k]
@@ -103,14 +102,12 @@ func (s *settings) commonPage(c *ui.Context) {
 					if k > 0 {
 						insetDivider(c)
 					}
-					item := ui.Row(c).FillWidth().Padding(0, rowInset).Height(phraseRow).Gap(space3).AlignItems(ui.Center)
-					if item.Hovered() {
-						item.Background(p.cardHover)
-					}
+					item := ui.Row(c).FillWidth().Padding(space2, rowInset).MinHeight(phraseRow).Gap(space3).AlignItems(ui.Center)
+					rowHighlight(c, item, false, space2, scrollGutter)
 					item.Children(func() {
-						ui.Text(c, preview(s.common[i])).Grow(1).Basis(0).MinWidth(0).Shrink(1).SingleLine().Tooltip(s.common[i])
+						listText(c, s.common[i]).Grow(1).Basis(0).MinWidth(0).Shrink(1)
 						onIntent(c, item, func() {
-							if ui.Button(c, "删除").Label(fmt.Sprintf("删除常用语 %d", i+1)).Disabled(s.commonBusy).Clicked() {
+							if miniAction(c, "删除").Label(fmt.Sprintf("删除常用语 %d", i+1)).Disabled(s.commonBusy).Clicked() {
 								remove = i
 							}
 						})

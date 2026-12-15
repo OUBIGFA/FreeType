@@ -45,11 +45,14 @@ const (
 	subIndent float32 = space6
 
 	// 字阶：页面标题、弹窗与状态标题、分组标题、正文、说明。说明是最小字号，不再用更小的字。
-	fontTitle   float32 = 28
-	fontHeading float32 = 17
-	fontSection float32 = 15
-	fontBody    float32 = 14
-	fontCaption float32 = 13
+	fontTitle     float32 = 28
+	fontHeading   float32 = 17
+	fontSection   float32 = 15
+	fontBody      float32 = 14
+	fontCaption   float32 = 13
+	controlHeight float32 = 28
+	miniHeight    float32 = 24
+	primaryHeight float32 = 30
 
 	// 次要操作淡入淡出的时长，取 150–250ms 区间。
 	revealDuration = 160 * time.Millisecond
@@ -69,6 +72,62 @@ const (
 
 // 显式字号也跟随 Windows 的文字大小；Theme.Rem 已包含系统文字缩放。
 func textSize(c *ui.Context, size float32) float32 { return c.Theme().Rem(size / 14) }
+
+func controlSize(c *ui.Context, element ui.Element, height float32) ui.Element {
+	font := textSize(c, fontCaption)
+	scaled := height + max(0, font-fontCaption)*1.5
+	return element.FontSize(font).Height(scaled).MinHeight(scaled).MaxWidthPercent(100)
+}
+
+func actionButton(c *ui.Context, label string) ui.Element {
+	return controlSize(c, ui.Button(c, label), controlHeight).Padding(0, 10)
+}
+
+func primaryAction(c *ui.Context, label string) ui.Element {
+	return controlSize(c, ui.PrimaryButton(c, label), controlHeight).Padding(0, space3).FontWeight(500)
+}
+
+func standaloneAction(c *ui.Context, label string) ui.Element {
+	return controlSize(c, ui.PrimaryButton(c, label), primaryHeight).Padding(0, space3).FontWeight(500)
+}
+
+func miniAction(c *ui.Context, label string) ui.Element {
+	return controlSize(c, ui.Button(c, label), miniHeight).Padding(0, space2)
+}
+
+func settingInput(c *ui.Context, value *string) ui.Element {
+	return controlSize(c, ui.TextInput(c, value), controlHeight).Padding(0, space2)
+}
+
+func settingSearch(c *ui.Context, value *string) ui.Element {
+	return controlSize(c, ui.SearchField(c, value), controlHeight).Padding(0, space2)
+}
+
+func settingSelect(c *ui.Context, value *string, options []string) ui.Element {
+	selector := controlSize(c, ui.Select(c, value, options), controlHeight).Padding(0, 10).MinWidth(0)
+	if selector.Truncated() {
+		selector.Tooltip(*value)
+	}
+	return selector
+}
+
+func compactGroup(c *ui.Context, build func() ui.Element) ui.Element {
+	theme := *c.Theme()
+	theme.Spacing = 3
+	var group ui.Element
+	ui.Themed(c, &theme).Background(ui.Transparent).MaxWidthPercent(100).Children(func() {
+		group = controlSize(c, build(), controlHeight)
+	})
+	return group
+}
+
+func settingSegments(c *ui.Context, selected *int, labels ...string) ui.Element {
+	return compactGroup(c, func() ui.Element { return ui.Segmented(c, selected, labels...) })
+}
+
+func settingNumber(c *ui.Context, value *float64, low, high, step float64) ui.Element {
+	return compactGroup(c, func() ui.Element { return ui.NumberInput(c, value, low, high, step) })
+}
 
 // brandPink 是 logo 和复选框勾选的粉色；上面的字固定用深色 inkOnPink。
 var (
@@ -218,7 +277,7 @@ func navItem(c *ui.Context, icon *ui.SVG, name string, chosen bool) bool {
 	}
 	item.Children(func() {
 		ui.Icon(c, icon).FontSize(textSize(c, 16)).TextColor(iconColor)
-		label := ui.Text(c, name).SingleLine()
+		label := ui.Text(c, name).MinWidth(0).Shrink(1).Wrap()
 		if chosen {
 			label.FontWeight(600)
 		}
@@ -316,7 +375,7 @@ func subTexts(c *ui.Context, title, desc string) ui.Element {
 }
 
 func textsWithWeight(c *ui.Context, title, desc string, weight int) ui.Element {
-	return ui.Column(c).Grow(1).Basis(200).MinWidth(160).Shrink(1).Gap(space1).Children(func() {
+	return ui.Column(c).Grow(1).Basis(max(200, textSize(c, 160))).MinWidth(160).Shrink(1).Gap(space1).Children(func() {
 		ui.Text(c, title).FontSize(textSize(c, fontBody)).FontWeight(weight).LineHeight(1.4).Wrap()
 		if desc != "" {
 			ui.Text(c, desc).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
@@ -390,7 +449,7 @@ func row(c *ui.Context, title, desc string, control func()) {
 // rowWithMeta 是带状态胶囊和显式错误行的设置行：标题与胶囊同排（主角与状态层），次要说明居中，风险/错误直出。
 func rowWithMeta(c *ui.Context, title string, meta func(), desc, errMsg string, control func()) {
 	line(c, false).Children(func() {
-		ui.Column(c).Grow(1).Basis(200).MinWidth(160).Shrink(1).Gap(space1).Children(func() {
+		ui.Column(c).Grow(1).Basis(max(200, textSize(c, 160))).MinWidth(160).Shrink(1).Gap(space1).Children(func() {
 			ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, title).FontSize(textSize(c, fontBody)).FontWeight(500).LineHeight(1.4).Wrap()
 				if meta != nil {
@@ -422,6 +481,15 @@ func subRow(c *ui.Context, title, desc string, control func()) {
 // switchRow 是带开关的一行；点名字也能切换。返回这一帧有没有改。
 func switchRow(c *ui.Context, title, desc string, value *bool) bool {
 	return switchLine(c, title, desc, value, false)
+}
+
+func inlineSwitch(c *ui.Context, title string, value *bool, disabled bool) {
+	ui.Row(c).MaxWidthPercent(100).Gap(space2).AlignItems(ui.Center).Disabled(disabled).Children(func() {
+		settingsSwitch(c, value).Label(title).Shrink(0)
+		if caption(c, title).MinWidth(0).Shrink(1).Cursor(ui.CursorPointer).Clicked() && !disabled {
+			*value = !*value
+		}
+	})
 }
 
 // settingsSwitch 保留 mygo 的白色圆钮与交互，深色下加细边框以区分亮色底条。
@@ -474,7 +542,7 @@ func switchLine(c *ui.Context, title, desc string, value *bool, sub bool) bool {
 // width <= 0 时填满容器宽度。
 func choose(c *ui.Context, label string, list []choice, value *string, width float32) bool {
 	name := nameOf(list, *value)
-	sel := ui.Select(c, &name, names(list)).Label(label).MaxWidthPercent(100).Shrink(1)
+	sel := settingSelect(c, &name, names(list)).Label(label).MaxWidthPercent(100).Shrink(1)
 	if width > 0 {
 		sel.Width(width)
 	} else {
@@ -502,7 +570,41 @@ func errorText(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).FontSize(textSize(c, fontCaption)).TextColor(c.Theme().Danger).LineHeight(1.5).Wrap()
 }
 
-// listPanel 用于可悬停、带批量操作和内部滚动的列表面板：行背景铺满面板宽度，文字与细线对齐 rowInset。
+func rowHighlight(c *ui.Context, item ui.Element, selected bool, left, right float32) {
+	if !selected && !item.Hovered() && !item.FocusWithin() {
+		return
+	}
+	palette := colors(c)
+	fill := palette.cardHover
+	if selected {
+		fill = palette.chosen.Mix(palette.card, 0.5)
+	}
+	contrast := c.Preferences().HighContrast
+	item.Draw(func(painter *ui.Painter, rect ui.Rect) {
+		rect.X += left
+		rect.Y += space1
+		rect.W -= left + right
+		rect.H -= 2 * space1
+		if rect.W <= 0 || rect.H <= 0 {
+			return
+		}
+		if contrast {
+			painter.Stroke(rect, palette.text, controlRadius, 1)
+		} else {
+			painter.Fill(rect, fill, controlRadius)
+		}
+	})
+}
+
+func listText(c *ui.Context, value string) ui.Element {
+	visible := preview(value)
+	label := ui.Text(c, visible).SingleLine()
+	if visible != value || label.Truncated() {
+		label.Tooltip(value)
+	}
+	return label
+}
+
 func listPanel(c *ui.Context, fn func()) {
 	panel(c).Margin(space2, 0, 0, 0).Padding(space1, 0).Children(fn)
 }
@@ -548,12 +650,12 @@ func listBatchBar(c *ui.Context, inset bool, opts listBatchBarOptions) {
 			}
 			if opts.totalSelected > 0 {
 				ui.Text(c, fmt.Sprintf("已选 %d 条", opts.totalSelected)).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
-				if ui.Button(c, "取消选择").Label(opts.clearLabel).Disabled(opts.disabled).Clicked() && opts.onClear != nil {
+				if miniAction(c, "取消选择").Label(opts.clearLabel).Disabled(opts.disabled).Clicked() && opts.onClear != nil {
 					opts.onClear()
 				}
 			}
 		})
-		if ui.Button(c, "删除选中").Label(opts.deleteLabel).Disabled(opts.disabled || opts.totalSelected == 0).Clicked() && opts.onDelete != nil {
+		if miniAction(c, "删除选中").Label(opts.deleteLabel).Disabled(opts.disabled || opts.totalSelected == 0).Clicked() && opts.onDelete != nil {
 			opts.onDelete()
 		}
 	})
@@ -562,7 +664,7 @@ func listBatchBar(c *ui.Context, inset bool, opts listBatchBarOptions) {
 // keyCap 画一个按键的样子（快捷键页和短语编码用）。
 func keyCap(c *ui.Context, text string) ui.Element {
 	p := colors(c)
-	return ui.Text(c, text).FontSize(textSize(c, fontCaption)).FontWeight(500).Padding(space1, space2).Radius(controlRadius).
+	return listText(c, text).FontSize(textSize(c, fontCaption)).FontWeight(500).Padding(space1, space2).Radius(controlRadius).
 		Border(1, p.border).Background(p.subtle).SingleLine().MaxWidthPercent(100)
 }
 
@@ -645,10 +747,10 @@ func confirmDialogBody(c *ui.Context, open *bool, title, cancelLabel, confirmLab
 				ui.Column(c).Gap(space3).FillWidth().Children(body)
 			}
 			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
-				if ui.Button(c, cancelLabel).Clicked() {
+				if actionButton(c, cancelLabel).Clicked() {
 					chosen = 0
 				}
-				if ui.PrimaryButton(c, confirmLabel).AutoFocus().Clicked() {
+				if primaryAction(c, confirmLabel).AutoFocus().Clicked() {
 					chosen = 1
 				}
 			})

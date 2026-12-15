@@ -78,17 +78,17 @@ func (s *settings) dateFormatsDialog(c *ui.Context) {
 				})
 			}
 			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Children(func() {
-				if ui.Button(c, "恢复默认格式").Disabled(s.dateFormatsBusy).Clicked() {
+				if actionButton(c, "恢复默认格式").Disabled(s.dateFormatsBusy).Clicked() {
 					s.dateFormatsText = strings.Join(defaultConfig().DateFormats, "\n")
 					s.dateFormatsError, s.dateFormatsPreview = "", ""
 				}
-				if ui.Button(c, "预览").Disabled(s.dateFormatsBusy).Clicked() {
+				if actionButton(c, "预览").Disabled(s.dateFormatsBusy).Clicked() {
 					s.submitDateFormats(false)
 				}
-				if ui.Button(c, "取消").Disabled(s.dateFormatsBusy).Clicked() {
+				if actionButton(c, "取消").Disabled(s.dateFormatsBusy).Clicked() {
 					s.dateFormatsOpen = false
 				}
-				if ui.PrimaryButton(c, "保存").Disabled(s.dateFormatsBusy).Clicked() {
+				if primaryAction(c, "保存").Disabled(s.dateFormatsBusy).Clicked() {
 					s.submitDateFormats(true)
 				}
 			})

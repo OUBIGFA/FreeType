@@ -10,6 +10,125 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestControlHierarchyAndStableSelection(t *testing.T) {
+	options := []string{"关", "仅在候选窗出现时显示"}
+	selected := options[0]
+	var query string
+	var position int
+	var number float64
+	view := ui.NewTester(func(ctx *ui.Context) {
+		ctx.SetTheme(settingsTheme(ctx))
+		ui.Column(ctx).FillWidth().Gap(space3).AlignItems(ui.Start).Children(func() {
+			miniAction(ctx, "删除").Label("行内")
+			actionButton(ctx, "取消").Label("常规")
+			primaryAction(ctx, "保存").Label("主要")
+			standaloneAction(ctx, "添加").Label("独立主操作")
+			settingInput(ctx, &query).Label("输入").Width(200)
+			settingSearch(ctx, &query).Label("搜索").Width(200)
+			settingSegments(ctx, &position, "浅色", "深色").Label("分段")
+			settingNumber(ctx, &number, 0, 100, 1).Label("数字").Width(120)
+			settingSelect(ctx, &selected, options).Label("选择").Width(200)
+			actionButton(ctx, "下一步").Label("后续")
+		})
+	}, 460, 660)
+	for _, scale := range []float32{1, 1.5, 2} {
+		view.SetPreferences(ui.Preferences{TextScale: scale})
+		selected = options[0]
+		view.Frame()
+		before := map[string]ui.Rect{}
+		for _, name := range []string{"行内", "常规", "主要", "独立主操作", "输入", "搜索", "分段", "数字", "选择", "后续"} {
+			bounds, found := view.Find(name)
+			height := float32(28)
+			if name == "行内" {
+				height = 24
+			} else if name == "独立主操作" {
+				height = 30
+			}
+			if !found || (scale == 1 && bounds.H != height) || (scale > 1 && bounds.H < 13*scale*1.4+4) {
+				t.Errorf("%s 文字缩放 %.1f，尺寸 %+v", name, scale, bounds)
+			}
+			before[name] = bounds
+		}
+		selected = options[1]
+		view.Frame()
+		for name, bounds := range before {
+			if after, ok := view.Find(name); !ok || after != bounds {
+				t.Errorf("选项切换造成 %s 移动：%+v → %+v", name, bounds, after)
+			}
+		}
+		saveUIFrame(t, fmt.Sprintf("control-scale-%.1f", scale), view)
+	}
+}
+
+func TestSettingsActionSizesInContext(t *testing.T) {
+	for _, sample := range []struct {
+		page, label string
+		height      float32
+	}{
+		{"voice", "语音输入快捷键", 28}, {"voice", "录入语音输入快捷键", 28},
+		{"dicts", "导入词库文件", 30}, {"learned", "添加词", 28},
+		{"learned", "删除 输入法", 24}, {"learned", "删除选中学习词", 24},
+	} {
+		state, _ := newTestSettings()
+		state.page, state.wordsLoaded = sample.page, true
+		state.words = []UserWord{{Word: "输入法", Pinyin: "shu ru fa", Freq: 3000}}
+		state.selectedWords = map[string]bool{"输入法": true}
+		view := ui.NewTester(state.view, 1000, 1400)
+		view.Frame()
+		if word, ok := view.Find("shu ru fa"); ok {
+			view.Move(word.X+1, word.Y+1)
+			view.Advance(2 * revealDuration)
+			view.Frame()
+			saveUIFrame(t, "learned-single-hover", view)
+		}
+		var bounds ui.Rect
+		for _, control := range view.AccessAll() {
+			if control.Name == sample.label && control.Focusable {
+				bounds = control.Bounds
+				break
+			}
+		}
+		if bounds.H != sample.height {
+			t.Errorf("%s / %s 应高 %.0f，实际 %+v", sample.page, sample.label, sample.height, bounds)
+		}
+	}
+}
+
+func TestModalWheelDoesNotScrollSettings(t *testing.T) {
+	state, _ := newTestSettings()
+	state.page = "general"
+	state.scrollFor(state.page).Y = 80
+	state.confirmRestart = true
+	view := ui.NewTester(state.view, 780, 540)
+	view.Frame()
+	before := state.scrollFor(state.page).Y
+	view.Wheel(640, 450, 0, -2)
+	view.Frame()
+	if !view.HasText("确认重启") || state.scrollFor(state.page).Y != before {
+		t.Fatalf("弹窗滚动穿透背景：%.1f → %.1f", before, state.scrollFor(state.page).Y)
+	}
+}
+
+func TestSearchKeepsKeyboardResultVisible(t *testing.T) {
+	state, _ := newTestSettings()
+	view := ui.NewTester(state.view, 780, 540)
+	view.Frame()
+	view.Key(ui.Cmd, ui.KeyK)
+	view.Type("输入")
+	view.Frame()
+	view.Key(0, ui.KeyUp)
+	view.Frame()
+	if state.searchSelected < 6 || state.searchScroll.Y == 0 {
+		t.Fatalf("向上循环到末项时列表未跟随，选中 %d，滚动 %.1f", state.searchSelected, state.searchScroll.Y)
+	}
+	view.Key(0, ui.KeyDown)
+	view.Frame()
+	if state.searchSelected != 0 || state.searchScroll.Y > 150 {
+		t.Fatalf("向下循环到首项时列表未跟随：%.1f", state.searchScroll.Y)
+	}
+	saveUIFrame(t, "search-keyboard", view)
+}
+
 // 设计约定的回归测试，对应 docs/UI-DESIGN.md。只检查真实渲染出的位置和像素，不比对源码。
 
 func TestDarkSettingsSwitchKnobStaysVisible(t *testing.T) {
@@ -116,6 +235,19 @@ func TestListRowSecondaryActionRevealsOnHoverAndStaysReachable(t *testing.T) {
 	view.Frame()
 	if n := visiblePixels(view, button, card); n == 0 {
 		t.Fatal("指针悬停在行上时单条删除按钮应显示")
+	}
+	view.Move(10, 10)
+	view.Advance(revealDuration / 2)
+	view.Move(button.X-200, button.Y+button.H/2)
+	view.Advance(revealDuration)
+	if current, ok := view.Find("删除 输入法"); !ok || current != button || visiblePixels(view, button, card) == 0 {
+		t.Fatal("中途反向后删除按钮必须原位显示")
+	}
+	view.SetPreferences(ui.Preferences{ReduceMotion: true})
+	view.Move(10, 10)
+	view.Frame()
+	if visiblePixels(view, button, card) != 0 {
+		t.Fatal("减少动态效果时移出列表必须立即隐藏删除按钮")
 	}
 }
 

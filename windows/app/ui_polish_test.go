@@ -518,6 +518,8 @@ func TestSettingsPageLayoutMatrix(test *testing.T) {
 					{"normal", 1000, 900, 1, 1, 1},
 					{"minimum", 780, 540, 1, 1, 1},
 					{"large-text", 780, 720, 1.5, 1, 1},
+					{"double-text", 780, 540, 2, 1, 1},
+					{"contrast", 1000, 900, 1, 1, 1},
 					{"zoom", 780, 720, 1, 1.25, 1},
 					{"dpi", 1000, 900, 1, 1, 1.25},
 				} {
@@ -529,7 +531,7 @@ func TestSettingsPageLayoutMatrix(test *testing.T) {
 						view.SetZoom(size.zoom)
 						view.SetScale(size.dpi)
 						view.SetDark(dark)
-						view.SetPreferences(ui.Preferences{TextScale: size.text})
+						view.SetPreferences(ui.Preferences{TextScale: size.text, HighContrast: size.name == "contrast"})
 						view.Frame()
 						search, found := view.Find("搜索全部设置")
 						if !found || search.W < 1 || search.X < 0 || search.X+search.W > float32(size.width) || search.Y+search.H > float32(size.height)+1 {

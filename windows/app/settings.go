@@ -109,6 +109,7 @@ type settings struct {
 	searchScroll                 ui.ScrollState
 	searchHandle                 ui.Handle
 	searchSelected               int
+	revealResult                 bool
 	lastSearchQuery              string
 	previewCaretMoved            bool
 	locatedHandle                ui.Handle

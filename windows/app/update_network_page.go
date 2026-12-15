@@ -19,10 +19,10 @@ func (s *settings) updateNetworkSection(c *ui.Context) {
 			})
 		}, s.proxySelection == "custom" || s.showSetting("general/自定义代理前缀"), func() {
 			s.settingSubRow(c, "general/自定义代理前缀", func() {
-				if ui.TextInput(c, &s.customProxyDraft).Label("自定义代理前缀").Placeholder("https://镜像地址/").Width(260).MaxWidthPercent(100).Changed() {
+				if settingInput(c, &s.customProxyDraft).Label("自定义代理前缀").Placeholder("https://镜像地址/").Width(260).MaxWidthPercent(100).Changed() {
 					s.proxyEditing, s.proxyError = true, ""
 				}
-				if ui.Button(c, "保存代理").Clicked() {
+				if actionButton(c, "保存代理").Clicked() {
 					s.proxySelection = "custom"
 					s.saveUpdateProxy()
 				}

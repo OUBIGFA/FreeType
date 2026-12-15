@@ -303,7 +303,7 @@ func (s *settings) voicePage(c *ui.Context) {
 	s.refreshVoice()
 	s.loadMicrophones()
 	changed := false
-	section(c, "语音输入", func() {
+	section(c, "", func() {
 		changed = s.settingSwitch(c, "voice/语音输入", false, &s.config.VoiceEnabled) || changed
 		items := s.shortcutSettings()
 		width := shortcutSelectWidth(c, items)
@@ -317,7 +317,7 @@ func (s *settings) voicePage(c *ui.Context) {
 		}, s.config.VoiceMouseHold || s.showSetting("voice/长按时长"), func() {
 			s.settingSubRow(c, "voice/长按时长", func() {
 				seconds := float64(s.config.VoiceMouseHoldMS) / 1000
-				if ui.NumberInput(c, &seconds, voiceHoldMinMS/1000.0, voiceHoldMaxMS/1000.0, 0.1).Label("长按时长（秒）").Width(120).Changed() {
+				if settingNumber(c, &seconds, voiceHoldMinMS/1000.0, voiceHoldMaxMS/1000.0, 0.1).Label("长按时长（秒）").Width(120).Changed() {
 					s.config.VoiceMouseHoldMS = min(max(int(math.Round(seconds*1000)), voiceHoldMinMS), voiceHoldMaxMS)
 					s.scheduleSaveConfig()
 				}
@@ -349,7 +349,7 @@ func (s *settings) voicePage(c *ui.Context) {
 				caption(c, task.progress.label())
 				return
 			}
-			if ui.Button(c, "导入").Label("导入语音模型文件").Clicked() {
+			if actionButton(c, "导入").Label("导入语音模型文件").Clicked() {
 				s.importVoice()
 			}
 		})
@@ -414,20 +414,20 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 				ui.Progress(c, float64(total.received)/float64(total.total)).Width(textSize(c, 80)).Label(m.Title + " 下载进度")
 			}
 			if s.voiceTasks[m.ID] == nil || s.voiceTasks[m.ID].progress.stage != "正在删除" {
-				if ui.Button(c, "取消下载").Label("取消下载 " + m.Title).Clicked() {
+				if actionButton(c, "取消下载").Label("取消下载 " + m.Title).Clicked() {
 					s.cancelVoice(m)
 				}
 			}
 		case ready:
-			if !selected && ui.Button(c, "使用").Label("使用 "+m.Title).Clicked() {
+			if !selected && actionButton(c, "使用").Label("使用 "+m.Title).Clicked() {
 				s.config.VoiceModel = m.ID
 				s.saveConfig()
 			}
-			if s.voiceInstalled[m.ID] && ui.Button(c, "删除").Label("删除 "+m.Title).Clicked() {
+			if s.voiceInstalled[m.ID] && actionButton(c, "删除").Label("删除 "+m.Title).Clicked() {
 				s.voiceConfirmDelete = m.ID
 			}
 		default:
-			if ui.Button(c, "下载").Label("下载 " + m.Title).Clicked() {
+			if actionButton(c, "下载").Label("下载 " + m.Title).Clicked() {
 				s.downloadVoice(m)
 			}
 		}

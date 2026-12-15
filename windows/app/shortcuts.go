@@ -86,7 +86,7 @@ func (s *settings) shortcutControl(c *ui.Context, item shortcutSetting, width fl
 				})
 			}
 		}
-		if ui.Button(c, "录入").Label("录入" + item.name + "快捷键").Clicked() {
+		if actionButton(c, "录入").Label("录入" + item.name + "快捷键").Clicked() {
 			s.openShortcut(item.id)
 		}
 	})
@@ -175,10 +175,10 @@ func (s *settings) shortcutDialog(c *ui.Context) {
 				errorText(c, s.shortcutError)
 			}
 			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
-				if ui.Button(c, "取消").Label("取消录入").Disabled(s.shortcutBusy).Clicked() {
+				if actionButton(c, "取消").Label("取消录入").Disabled(s.shortcutBusy).Clicked() {
 					s.shortcutOpen = false
 				}
-				if ui.PrimaryButton(c, "保存").Label("保存快捷键").Disabled(s.shortcutBusy || s.shortcutDraft == "").Clicked() {
+				if primaryAction(c, "保存").Label("保存快捷键").Disabled(s.shortcutBusy || s.shortcutDraft == "").Clicked() {
 					if conflict := s.shortcutConflict(s.shortcutTarget, s.shortcutDraft); conflict != "" {
 						s.shortcutError = conflict
 						return

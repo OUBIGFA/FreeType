@@ -47,7 +47,7 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 				ui.Text(c, s.mascotText("实时预览")).FontWeight(500).Grow(1).Shrink(0).NoWrap()
 				ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).MaxWidthPercent(100).Children(func() {
 					for _, action := range []struct{ label, value string }{{"试打字", "typing"}, {"试滚轮", "mouse"}, {"试睡眠", "sleep"}, {"唤醒", "wake"}} {
-						if ui.Button(c, s.mascotText(action.label)).Disabled(s.mascotPreview == nil || s.mascotSettings.Appearance != "7paws").Clicked() {
+						if miniAction(c, s.mascotText(action.label)).Disabled(s.mascotPreview == nil || s.mascotSettings.Appearance != "7paws").Clicked() {
 							s.mascotPreview.Action(action.value, c.Now())
 						}
 					}
@@ -63,7 +63,7 @@ func (s *settings) mascotPreviewPanel(c *ui.Context) {
 					caption(c, s.mascotPreviewError).Padding(space4, rowInset)
 				}
 			})
-			if s.mascotPreviewError != "" && ui.Button(c, "重新载入预览").Clicked() {
+			if s.mascotPreviewError != "" && actionButton(c, "重新载入预览").Clicked() {
 				if s.mascotPreview != nil {
 					s.mascotPreview.Destroy()
 				}

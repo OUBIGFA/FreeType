@@ -32,45 +32,45 @@ func (s *settings) syncPage(c *ui.Context) {
 					if s.sync.Provider == "s3" {
 						provider = 1
 					}
-					if ui.Segmented(c, &provider, "WebDAV", "S3 兼容").AlignSelf(ui.Start).Label("同步服务").Changed() {
+					if settingSegments(c, &provider, "WebDAV", "S3 兼容").AlignSelf(ui.Start).Label("同步服务").Changed() {
 						s.sync.Provider = []string{"webdav", "s3"}[provider]
 					}
 					ui.Column(c).FillWidth().Gap(space4).Children(func() {
 						if s.sync.Provider == "s3" {
 							ui.Field(c, "服务地址", func() {
-								ui.TextInput(c, &s.sync.S3Endpoint).Placeholder("https://s3.amazonaws.com").FillWidth()
+								settingInput(c, &s.sync.S3Endpoint).Placeholder("https://s3.amazonaws.com").FillWidth()
 							}).Description("填写 S3 兼容服务地址，如 AWS S3、MinIO、R2 或 OSS")
 							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
-								ui.Field(c, "区域", func() { ui.TextInput(c, &s.sync.S3Region).Placeholder("us-east-1").FillWidth() }).
+								ui.Field(c, "区域", func() { settingInput(c, &s.sync.S3Region).Placeholder("us-east-1").FillWidth() }).
 									Grow(1).Basis(200).MinWidth(160)
-								ui.Field(c, "存储桶", func() { ui.TextInput(c, &s.sync.S3Bucket).FillWidth() }).
+								ui.Field(c, "存储桶", func() { settingInput(c, &s.sync.S3Bucket).FillWidth() }).
 									Grow(1).Basis(200).MinWidth(160)
 							})
-							ui.Field(c, "目录", func() { ui.TextInput(c, &s.sync.S3Prefix).Placeholder("FreeType").FillWidth() }).
+							ui.Field(c, "目录", func() { settingInput(c, &s.sync.S3Prefix).Placeholder("FreeType").FillWidth() }).
 								Description("统一保存在此目录下的 FreeType 文件夹中；留空则使用 FreeType")
 							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
-								ui.Field(c, "Access Key", func() { ui.TextInput(c, &s.sync.S3AccessKey).FillWidth() }).
+								ui.Field(c, "Access Key", func() { settingInput(c, &s.sync.S3AccessKey).FillWidth() }).
 									Grow(1).Basis(220).MinWidth(180)
-								ui.Field(c, "Secret Key", func() { ui.TextInput(c, &s.sync.S3SecretKey).Password().FillWidth() }).
+								ui.Field(c, "Secret Key", func() { settingInput(c, &s.sync.S3SecretKey).Password().FillWidth() }).
 									Grow(1).Basis(220).MinWidth(180)
 							})
 						} else {
 							ui.Field(c, "地址", func() {
-								ui.TextInput(c, &s.sync.WebDAVURL).Placeholder("https://dav.jianguoyun.com/dav/FreeType").FillWidth()
+								settingInput(c, &s.sync.WebDAVURL).Placeholder("https://dav.jianguoyun.com/dav/FreeType").FillWidth()
 							}).Description("数据保存在地址下的 FreeType 文件夹；地址已以 FreeType 结尾时直接使用；坚果云使用应用密码")
 							ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
-								ui.Field(c, "账号", func() { ui.TextInput(c, &s.sync.WebDAVUser).FillWidth() }).
+								ui.Field(c, "账号", func() { settingInput(c, &s.sync.WebDAVUser).FillWidth() }).
 									Grow(1).Basis(220).MinWidth(180)
-								ui.Field(c, "密码", func() { ui.TextInput(c, &s.sync.WebDAVPassword).Password().FillWidth() }).
+								ui.Field(c, "密码", func() { settingInput(c, &s.sync.WebDAVPassword).Password().FillWidth() }).
 									Grow(1).Basis(220).MinWidth(180)
 							})
 						}
 					})
 					if s.sync.Provider == "s3" {
-						checkbox(c, &s.sync.S3PathStyle, "路径风格地址；MinIO 等自建服务需勾选，AWS 和 R2 可不勾选")
+						inlineSwitch(c, "路径风格地址；MinIO 等自建服务需开启，AWS 和 R2 可关闭", &s.sync.S3PathStyle, busy)
 					}
 					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-						if ui.PrimaryButton(c, "保存并测试连接").Disabled(busy).Clicked() {
+						if actionButton(c, "保存并测试连接").Disabled(busy).Clicked() {
 							s.testSync()
 						}
 						ui.Column(c).Grow(1).Basis(200).MinWidth(160).Shrink(1).Children(func() { s.syncFeedback(c, "connection") })
@@ -104,19 +104,19 @@ func (s *settings) syncPage(c *ui.Context) {
 								if s.sync.Schedule == "daily" {
 									mode = 1
 								}
-								if ui.Segmented(c, &mode, "按间隔", "每天定时").Label("同步方式").Changed() {
+								if settingSegments(c, &mode, "按间隔", "每天定时").Label("同步方式").Changed() {
 									s.sync.Schedule = []string{"interval", "daily"}[mode]
 								}
 							})
 							nestedSubGroup(c, func() {
 								if s.sync.Schedule == "daily" {
 									subRow(c, "每天时间", "按本机时间，24 小时制", func() {
-										ui.TextInput(c, &s.sync.DailyTime).Label("每天同步时间").Placeholder("21:00").Width(160).MaxWidthPercent(100)
+										settingInput(c, &s.sync.DailyTime).Label("每天同步时间").Placeholder("21:00").Width(160).MaxWidthPercent(100)
 									})
 								} else {
 									subRow(c, "同步间隔 / 分钟", "", func() {
 										value := float64(s.sync.IntervalMinutes)
-										if ui.NumberInput(c, &value, 1, 1440, 1).Label("同步间隔").Width(120).Changed() {
+										if settingNumber(c, &value, 1, 1440, 1).Label("同步间隔").Width(120).Changed() {
 											s.sync.IntervalMinutes = int(value)
 										}
 									})
@@ -126,36 +126,40 @@ func (s *settings) syncPage(c *ui.Context) {
 						switchLine(c, "启动时同步", "启动 FreeType 后同步一次", &s.sync.SyncOnStart, true)
 						subRow(c, "每日最多次数", "0 表示不限；手动同步不受限", func() {
 							value := float64(s.sync.DailyLimit)
-							if ui.NumberInput(c, &value, 0, 1440, 1).Label("每日最多次数").Width(120).Changed() {
+							if settingNumber(c, &value, 0, 1440, 1).Label("每日最多次数").Width(120).Changed() {
 								s.sync.DailyLimit = int(value)
 							}
 						})
 						subRow(c, "失败重试次数", "0 表示不重试", func() {
 							value := float64(s.sync.RetryLimit)
-							if ui.NumberInput(c, &value, 0, 10, 1).Label("失败重试次数").Width(120).Changed() {
+							if settingNumber(c, &value, 0, 10, 1).Label("失败重试次数").Width(120).Changed() {
 								s.sync.RetryLimit = int(value)
 							}
 						})
 						subRow(c, "每台电脑保留备份", "超出时自动清理较早的云端备份", func() {
 							value := float64(s.sync.KeepSnapshots)
-							if ui.NumberInput(c, &value, 1, 100, 1).Label("保留备份数").Width(120).Changed() {
+							if settingNumber(c, &value, 1, 100, 1).Label("保留备份数").Width(120).Changed() {
 								s.sync.KeepSnapshots = int(value)
 							}
 						})
 					}
 					ui.Column(c).FillWidth().Padding(space3, 0, space2, 0).Gap(space2).Children(func() {
 						ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
-							if showPlan && ui.Button(c, "保存同步计划").Disabled(busy).Clicked() {
+							if showPlan && actionButton(c, "保存同步计划").Disabled(busy).Clicked() {
 								s.syncMessageArea = "plan"
 								if s.saveSync() {
 									s.syncMessage = "同步计划已保存"
 									s.syncFailed = false
 								}
 							}
-							if ui.PrimaryButton(c, "立即同步").Disabled(busy || s.autoSync == nil).Clicked() {
+							syncButton := primaryAction
+							if s.syncPreview != nil {
+								syncButton = actionButton
+							}
+							if syncButton(c, "立即同步").Disabled(busy || s.autoSync == nil).Clicked() {
 								s.retrySync()
 							}
-							if ui.Button(c, "打开恢复前备份").Clicked() && s.openFolder != nil {
+							if actionButton(c, "打开恢复前备份").Clicked() && s.openFolder != nil {
 								s.openFolder(filepath.Join(s.syncDataDir(), "sync-backups"))
 							}
 						})
@@ -173,10 +177,10 @@ func (s *settings) syncPage(c *ui.Context) {
 			hasDevices := len(s.syncDevices) > 0 || (s.syncListed && len(s.syncDevices) == 0)
 			settingGroup(c, func() {
 				row(c, "上传与恢复", "上传当前全部设置和数据；每台电脑保留最近 "+fmt.Sprint(s.sync.KeepSnapshots)+" 份备份", func() {
-					if ui.Button(c, "刷新设备").Disabled(busy).Clicked() {
+					if actionButton(c, "刷新设备").Disabled(busy).Clicked() {
 						s.refreshSyncDevices()
 					}
-					if ui.PrimaryButton(c, "立即上传").Disabled(busy).Clicked() {
+					if actionButton(c, "立即上传").Disabled(busy).Clicked() {
 						s.uploadSync()
 					}
 				})
@@ -202,7 +206,7 @@ func (s *settings) syncPage(c *ui.Context) {
 					detail := "最近上传：" + time.Unix(device.Uploaded, 0).Format("2006-01-02 15:04") + " · " + sizeText(device.Size)
 					ui.Column(c).Key("device-" + device.ID).FillWidth().Children(func() {
 						subRow(c, name, detail, func() {
-							if ui.Button(c, "恢复").Label("恢复 " + name).Disabled(busy).Clicked() {
+							if actionButton(c, "恢复").Label("恢复 " + name).Disabled(busy).Clicked() {
 								s.previewSync(device)
 							}
 						})
@@ -212,7 +216,7 @@ func (s *settings) syncPage(c *ui.Context) {
 		})
 	})
 	ui.Row(c).Margin(space2, rowInset, 0, rowInset).Children(func() {
-		if ui.Button(c, "同步说明").Clicked() {
+		if actionButton(c, "同步说明").Clicked() {
 			s.showSyncHelp = !s.showSyncHelp
 		}
 	})
@@ -240,19 +244,19 @@ func (s *settings) syncPage(c *ui.Context) {
 						})
 					})
 				}
-				checkbox(c, &s.syncReplace, "整份替换本机数据").Disabled(busy)
+				inlineSwitch(c, "整份替换本机数据", &s.syncReplace, busy)
 				if s.syncReplace {
 					caption(c, "将恢复备份中的全部内容，包括旧词条和设置；本机之后新增的内容会被替换；恢复前留存备份")
 				}
 				ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Children(func() {
-					if ui.Button(c, "取消预览").Disabled(busy).Clicked() {
+					if actionButton(c, "取消预览").Disabled(busy).Clicked() {
 						s.cancelSyncPreview()
 					}
 					label := "确认合并"
 					if s.syncReplace {
 						label = "确认整份替换"
 					}
-					if ui.PrimaryButton(c, label).Disabled(busy).Clicked() {
+					if primaryAction(c, label).Disabled(busy).Clicked() {
 						s.restoreSync(s.syncRestore)
 					}
 				})
@@ -272,9 +276,9 @@ func (s *settings) encryptionRows(c *ui.Context, busy bool) {
 	}, showPassword, func() {
 		ui.Column(c).FillWidth().Children(func() {
 			s.settingSubRow(c, "sync/备份密码", func() {
-				ui.TextInput(c, &s.sync.EncryptPassword).Password().Label("备份密码").Width(220).MaxWidthPercent(100).Shrink(1)
+				settingInput(c, &s.sync.EncryptPassword).Password().Label("备份密码").Width(220).MaxWidthPercent(100).Shrink(1)
 				// 点了才保存：自动同步不会拿打到一半的密码去加密
-				if ui.Button(c, "保存密码").Disabled(busy).Clicked() {
+				if actionButton(c, "保存密码").Disabled(busy).Clicked() {
 					s.syncMessageArea = "encrypt"
 					if s.saveSync() {
 						s.syncMessage, s.syncFailed = "备份密码已保存；其他电脑要填同一个密码", false
@@ -418,69 +422,69 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 		ui.Row(c).FillWidth().Wrap().GapX(space2).GapY(space2).AlignItems(ui.Center).Children(func() {
 			switch kind {
 			case syncProblemRecordsMismatch:
-				if ui.Button(c, "重建本机同步记录并重试").Disabled(busy).Clicked() {
+				if actionButton(c, "重建本机同步记录并重试").Disabled(busy).Clicked() {
 					s.repairLocalSyncRecordsAndRetry()
 				}
 				if area == "transfer" && s.syncFailedDevice != nil {
-					if ui.Button(c, "忽略同步记录并恢复").Disabled(busy).Clicked() {
+					if actionButton(c, "忽略同步记录并恢复").Disabled(busy).Clicked() {
 						s.confirmForceRestore = true
 						s.confirmSyncResetCloud = false
 					}
 				} else if area == "plan" {
-					if ui.Button(c, "查看云端备份").Disabled(busy).Clicked() {
+					if actionButton(c, "查看云端备份").Disabled(busy).Clicked() {
 						s.locateSetting(setting("sync/上传与恢复"))
 						s.refreshSyncDevices()
 					}
 				}
-				if ui.Button(c, "以本机数据重置云端").Disabled(busy).Clicked() {
+				if actionButton(c, "以本机数据重置云端").Disabled(busy).Clicked() {
 					s.confirmSyncResetCloud = true
 					s.confirmForceRestore = false
 				}
 			case syncProblemCorruptRemote:
-				if ui.Button(c, "刷新设备列表").Disabled(busy).Clicked() {
+				if actionButton(c, "刷新设备列表").Disabled(busy).Clicked() {
 					s.refreshSyncDevices()
 				}
-				if ui.Button(c, "以本机数据重置云端").Disabled(busy).Clicked() {
+				if actionButton(c, "以本机数据重置云端").Disabled(busy).Clicked() {
 					s.confirmSyncResetCloud = true
 					s.confirmForceRestore = false
 				}
 			case syncProblemPassword:
-				if ui.Button(c, "填写备份密码").Disabled(busy).Clicked() {
+				if actionButton(c, "填写备份密码").Disabled(busy).Clicked() {
 					s.locateSetting(setting("sync/备份密码"))
 				}
-				if ui.Button(c, "重试同步").Disabled(busy || s.autoSync == nil).Clicked() {
+				if actionButton(c, "重试同步").Disabled(busy || s.autoSync == nil).Clicked() {
 					s.retrySync()
 				}
-				if ui.Button(c, "以本机数据重置云端").Disabled(busy).Clicked() {
+				if actionButton(c, "以本机数据重置云端").Disabled(busy).Clicked() {
 					s.confirmSyncResetCloud = true
 					s.confirmForceRestore = false
 				}
 			case syncProblemConnection:
-				if ui.Button(c, "定位到同步服务").Disabled(busy).Clicked() {
+				if actionButton(c, "定位到同步服务").Disabled(busy).Clicked() {
 					s.locateSetting(setting("sync/同步服务"))
 				}
-				if ui.Button(c, "测试连接").Disabled(busy).Clicked() {
+				if actionButton(c, "测试连接").Disabled(busy).Clicked() {
 					s.testSync()
 				}
-				if ui.Button(c, "重试同步").Disabled(busy || s.autoSync == nil).Clicked() {
+				if actionButton(c, "重试同步").Disabled(busy || s.autoSync == nil).Clicked() {
 					s.retrySync()
 				}
 			case syncProblemTransient:
 				if area == "transfer" && s.syncFailedDevice != nil {
-					if ui.Button(c, "重新预览").Disabled(busy).Clicked() {
+					if actionButton(c, "重新预览").Disabled(busy).Clicked() {
 						s.previewSync(*s.syncFailedDevice)
 					}
-				} else if ui.Button(c, "立即重试").Disabled(busy || s.autoSync == nil).Clicked() {
+				} else if actionButton(c, "立即重试").Disabled(busy || s.autoSync == nil).Clicked() {
 					s.retrySync()
 				}
 			default:
-				if ui.Button(c, "立即重试").Disabled(busy || s.autoSync == nil).Clicked() {
+				if actionButton(c, "立即重试").Disabled(busy || s.autoSync == nil).Clicked() {
 					s.retrySync()
 				}
-				if ui.Button(c, "重建本机同步记录并重试").Disabled(busy).Clicked() {
+				if actionButton(c, "重建本机同步记录并重试").Disabled(busy).Clicked() {
 					s.repairLocalSyncRecordsAndRetry()
 				}
-				if ui.Button(c, "以本机数据重置云端").Disabled(busy).Clicked() {
+				if actionButton(c, "以本机数据重置云端").Disabled(busy).Clicked() {
 					s.confirmSyncResetCloud = true
 					s.confirmForceRestore = false
 				}
@@ -491,10 +495,10 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 				ui.Text(c, "将先在本机保存恢复前备份，再删除云端旧同步文件并上传当前数据；其他电脑的旧备份将被清理，请确认本机数据完整后再继续").
 					FontSize(textSize(c, fontCaption)).LineHeight(1.5).Wrap()
 				ui.Row(c).FillWidth().Wrap().Gap(space2).Children(func() {
-					if ui.Button(c, "取消").Disabled(busy).Clicked() {
+					if actionButton(c, "取消").Disabled(busy).Clicked() {
 						s.confirmSyncResetCloud = false
 					}
-					if ui.PrimaryButton(c, "确认以本机重置云端").Disabled(busy).Clicked() {
+					if primaryAction(c, "确认以本机重置云端").Disabled(busy).Clicked() {
 						s.resetCloudWithLocal()
 					}
 				})
@@ -505,10 +509,10 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 				ui.Text(c, "将先保存本机恢复前备份，再忽略该备份的同步记录并按正文整份替换本机数据，同时重建同步记录").
 					FontSize(textSize(c, fontCaption)).LineHeight(1.5).Wrap()
 				ui.Row(c).FillWidth().Wrap().Gap(space2).Children(func() {
-					if ui.Button(c, "取消").Disabled(busy).Clicked() {
+					if actionButton(c, "取消").Disabled(busy).Clicked() {
 						s.confirmForceRestore = false
 					}
-					if ui.PrimaryButton(c, "确认按正文恢复").Disabled(busy).Clicked() {
+					if primaryAction(c, "确认按正文恢复").Disabled(busy).Clicked() {
 						s.forceRestoreSync(*s.syncFailedDevice)
 					}
 				})

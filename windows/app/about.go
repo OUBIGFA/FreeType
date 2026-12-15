@@ -43,13 +43,13 @@ func (s *settings) aboutPage(c *ui.Context) {
 		s.settingBlock(c, "about/GitHub", func() {
 			row(c, "GitHub", repositoryURL, func() {
 				ui.Icon(c, githubIcon).FontSize(textSize(c, 20))
-				if ui.Button(c, "打开仓库").Clicked() {
+				if actionButton(c, "打开仓库").Clicked() {
 					s.openLink(repositoryURL)
 				}
 			})
 		})
 		s.settingRow(c, "about/问题反馈", func() {
-			if ui.Button(c, "反馈问题").Clicked() {
+			if actionButton(c, "反馈问题").Clicked() {
 				s.openLink(repositoryURL + "/issues")
 			}
 		})
@@ -66,14 +66,14 @@ func (s *settings) aboutPage(c *ui.Context) {
 					statusPill(c, "有新版本 "+s.updateStatus.Version, pillActive)
 				}
 			}, message, "", func() {
-				if ui.Button(c, "检查更新").Label("检查软件更新").Disabled(s.updateStatus.Busy || s.onCheckUpdates == nil).Clicked() {
+				if actionButton(c, "检查更新").Label("检查软件更新").Disabled(s.updateStatus.Busy || s.onCheckUpdates == nil).Clicked() {
 					s.onCheckUpdates()
 				}
 				if canUpdate {
-					if ui.PrimaryButton(c, "立即更新").Clicked() {
+					if primaryAction(c, "立即更新").Clicked() {
 						s.onUpdateNow()
 					}
-				} else if ui.Button(c, "立即更新").Disabled(true).Clicked() {
+				} else if actionButton(c, "立即更新").Disabled(true).Clicked() {
 				}
 			})
 		})
@@ -90,20 +90,20 @@ func (s *settings) aboutPage(c *ui.Context) {
 	})
 	section(c, "数据与日志", func() {
 		s.settingRow(c, "about/导出诊断", func() {
-			if ui.Button(c, "导出诊断").Disabled(s.saveFile == nil).Clicked() {
+			if actionButton(c, "导出诊断").Disabled(s.saveFile == nil).Clicked() {
 				s.exportDiagnostics()
 			}
 		})
 		if dir := s.status.DataDir; dir != "" {
 			s.settingRowValue(c, "about/用户数据", dir, func() {
-				if ui.Button(c, "打开文件夹").Label("打开用户数据文件夹").Clicked() && s.openFolder != nil {
+				if actionButton(c, "打开文件夹").Label("打开用户数据文件夹").Clicked() && s.openFolder != nil {
 					s.openFolder(dir)
 				}
 			})
 		}
 		if dir := s.status.LogDir; dir != "" {
 			s.settingRow(c, "about/日志", func() {
-				if ui.Button(c, "打开文件夹").Label("打开日志文件夹").Clicked() && s.openFolder != nil {
+				if actionButton(c, "打开文件夹").Label("打开日志文件夹").Clicked() && s.openFolder != nil {
 					s.openFolder(dir)
 				}
 			})
@@ -112,12 +112,12 @@ func (s *settings) aboutPage(c *ui.Context) {
 	s.candidateDiagnosticsSection(c)
 	section(c, "来源与许可", func() {
 		s.settingRow(c, "about/开源信息", func() {
-			if ui.Button(c, "查看开源说明").Clicked() {
+			if actionButton(c, "查看开源说明").Clicked() {
 				s.openLink(repositoryURL + "/tree/main/third_party")
 			}
 		})
 		s.settingRow(c, "about/词库", func() {
-			if ui.Button(c, "查看许可文件").Clicked() && s.openFolder != nil {
+			if actionButton(c, "查看许可文件").Clicked() && s.openFolder != nil {
 				s.openFolder(filepath.Join(s.resources, "data"))
 			}
 		})

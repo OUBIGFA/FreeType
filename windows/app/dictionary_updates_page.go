@@ -44,7 +44,7 @@ func (s *settings) dictionaryUpdateSection(c *ui.Context) {
 					statusPill(c, "无", pillNeutral)
 				}
 			}, pendingDesc, "", func() {
-				if ui.Button(c, "取消").Label("取消待生效的词库").Disabled(manager == nil || state.Busy || status.Pending == "").Clicked() {
+				if actionButton(c, "取消").Label("取消待生效的词库").Disabled(manager == nil || state.Busy || status.Pending == "").Clicked() {
 					go func() { _ = manager.cancelPending() }()
 				}
 			})
@@ -55,7 +55,7 @@ func (s *settings) dictionaryUpdateSection(c *ui.Context) {
 					statusPill(c, "可更新 "+state.Available, pillActive)
 				}
 			}, state.Message, "", func() {
-				if ui.Button(c, "检查词库更新").Disabled(manager == nil || state.Busy).Clicked() {
+				if actionButton(c, "检查词库更新").Disabled(manager == nil || state.Busy).Clicked() {
 					go func() {
 						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 						defer cancel()
@@ -64,16 +64,16 @@ func (s *settings) dictionaryUpdateSection(c *ui.Context) {
 				}
 				downloadDisabled := manager == nil || state.Busy || state.Available == ""
 				if !downloadDisabled {
-					if ui.PrimaryButton(c, "下载更新").Label("下载词库更新").Clicked() {
+					if actionButton(c, "下载更新").Label("下载词库更新").Clicked() {
 						go func() {
 							ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 							defer cancel()
 							_ = manager.downloadAvailable(ctx)
 						}()
 					}
-				} else if ui.Button(c, "下载更新").Label("下载词库更新").Disabled(true).Clicked() {
+				} else if actionButton(c, "下载更新").Label("下载词库更新").Disabled(true).Clicked() {
 				}
-				if ui.Button(c, "恢复上一版").Label("恢复上一版词库").Disabled(manager == nil || state.Busy || status.Current == "").Clicked() {
+				if actionButton(c, "恢复上一版").Label("恢复上一版词库").Disabled(manager == nil || state.Busy || status.Current == "").Clicked() {
 					go func() { _ = manager.restorePrevious() }()
 				}
 			})

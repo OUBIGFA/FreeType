@@ -30,18 +30,18 @@ func (s *settings) candidateDiagnosticsSection(c *ui.Context) {
 			message = s.diagnosticsError
 		}
 		row(c, "本机记录", message, func() {
-			if ui.Button(c, "刷新状态").Disabled(s.diagnosticsBusy).Clicked() {
+			if actionButton(c, "刷新状态").Disabled(s.diagnosticsBusy).Clicked() {
 				s.runCandidateDiagnostics("get_candidate_diagnostics", false)
 			}
-			if ui.Button(c, "清空记录").Disabled(s.diagnosticsBusy).Clicked() {
+			if actionButton(c, "清空记录").Disabled(s.diagnosticsBusy).Clicked() {
 				s.confirmDiagnosticsClear = true
 			}
 		})
 		row(c, "导出内容", "记录包含正文；请自行检查后再分享", func() {
-			if ui.Button(c, "导出记录").Disabled(s.diagnosticsBusy || s.saveFile == nil).Clicked() {
+			if actionButton(c, "导出记录").Disabled(s.diagnosticsBusy || s.saveFile == nil).Clicked() {
 				s.runCandidateDiagnostics("export_candidate_diagnostics", false)
 			}
-			if ui.Button(c, "导出评测样本").Disabled(s.diagnosticsBusy || s.saveFile == nil).Clicked() {
+			if actionButton(c, "导出评测样本").Disabled(s.diagnosticsBusy || s.saveFile == nil).Clicked() {
 				s.runCandidateDiagnostics("export_candidate_diagnostics", true)
 			}
 		})

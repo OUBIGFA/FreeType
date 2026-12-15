@@ -14,9 +14,9 @@ func (s *settings) vimSection(c *ui.Context) {
 	section(c, "Vim 模式", func() {
 		s.settingBlock(c, "features/Vim 程序", func() {
 			ui.Row(c).FillWidth().Padding(space3, 0).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c, &s.newVimApp).Label("Vim 程序名").Placeholder("输入程序名，例如 code.exe 或 gvim.exe").
+				settingInput(c, &s.newVimApp).Label("Vim 程序名").Placeholder("输入程序名，例如 code.exe 或 gvim.exe").
 					Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1)
-				if ui.PrimaryButton(c, "添加程序").Label("添加 Vim 程序").Clicked() {
+				if actionButton(c, "添加程序").Label("添加 Vim 程序").Clicked() {
 					if app, valid := normalizePresetApp(s.newVimApp); valid {
 						found := false
 						for _, existing := range s.config.VimModeApps {
@@ -36,7 +36,7 @@ func (s *settings) vimSection(c *ui.Context) {
 		remove := -1
 		for i, app := range s.config.VimModeApps {
 			row(c, app, "Esc 切英文", func() {
-				if ui.Button(c, "移除").Label("移除 Vim 程序 " + app).Clicked() {
+				if actionButton(c, "移除").Label("移除 Vim 程序 " + app).Clicked() {
 					remove = i
 				}
 			})
@@ -135,7 +135,7 @@ func (s *settings) appPresetSection(c *ui.Context) {
 									selected = options[i+1]
 								}
 							}
-							if ui.Select(c, &selected, options).Label("打开的窗口").Width(280).MaxWidthPercent(100).Shrink(1).Changed() && selected != "手动输入" {
+							if settingSelect(c, &selected, options).Label("打开的窗口").Width(280).MaxWidthPercent(100).Shrink(1).Changed() && selected != "手动输入" {
 								for i, app := range s.apps {
 									if options[i+1] == selected {
 										s.newPresetApp = app.App
@@ -144,24 +144,24 @@ func (s *settings) appPresetSection(c *ui.Context) {
 								}
 							}
 						}
-						if ui.Button(c, "刷新打开的窗口").Clicked() {
+						if actionButton(c, "刷新打开的窗口").Clicked() {
 							s.refreshApps()
 						}
 					})
 					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-						ui.TextInput(c, &s.newPresetApp).Label("指定程序").Placeholder("程序名或完整路径，例如 code.exe").Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1)
+						settingInput(c, &s.newPresetApp).Label("指定程序").Placeholder("程序名或完整路径，例如 code.exe").Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1)
 						mode := 0
 						if s.newPresetMode == "chinese" {
 							mode = 1
 						}
-						if ui.Segmented(c, &mode, "切换为英文", "切换为中文").Label("切入时").Changed() {
+						if settingSegments(c, &mode, "切换为英文", "切换为中文").Label("切入时").Changed() {
 							if mode == 0 {
 								s.newPresetMode = "english"
 							} else {
 								s.newPresetMode = "chinese"
 							}
 						}
-						if ui.PrimaryButton(c, "添加 / 更新").Clicked() {
+						if primaryAction(c, "添加 / 更新").Clicked() {
 							s.addPreset()
 						}
 					})
@@ -186,19 +186,16 @@ func (s *settings) appPresetSection(c *ui.Context) {
 					if i > 0 {
 						item.BorderWidth(1, 0, 0, 0).BorderColor(p.border)
 					}
-					if item.Hovered() {
-						item.Background(p.cardHover)
-					}
+					rowHighlight(c, item, false, 0, scrollGutter)
 					item.Children(func() {
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
-							ui.Text(c, rule.App).SingleLine()
-							caption(c, "切入时："+nameOf(presetModes, mode))
+							listText(c, rule.App)
 						})
 						if choose(c, "模式", presetModes, &mode, 130) {
 							change, changeMode = i, mode
 						}
 						onIntent(c, item, func() {
-							if ui.Button(c, "删除").Label("删除 " + rule.App).Clicked() {
+							if actionButton(c, "删除").Label("删除 " + rule.App).Clicked() {
 								remove = i
 							}
 						})

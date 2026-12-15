@@ -81,13 +81,13 @@ func (s *settings) defaultTipRow(c *ui.Context) {
 		}, "", "", func() {
 			canSetDefault := s.defaultTip != nil && !s.defaultTipBusy && !s.defaultTipActive
 			if s.defaultTipKnown && !s.defaultTipActive && s.defaultTip != nil {
-				if ui.PrimaryButton(c, "设为默认").Disabled(!canSetDefault).Clicked() {
+				if primaryAction(c, "设为默认").Disabled(!canSetDefault).Clicked() {
 					s.refreshDefaultTip(true)
 				}
-			} else if ui.Button(c, "设为默认").Disabled(!canSetDefault).Clicked() {
+			} else if actionButton(c, "设为默认").Disabled(!canSetDefault).Clicked() {
 				s.refreshDefaultTip(true)
 			}
-			if ui.Button(c, "系统设置").Disabled(s.openURL == nil).Clicked() {
+			if actionButton(c, "系统设置").Disabled(s.openURL == nil).Clicked() {
 				s.openLink("ms-settings:regionlanguage")
 			}
 		})
@@ -105,10 +105,10 @@ func (s *settings) neuralModelRow(c *ui.Context) {
 		rowWithMeta(c, setting("features/整句增强模型").Title, func() {
 			statusPill(c, label, tone)
 		}, "", "", func() {
-			if ui.Button(c, "导入模型").Disabled(!s.status.Ready || s.openModel == nil || s.modelBusy).Clicked() {
+			if actionButton(c, "导入模型").Disabled(!s.status.Ready || s.openModel == nil || s.modelBusy).Clicked() {
 				s.changeNeuralModel(true)
 			}
-			if s.status.NeuralModel == "external" && ui.Button(c, "恢复内置模型").Disabled(s.modelBusy).Clicked() {
+			if s.status.NeuralModel == "external" && actionButton(c, "恢复内置模型").Disabled(s.modelBusy).Clicked() {
 				s.confirmModelReset = true
 			}
 		})

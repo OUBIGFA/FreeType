@@ -47,7 +47,7 @@ func (s *settings) enhancementRow(c *ui.Context) {
 					if v.progress.total > 0 {
 						ui.Progress(c, float64(v.progress.received)/float64(v.progress.total)).Width(textSize(c, 80)).Label(m.name + " 下载进度")
 					}
-					if s.enhancementCancel != nil && v.progress.stage != "正在应用模型" && ui.Button(c, "取消下载").Clicked() {
+					if s.enhancementCancel != nil && v.progress.stage != "正在应用模型" && actionButton(c, "取消下载").Clicked() {
 						s.enhancementCancel()
 						s.enhancementCancel = nil
 						v.progress = modelProgress{stage: "正在取消下载"}
@@ -59,24 +59,24 @@ func (s *settings) enhancementRow(c *ui.Context) {
 					if v.status.Enabled {
 						toggle, action = "关闭", "disable"
 					}
-					if ui.Button(c, toggle).Disabled(s.enhancementBusy).Clicked() {
+					if actionButton(c, toggle).Disabled(s.enhancementBusy).Clicked() {
 						s.modelAction(i, action)
 					}
 				}
-				if ui.Button(c, "检查更新").Disabled(s.enhancementBusy).Clicked() {
+				if actionButton(c, "检查更新").Disabled(s.enhancementBusy).Clicked() {
 					s.modelAction(i, "check")
 				}
 				title := "下载"
 				if v.installed != "" {
 					title = "更新模型"
 				}
-				if ui.Button(c, title).Disabled(s.enhancementBusy).Clicked() {
+				if actionButton(c, title).Disabled(s.enhancementBusy).Clicked() {
 					s.modelAction(i, "download")
 				}
-				if v.installed != "" && ui.Button(c, "删除").Disabled(s.enhancementBusy).Clicked() {
+				if v.installed != "" && actionButton(c, "删除").Disabled(s.enhancementBusy).Clicked() {
 					v.confirmDelete = true
 				}
-				if ui.Button(c, "说明").Clicked() {
+				if actionButton(c, "说明").Clicked() {
 					s.openLink("https://github.com/" + m.repo)
 				}
 			})

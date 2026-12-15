@@ -189,7 +189,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 			changed = s.settingSwitch(c, "mascot/跟随 FreeType 启动", true, &next.Autostart) || changed
 			changed = s.settingSwitch(c, "mascot/显示宠物", true, &next.Visible) || changed
 			s.settingSubRow(c, "mascot/窗口位置", func() {
-				if ui.Button(c, s.mascotText("回到右下角")).Clicked() {
+				if actionButton(c, s.mascotText("回到右下角")).Clicked() {
 					s.resetMascotPosition(false)
 					next = s.mascotSettings
 				}
@@ -203,7 +203,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 					selected = appearance.Name
 				}
 			}
-			if ui.Select(c, &selected, names(appearances)).Label(s.mascotText("形象")).Placeholder(s.mascotText("选择形象")).Width(180).MaxWidthPercent(100).Shrink(1).Changed() {
+			if settingSelect(c, &selected, names(appearances)).Label(s.mascotText("形象")).Placeholder(s.mascotText("选择形象")).Width(180).MaxWidthPercent(100).Shrink(1).Changed() {
 				next.Appearance = idOf(appearances, selected)
 				changed = true
 			}
@@ -226,7 +226,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 					case mascot.RightClickMenu:
 						action = 2
 					}
-					if ui.Segmented(c, &action, s.mascotText("打开设置"), s.mascotText("直接隐藏"), s.mascotText("弹出菜单")).Label(s.mascotText("常驻右键操作")).Changed() {
+					if settingSegments(c, &action, s.mascotText("打开设置"), s.mascotText("直接隐藏"), s.mascotText("弹出菜单")).Label(s.mascotText("常驻右键操作")).Changed() {
 						next.RightClickAction = [...]string{mascot.RightClickSettings, mascot.RightClickHide, mascot.RightClickMenu}[action]
 						changed = true
 					}
@@ -241,20 +241,20 @@ func (s *settings) mascotPage(c *ui.Context) {
 				})
 				s.settingSubRow(c, "mascot/初始距离", func() {
 					gap := float64(next.FollowDistance)
-					if ui.NumberInput(c, &gap, 0, 240, 1).Label(s.mascotText("初始距离")).Width(120).Changed() {
+					if settingNumber(c, &gap, 0, 240, 1).Label(s.mascotText("初始距离")).Width(120).Changed() {
 						next.FollowDistance = int(gap)
 						changed = true
 					}
 				})
 				s.settingSubRow(c, "mascot/跟随位置", func() {
-					if ui.Button(c, s.mascotText("重置跟随位置")).Clicked() {
+					if actionButton(c, s.mascotText("重置跟随位置")).Clicked() {
 						s.resetMascotPosition(true)
 						next = s.mascotSettings
 					}
 				})
 				s.settingSubRow(c, "mascot/消失后等待", func() {
 					delay := float64(next.FollowDelayMS) / 1000
-					if ui.NumberInput(c, &delay, 0, 60, 0.1).Label(s.mascotText("消失后等待（秒）")).Width(120).Changed() {
+					if settingNumber(c, &delay, 0, 60, 0.1).Label(s.mascotText("消失后等待（秒）")).Width(120).Changed() {
 						next.FollowDelayMS = int(math.Round(delay * 1000))
 						changed = true
 					}
@@ -292,7 +292,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space4).Wrap().Children(func() {
 							item := s.settingItem("mascot/毛色选择")
 							texts(c, item.Title, item.Description)
-							if ui.Button(c, s.mascotText("新建我的猫")).Clicked() {
+							if actionButton(c, s.mascotText("新建我的猫")).Clicked() {
 								cat := mascot.DefaultCustomCat()
 								cat.Name = fmt.Sprintf("我的猫 %d", len(s.mascotCats)+1)
 								s.saveCustomCat(cat, true)
@@ -343,8 +343,8 @@ func (s *settings) mascotPage(c *ui.Context) {
 					s.notice = "已导入并切换到「" + cat.Name + "」"
 				}
 				ui.Row(c).Gap(space2).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.TextInput(c, &s.mascotCoatCodeDraft).Placeholder(s.mascotText("粘贴毛色码 JSON")).Label("毛色码").Width(240).OnSubmit(importCoatCode)
-					if ui.Button(c, s.mascotText("导入")).Disabled(strings.TrimSpace(s.mascotCoatCodeDraft) == "").Clicked() {
+					settingInput(c, &s.mascotCoatCodeDraft).Placeholder(s.mascotText("粘贴毛色码 JSON")).Label("毛色码").Width(240).OnSubmit(importCoatCode)
+					if actionButton(c, s.mascotText("导入")).Disabled(strings.TrimSpace(s.mascotCoatCodeDraft) == "").Clicked() {
 						importCoatCode()
 					}
 				})
@@ -448,7 +448,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 		changed = s.settingSwitch(c, "mascot/默认以管理员身份运行", false, &next.RunAsAdmin) || changed
 		if !s.mascotStatus.Elevated {
 			s.settingRow(c, "mascot/以管理员身份重启", func() {
-				if ui.Button(c, s.mascotText("以管理员身份重启")).Disabled(!next.Enabled || s.onMascotRestartAdmin == nil).Clicked() {
+				if actionButton(c, s.mascotText("以管理员身份重启")).Disabled(!next.Enabled || s.onMascotRestartAdmin == nil).Clicked() {
 					s.background(func() func() {
 						err := s.onMascotRestartAdmin()
 						return func() {
@@ -480,13 +480,13 @@ func (s *settings) mascotPage(c *ui.Context) {
 			changed = s.settingSwitch(c, "mascot/文字提醒", true, &next.ReminderTextEnabled) || changed
 			s.settingSubRow(c, "mascot/提醒间隔", func() {
 				interval := float64(next.ReminderIntervalMinutes)
-				if ui.NumberInput(c, &interval, mascot.MinReminderMinutes, mascot.MaxReminderMinutes, 1).Label("提醒间隔").Width(120).Changed() {
+				if settingNumber(c, &interval, mascot.MinReminderMinutes, mascot.MaxReminderMinutes, 1).Label("提醒间隔").Width(120).Changed() {
 					next.ReminderIntervalMinutes = int(math.Round(interval))
 					changed = true
 				}
 			})
 			s.settingSubRow(c, "mascot/提醒内容", func() {
-				if ui.TextInput(c, &next.ReminderText).Placeholder(s.mascotText("例如：起来喝口水、活动一下")).Label("提醒内容").Width(280).Changed() {
+				if settingInput(c, &next.ReminderText).Placeholder(s.mascotText("例如：起来喝口水、活动一下")).Label("提醒内容").Width(280).Changed() {
 					changed = true
 				}
 			})
@@ -509,7 +509,7 @@ func (s *settings) mascotPage(c *ui.Context) {
 					client := mascot.MCPClientByID(s.mascotMCPClient)
 					subRow(c, s.settingItem("mascot/MCP 客户端").Title, s.mascotText("配置文件位置：")+client.Location, func() {
 						choose(c, "MCP 客户端", mascotMCPClientChoices(), &s.mascotMCPClient, 200)
-						if ui.Button(c, s.mascotText("复制配置")).Clicked() {
+						if actionButton(c, s.mascotText("复制配置")).Clicked() {
 							snippet := mascot.MCPSnippet(s.mascotMCPClient, s.mascotExePath())
 							if s.copyText != nil {
 								if err := s.copyText(snippet); err != nil {
@@ -538,17 +538,17 @@ func (s *settings) mascotPage(c *ui.Context) {
 			}
 		})
 		s.settingRow(c, "general/显示托盘图标", func() {
-			if ui.Button(c, s.mascotText("打开常规设置")).Clicked() {
+			if actionButton(c, s.mascotText("打开常规设置")).Clicked() {
 				s.locateSetting(setting("general/显示托盘图标"))
 			}
 		})
 		s.settingRow(c, "about/检查更新", func() {
-			if ui.Button(c, s.mascotText("打开软件更新")).Clicked() {
+			if actionButton(c, s.mascotText("打开软件更新")).Clicked() {
 				s.locateSetting(setting("about/检查更新"))
 			}
 		})
 		row(c, "7paws v0.6.0 · MIT", "", func() {
-			if ui.Button(c, s.mascotText("打开项目主页")).Clicked() && s.openURL != nil {
+			if actionButton(c, s.mascotText("打开项目主页")).Clicked() && s.openURL != nil {
 				_ = s.openURL("https://github.com/7wdn/7paws")
 			}
 		})
@@ -571,7 +571,7 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 				ui.Row(c).FillWidth().Wrap().GapX(space4).GapY(space3).AlignItems(ui.Center).Children(func() {
 					ui.Row(c).Gap(space2).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, s.mascotText("名称")).FontSize(textSize(c, fontCaption)).TextColor(p.muted).SingleLine()
-						if ui.TextInput(c, &cat.Name).Placeholder("我的猫").Label("自定义猫名称").Width(160).Changed() {
+						if settingInput(c, &cat.Name).Placeholder("我的猫").Label("自定义猫名称").Width(160).Changed() {
 							catChanged = true
 						}
 					})
@@ -614,7 +614,7 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 
 				// 照片取色、斑纹管理、毛色码复制与删除
 				ui.Row(c).FillWidth().Wrap().GapX(space2).GapY(space2).AlignItems(ui.Center).Children(func() {
-					if ui.Button(c, s.mascotText("从照片取色")).Disabled(s.openMascotPhoto == nil).Clicked() {
+					if actionButton(c, s.mascotText("从照片取色")).Disabled(s.openMascotPhoto == nil).Clicked() {
 						path, err := s.openMascotPhoto()
 						if err != nil {
 							s.notice = "打开照片失败：" + err.Error()
@@ -638,7 +638,7 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 							})
 						}
 					}
-					if ui.Button(c, s.mascotText("复制毛色码")).Clicked() {
+					if actionButton(c, s.mascotText("复制毛色码")).Clicked() {
 						code := mascot.ExportCoatCode(cat)
 						if s.copyText != nil {
 							if err := s.copyText(code); err != nil {
@@ -651,7 +651,7 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 						}
 					}
 					if len(cat.Spots) > 0 {
-						if ui.Button(c, fmt.Sprintf(s.mascotText("清空斑纹（%d）"), len(cat.Spots))).Clicked() {
+						if actionButton(c, fmt.Sprintf(s.mascotText("清空斑纹（%d）"), len(cat.Spots))).Clicked() {
 							previousSpots := append([]mascot.CatSpot(nil), cat.Spots...)
 							catID := cat.ID
 							cat.Spots = []mascot.CatSpot{}
@@ -668,7 +668,7 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 							})
 						}
 					}
-					if ui.Button(c, s.mascotText("删除这只猫")).Clicked() {
+					if actionButton(c, s.mascotText("删除这只猫")).Clicked() {
 						s.confirmMascotDelete = true
 					}
 				})

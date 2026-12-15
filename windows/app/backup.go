@@ -62,10 +62,10 @@ func exportedSummary(response Response, parts []string) string {
 func (s *settings) backupSection(c *ui.Context) {
 	section(c, "一键导入导出", func() {
 		s.settingRow(c, "sync/全部设置和数据", func() {
-			if ui.Button(c, "导入").Label("导入全部设置").Clicked() {
+			if actionButton(c, "导入").Label("导入全部设置").Clicked() {
 				s.chooseSettingsBackup()
 			}
-			if ui.Button(c, "导出").Label("导出全部设置").Clicked() {
+			if actionButton(c, "导出").Label("导出全部设置").Clicked() {
 				if len(s.exportParts) != len(backupParts) {
 					s.exportParts = make([]bool, len(backupParts))
 					for i := range s.exportParts {
@@ -79,7 +79,7 @@ func (s *settings) backupSection(c *ui.Context) {
 	})
 	section(c, "恢复设置", func() {
 		s.settingRow(c, "sync/恢复出厂设置", func() {
-			if ui.Button(c, "恢复出厂设置").Disabled(!s.loaded || s.syncBusy != "" || s.autoSyncStatus.Busy).Clicked() {
+			if actionButton(c, "恢复出厂设置").Disabled(!s.loaded || s.syncBusy != "" || s.autoSyncStatus.Busy).Clicked() {
 				s.confirmFactoryReset = true
 			}
 		})
@@ -185,17 +185,17 @@ func (s *settings) exportDialog(c *ui.Context) {
 				})
 			})
 			ui.Field(c, "备份密码（可选）", func() {
-				ui.TextInput(c, &s.exportPassword).Password().Placeholder("留空则不加密").Label("导出备份密码").FillWidth()
+				settingInput(c, &s.exportPassword).Password().Placeholder("留空则不加密").Label("导出备份密码").FillWidth()
 			}).FillWidth()
 			none := len(s.chosenExportParts()) == 0
 			if none {
 				errorText(c, "请至少选择一项")
 			}
 			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
-				if ui.Button(c, "取消").Label("取消导出").Clicked() {
+				if actionButton(c, "取消").Label("取消导出").Clicked() {
 					s.exportChoosing, s.exportPassword = false, ""
 				}
-				if ui.PrimaryButton(c, "导出").Label("导出选中的数据").Disabled(none).Clicked() {
+				if primaryAction(c, "导出").Label("导出选中的数据").Disabled(none).Clicked() {
 					s.exportChoosing = false
 					name := "FreeType 全部设置.zip"
 					if s.exportPassword != "" {
@@ -217,17 +217,17 @@ func (s *settings) unlockDialog(c *ui.Context) {
 				ui.Text(c, "备份文件 "+filepath.Base(s.lockedBackupPath)+" 已加密；请输入导出时设置的备份密码").Wrap().LineHeight(1.5).TextColor(colors(c).muted)
 			})
 			ui.Field(c, "备份密码", func() {
-				ui.TextInput(c, &s.restorePassword).Password().Placeholder("备份密码").Label("导入备份密码").FillWidth()
+				settingInput(c, &s.restorePassword).Password().Placeholder("备份密码").Label("导入备份密码").FillWidth()
 			}).FillWidth()
 			if s.unlockError != "" {
 				errorText(c, s.unlockError)
 			}
 			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
-				if ui.Button(c, "取消").Label("取消解锁备份").Clicked() {
+				if actionButton(c, "取消").Label("取消解锁备份").Clicked() {
 					s.unlockingRestore = false
 					s.lockedBackupPath, s.restorePassword, s.unlockError = "", "", ""
 				}
-				if ui.PrimaryButton(c, "继续").Label("解锁备份").Clicked() {
+				if primaryAction(c, "继续").Label("解锁备份").Clicked() {
 					if s.restorePassword == "" {
 						s.unlockError = "请输入备份密码"
 						return

@@ -28,7 +28,7 @@ func (s *settings) openDictionaryConversion(learningOnly bool) {
 func (s *settings) dictionaryConversionSection(c *ui.Context) {
 	section(c, "导出与转换", func() {
 		s.settingRow(c, "dicts/词库导出与转换", func() {
-			if ui.Button(c, "词库导出与转换").Clicked() {
+			if actionButton(c, "词库导出与转换").Clicked() {
 				s.openDictionaryConversion(false)
 			}
 		})
@@ -73,7 +73,7 @@ func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 							choose(c, "来源格式", dictionaryFormatChoices(dictionaryFormats.Import), &s.conversionInput, 0)
 						}).FillWidth()
 						ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-							if ui.Button(c, "选择词库文件").Disabled(s.openFile == nil).Clicked() {
+							if actionButton(c, "选择词库文件").Disabled(s.openFile == nil).Clicked() {
 								s.background(func() func() {
 									path := s.openFile("选择要转换的词库")
 									return func() {
@@ -114,14 +114,14 @@ func (s *settings) dictionaryConversionDialog(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(space2).Wrap().Justify(ui.End).Margin(space1, 0, 0, 0).Children(func() {
 				if s.conversionBusy {
 					ui.Text(c, "正在转换").FontSize(textSize(c, fontCaption))
-					if ui.Button(c, "取消转换").Clicked() && s.conversionCancel != nil {
+					if actionButton(c, "取消转换").Clicked() && s.conversionCancel != nil {
 						s.conversionCancel()
 					}
 				} else {
-					if ui.Button(c, "关闭").Label("关闭词库转换").Clicked() {
+					if actionButton(c, "关闭").Label("关闭词库转换").Clicked() {
 						s.conversionOpen = false
 					}
-					if ui.PrimaryButton(c, "转换并导出").Disabled(s.saveFile == nil).Clicked() {
+					if primaryAction(c, "转换并导出").Disabled(s.saveFile == nil).Clicked() {
 						s.startDictionaryConversion()
 					}
 				}

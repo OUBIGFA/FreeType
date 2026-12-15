@@ -162,23 +162,23 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 				ui.Column(c).FillWidth().Padding(space4, 0).Gap(space3).Children(func() {
 					ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.End).Children(func() {
 						ui.Field(c, "词库名称", func() {
-							ui.TextInput(c, &s.dictionaryRename).Label("词库名称").FillWidth()
+							settingInput(c, &s.dictionaryRename).Label("词库名称").FillWidth()
 						}).Width(200).MaxWidthPercent(100)
 						ui.Field(c, "词库说明", func() {
-							ui.TextInput(c, &s.dictionaryDescription).Label("词库说明").Placeholder("说明用途或来源，最多 500 字").FillWidth()
+							settingInput(c, &s.dictionaryDescription).Label("词库说明").Placeholder("说明用途或来源，最多 500 字").FillWidth()
 						}).Grow(1).Basis(220).MinWidth(180)
-						if ui.Button(c, "保存名称与说明").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+						if actionButton(c, "保存名称与说明").Disabled(s.dictionaryBusy || page == nil).Clicked() {
 							s.changeDictionary(page.Dictionary, s.dictionaryRename, page.Dictionary.Enabled, s.dictionaryDescription)
 						}
 					})
 					ui.Row(c).Gap(space3).Wrap().Children(func() {
-						if ui.Button(c, "导出词表").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+						if actionButton(c, "导出词表").Disabled(s.dictionaryBusy || page == nil).Clicked() {
 							s.transferDictionary(s.dictionaryName, false)
 						}
-						if ui.Button(c, "从文件替换").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+						if actionButton(c, "从文件替换").Disabled(s.dictionaryBusy || page == nil).Clicked() {
 							s.confirmDictionaryReplace = true
 						}
-						if ui.Button(c, "收起浏览").Disabled(s.dictionaryBusy).Clicked() {
+						if actionButton(c, "收起浏览").Disabled(s.dictionaryBusy).Clicked() {
 							s.dictionaryName = ""
 							s.dictionaryPage = nil
 							s.dictionaryQuery = ""
@@ -192,7 +192,7 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 				// 搜索、翻页与批量操作区
 				ui.Column(c).FillWidth().Padding(space4, 0).Gap(space3).Children(func() {
 					ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-						if ui.SearchField(c, &s.dictionaryQuery).Label("搜索词库词条").Placeholder("搜索词语或拼音").
+						if settingSearch(c, &s.dictionaryQuery).Label("搜索词库词条").Placeholder("搜索词语或拼音").
 							Grow(1).Basis(220).MinWidth(180).MaxWidthPercent(100).Changed() {
 							s.queryDictionary(0)
 						}
@@ -202,10 +202,10 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 							ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 								ui.Text(c, fmt.Sprintf("共 %d 条 · 第 %d / %d 页", page.Total, currentPage, totalPages)).
 									FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
-								if ui.Button(c, "上一页").Label("词库上一页").Disabled(s.dictionaryBusy || page.Offset == 0).Clicked() {
+								if actionButton(c, "上一页").Label("词库上一页").Disabled(s.dictionaryBusy || page.Offset == 0).Clicked() {
 									s.queryDictionary(max(0, page.Offset-dictionaryPageSize))
 								}
-								if ui.Button(c, "下一页").Label("词库下一页").Disabled(s.dictionaryBusy || page.Offset+len(page.Entries) >= page.Total).Clicked() {
+								if actionButton(c, "下一页").Label("词库下一页").Disabled(s.dictionaryBusy || page.Offset+len(page.Entries) >= page.Total).Clicked() {
 									s.queryDictionary(page.Offset + dictionaryPageSize)
 								}
 							})
@@ -242,7 +242,7 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 						row(c, "正在读取词条", "", nil)
 					} else {
 						row(c, "词条尚未载入", "读取失败或尚未完成，可点击重试", func() {
-							if ui.Button(c, "重试读取词条").Clicked() {
+							if actionButton(c, "重试读取词条").Clicked() {
 								s.queryDictionary(0)
 							}
 						})
@@ -265,9 +265,7 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 					if i > 0 {
 						item.BorderWidth(1, 0, 0, 0).BorderColor(p.border)
 					}
-					if checked || item.Hovered() {
-						item.Background(p.cardHover)
-					}
+					rowHighlight(c, item, checked, 0, scrollGutter)
 					item.Children(func() {
 						if checkbox(c, &checked, "").Label("选择 " + entry.Word + " " + entry.Pinyin).Disabled(s.dictionaryBusy).Changed() {
 							s.dictionarySelected[key] = checked
@@ -277,8 +275,8 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 							content.Cursor(ui.CursorPointer)
 						}
 						content.Children(func() {
-							ui.Text(c, entry.Word).FontWeight(500).Width(132).SingleLine().Tooltip(entry.Word)
-							ui.Text(c, entry.Pinyin).Grow(1).Basis(0).MinWidth(0).SingleLine().TextColor(p.muted).Tooltip(entry.Pinyin)
+							listText(c, entry.Word).FontWeight(500).Width(132)
+							listText(c, entry.Pinyin).Grow(1).Basis(0).MinWidth(0).TextColor(p.muted)
 							ui.Textf(c, "权重 %d", entry.Weight).FontSize(textSize(c, fontCaption)).TextColor(p.muted).MinWidth(textSize(c, 84)).SingleLine().Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
 						})
 						if !s.dictionaryBusy && content.Clicked() {
