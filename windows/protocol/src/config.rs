@@ -254,6 +254,7 @@ pub struct Config {
     pub auto_pair: bool,
     /// 习惯连打左右两半时，补全后紧接着按下的右半标点不再重复插入（默认关）。
     pub auto_pair_absorb_closing: bool,
+    pub auto_pair_wrap_selection: bool,
     /// 每七天检查并下载词库更新包（默认关）；下载校验后在下次服务启动时生效。
     pub dictionary_auto_update: bool,
     /// 中英文之间自动加空格（总开关，默认开）；字母、数字两种分别控制。
@@ -431,6 +432,7 @@ impl Default for Config {
             corner_quotes: false,
             auto_pair: true,
             auto_pair_absorb_closing: false,
+            auto_pair_wrap_selection: false,
             dictionary_auto_update: false,
             autospace: true,
             autospace_letters: true,

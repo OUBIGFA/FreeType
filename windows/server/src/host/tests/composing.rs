@@ -369,6 +369,46 @@ fn absorbing_a_typed_closing_mark_follows_its_switch() {
 }
 
 #[test]
+fn wrap_selection_only_for_direct_chinese_pairs() {
+    let mut host = host("pair-wrap");
+    assert!(!press(&mut host, '(' as u32).pair_wrap_selection);
+    configure(&mut host, |config| config.auto_pair_wrap_selection = true);
+    host.connect(2, "windowsterminal.exe".into());
+    assert!(!key_with(&mut host, 2, '(' as u32, 0).pair_wrap_selection);
+    for (key, pair) in [
+        ('(', "（）"),
+        ('[', "【】"),
+        ('<', "《》"),
+        ('{', "「」"),
+        ('"', "“”"),
+        ('\'', "‘’"),
+    ] {
+        let frame = press(&mut host, key as u32);
+        assert!(frame.pair_wrap_selection && frame.pair_enabled);
+        assert_eq!(frame.commit.as_deref(), Some(pair));
+    }
+    for key in [')', ']', '>', '}', ','] {
+        assert!(!press(&mut host, key as u32).pair_wrap_selection);
+    }
+    configure(&mut host, |config| config.corner_quotes = true);
+    let frame = press(&mut host, '"' as u32);
+    assert!(frame.pair_wrap_selection);
+    assert_eq!(frame.commit.as_deref(), Some("「」"));
+    typing(&mut host, "nihao");
+    let frame = press(&mut host, '<' as u32);
+    assert_eq!(frame.commit.as_deref(), Some("你好《》"));
+    assert!(!frame.pair_wrap_selection);
+    configure(&mut host, |config| config.auto_pair = false);
+    assert!(!press(&mut host, '(' as u32).pair_wrap_selection);
+    configure(&mut host, |config| {
+        config.auto_pair = true;
+        config.fullwidth_punct = false;
+    });
+    assert!(!press(&mut host, '(' as u32).pair_wrap_selection);
+    cleanup(&host);
+}
+
+#[test]
 fn test_then_real_key_uses_one_result() {
     let mut host = host("test-key");
     let key = Key {

@@ -762,6 +762,7 @@ impl ClientState {
                 out.frame.handled = true;
                 out.frame.commit = Some(self.emit(&text, env));
                 out.frame.caret_back = back;
+                out.frame.pair_wrap_selection = back != 0 && env.config.auto_pair_wrap_selection;
                 return out;
             }
             return self.pass_or_space(key, env);

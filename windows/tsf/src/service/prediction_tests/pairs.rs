@@ -1,6 +1,374 @@
 //! 成对标点：补全、跳过、延迟左移与快速连打。
 use super::*;
 
+fn press_opening(editor: &Editor, keys: &ITfKeyEventSink) {
+    unsafe {
+        assert!(keys
+            .OnTestKeyDown(&editor.context, WPARAM(0xdb), LPARAM(0))
+            .unwrap()
+            .as_bool());
+        assert!(keys
+            .OnKeyDown(&editor.context, WPARAM(0xdb), LPARAM(0))
+            .unwrap()
+            .as_bool());
+    }
+}
+
+#[test]
+fn wrap_selection_preserves_text_and_places_caret_after_closing() {
+    for transitory in [false, true] {
+        in_editor(|editor, state, keys| {
+            editor.store.transitory.set(transitory);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_insert("前文\r\n😀字后");
+            editor.store.select(1, 7);
+            editor.store.composition_start.set(transitory.then_some(1));
+            press_opening(editor, &keys);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "前【文\r\n😀字】后"
+            );
+            let at = editor.store.selection.get();
+            assert_eq!((at.acpStart, at.acpEnd), (9, 9));
+            assert!(state.borrow().caret_move.is_none());
+            assert!(state.borrow().pairs.is_empty());
+            editor.store.app_insert("续");
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "前【文\r\n😀字】续后"
+            );
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_uses_the_selected_range_in_a_chromium_text_store() {
+    in_editor(|editor, state, keys| {
+        editor.store.transitory.set(true);
+        use_test_host(&state);
+        enable_wrap_selection(&state);
+        editor.store.app_insert("前文😀后");
+        editor.store.select(1, 4);
+        editor.store.composition_start.set(Some(1));
+        press_opening(editor, &keys);
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "前【文😀】后"
+        );
+        assert_eq!(editor.store.selection_sets.get(), 0);
+        assert!(state.borrow().caret_move.is_none());
+        assert!(state.borrow().pairs.is_empty());
+    });
+}
+
+#[test]
+fn wrap_selection_uses_the_imm32_app_range_instead_of_the_empty_bridge() {
+    in_editor(|editor, state, keys| unsafe {
+        let _host = Imm32Host::new(editor, true);
+        use_test_host(&state);
+        enable_wrap_selection(&state);
+        editor.store.app_text.replace(wide("前文😀后"));
+        editor.store.app_selection.set(Some((1, 4)));
+        press_opening(editor, &keys);
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.app_text.borrow()),
+            "前【文😀】后"
+        );
+        assert_eq!(editor.store.app_selection.get(), Some((6, 6)));
+        assert!(editor.store.text.borrow().is_empty());
+        assert!(state.borrow().caret_move.is_none());
+        assert!(state.borrow().pairs.is_empty());
+    });
+}
+
+#[test]
+fn wrap_selection_handles_shift_quote_in_transitory_editors() {
+    for imm32 in [false, true] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = imm32.then(|| Imm32Host::new(editor, true));
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            if imm32 {
+                editor.store.app_text.replace(wide("测试"));
+                editor.store.app_selection.set(Some((0, 2)));
+            } else {
+                editor.store.transitory.set(true);
+                editor.store.app_insert("测试");
+                editor.store.select(0, 2);
+                editor.store.composition_start.set(Some(0));
+            }
+            let mut pressed = [0; 256];
+            pressed[0x10] = 0x80;
+            let _keyboard = TestKeyboard::with_state(pressed);
+            let quote = WPARAM(0xde);
+            assert!(keys
+                .OnTestKeyDown(&editor.context, quote, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(keys
+                .OnKeyDown(&editor.context, quote, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            let text = if imm32 {
+                &editor.store.app_text
+            } else {
+                &editor.store.text
+            };
+            assert_eq!(String::from_utf16_lossy(&text.borrow()), "“测试”");
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_does_not_overwrite_changed_transitory_text() {
+    in_editor(|editor, state, keys| {
+        editor.store.transitory.set(true);
+        use_test_host(&state);
+        enable_wrap_selection(&state);
+        editor.store.app_insert("原文");
+        editor.store.select(0, 2);
+        editor.store.deny_sync_write.set(true);
+        editor.store.defer_write.set(true);
+        press_opening(editor, &keys);
+        editor.store.app_replace(0, 2, "新文");
+        editor.store.select(0, 2);
+        finish_deferred_write(editor);
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "新文"
+        );
+        assert!(state.borrow().caret_move.is_none());
+    });
+}
+
+#[test]
+fn wrap_selection_refuses_partial_or_ambiguous_imm32_text() {
+    for (text, selection) in [
+        (wide(&"文".repeat(1024)), (0, 1024)),
+        (wide(&"文".repeat(1024)), (1, 1024)),
+        (wide("前😀后"), (2, 3)),
+        (wide("前\u{fffc}后"), (1, 2)),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_text.replace(text.clone());
+            editor.store.app_selection.set(Some(selection));
+            press_opening(editor, &keys);
+            assert_eq!(*editor.store.app_text.borrow(), text);
+            assert_eq!(editor.store.app_selection.get(), Some(selection));
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_keeps_normal_imm32_pairing_at_an_empty_caret() {
+    for answers in [true, false] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, answers);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_text.replace(wide("前后"));
+            editor.store.app_selection.set(Some((1, 1)));
+            press_opening(editor, &keys);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.app_text.borrow()),
+                "前【】后"
+            );
+            assert!(state.borrow().caret_move.is_some());
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_rechecks_imm32_text_and_range_after_a_delayed_lock() {
+    for (initial, current, text, expected) in [
+        ((0, 2), (0, 2), "原文新文", "【原文】新文"),
+        ((0, 2), (0, 2), "改动新文", "改动新文"),
+        ((0, 2), (2, 4), "原文原文", "原文原文"),
+        ((0, 0), (0, 2), "原文新文", "原文新文"),
+        ((0, 2), (0, 0), "原文新文", "原文新文"),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_text.replace(wide("原文新文"));
+            editor.store.app_selection.set(Some(initial));
+            editor.store.deny_sync_write.set(true);
+            editor.store.defer_write.set(true);
+            press_opening(editor, &keys);
+            editor.store.app_selection.set(Some(current));
+            editor.store.app_text.replace(wide(text));
+            finish_deferred_write(editor);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.app_text.borrow()),
+                expected
+            );
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_in_full_parent_skips_the_empty_transitory_document() {
+    in_editor(|editor, state, keys| unsafe {
+        editor.store.transitory.set(true);
+        editor.store.commit_only.set(true);
+        let parent = ParentDocument::new(editor, false, "正文");
+        parent._store.select(0, 2);
+        use_test_host(&state);
+        enable_wrap_selection(&state);
+        press_opening(editor, &keys);
+        assert_eq!(
+            String::from_utf16_lossy(&parent._store.text.borrow()),
+            "【正文】"
+        );
+        assert!(editor.store.app_text.borrow().is_empty());
+        assert!(state.borrow().caret_move.is_none());
+    });
+}
+
+#[test]
+fn wrap_selection_keeps_original_pair_behavior_when_disabled_or_empty() {
+    for enabled in [false, true] {
+        in_editor(|editor, state, keys| {
+            use_test_host(&state);
+            editor.store.app_insert("正文");
+            if enabled {
+                enable_wrap_selection(&state);
+            } else {
+                editor.store.select(0, 2);
+            }
+            press_opening(editor, &keys);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                if enabled { "正文【】" } else { "【】" }
+            );
+            assert!(state.borrow().caret_move.is_some());
+            assert_eq!(state.borrow().pairs.len(), 1);
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_does_not_replay_or_leave_a_partial_pair() {
+    for failure in [1, 3] {
+        in_editor(|editor, state, keys| {
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_insert("前正文后");
+            editor.store.select(1, 3);
+            editor.store.fail_insert_at.set(Some(failure));
+            press_opening(editor, &keys);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "前正文后"
+            );
+            let at = editor.store.selection.get();
+            assert_eq!((at.acpStart, at.acpEnd), (1, 3));
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_protects_read_only_sensitive_and_disjoint_selections() {
+    for condition in ["read-only", "sensitive", "multiple", "read denied"] {
+        in_editor(|editor, state, keys| unsafe {
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_insert("原文新文");
+            editor.store.select(0, 2);
+            match condition {
+                "read-only" => editor.store.read_only.set(true),
+                "sensitive" => editor.store.scope.set(Some(IS_PASSWORD)),
+                "multiple" => editor.store.extra_selection.set(Some(TS_SELECTION_ACP {
+                    acpStart: 2,
+                    acpEnd: 4,
+                    ..Default::default()
+                })),
+                _ => editor.store.deny_read.set(true),
+            }
+            let handled = keys
+                .OnKeyDown(&editor.context, WPARAM(0xdb), LPARAM(0))
+                .unwrap()
+                .as_bool();
+            if condition == "sensitive" {
+                assert!(!handled);
+            }
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "原文新文",
+                "{condition}"
+            );
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_can_insert_at_an_empty_caret_with_only_a_write_lock() {
+    in_editor(|editor, state, keys| {
+        use_test_host(&state);
+        enable_wrap_selection(&state);
+        editor.store.deny_read.set(true);
+        press_opening(editor, &keys);
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "【】"
+        );
+        assert!(state.borrow().caret_move.is_some());
+    });
+}
+
+fn finish_deferred_write(editor: &Editor) {
+    super::super::richedit_tests::pump();
+    let pending = editor.store.pending_write.take().unwrap();
+    editor.store.defer_write.set(false);
+    editor.store.deny_sync_write.set(false);
+    unsafe {
+        editor
+            .store
+            .as_interface::<ITextStoreACP>()
+            .RequestLock(pending)
+            .unwrap()
+            .ok()
+            .unwrap();
+    }
+    super::super::richedit_tests::pump();
+}
+
+#[test]
+fn wrap_selection_rechecks_the_exact_range_on_delayed_writes() {
+    for (start, end, expected) in [
+        (0, 2, "【原文】新文"),
+        (2, 4, "原文新文"),
+        (0, 0, "原文新文"),
+    ] {
+        in_editor(|editor, state, keys| {
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_insert("原文新文");
+            editor.store.select(0, 2);
+            editor.store.deny_sync_write.set(true);
+            editor.store.defer_write.set(true);
+            press_opening(editor, &keys);
+            editor.store.select(start, end);
+            finish_deferred_write(editor);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                expected
+            );
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
 #[test]
 fn inline_commit_before_a_terminal_pair_finishes_preedit_before_inserting_the_word() {
     for (transient, suffix, split) in [

@@ -343,6 +343,7 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
                       hotkey_punct="ctrl+shift+period", hotkey_traditional="f8",
                       hotkey_english="alt+y", hotkey_radical="alt+u",
                       symbol_input=True, symbol_input_double_press=True, autospace=False,
+                      auto_pair=True, auto_pair_wrap_selection=True,
                       hidden_candidate_options=["time:%H:%M:%S", "date:%Y/%m/%d", "symbol:积分:∰"],
                       candidate_spacing={"window_x": 4, "window_y": 4, "item_x": 3, "item_y": 1})
         self.call(admin, "set_config", config=config)
@@ -371,6 +372,13 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
                         response = self.call(connection, "key", key={"keysym": ord(char), "modifiers": 0, "test": preview})
                     samples.append((time.perf_counter() - started) * 1000)
                 self.assertEqual(response["frame"]["commit"], expected)
+            self.call(connection, "reset", commit=False)
+            started = time.perf_counter()
+            for preview in (True, False):
+                response = self.call(connection, "key", key={"keysym": ord('"'), "modifiers": 0, "test": preview}, before="正文")
+            samples.append((time.perf_counter() - started) * 1000)
+            self.assertEqual(response["frame"]["commit"], "“”")
+            self.assertTrue(response["frame"]["pair_wrap_selection"])
             return samples
 
         for _ in range(25):

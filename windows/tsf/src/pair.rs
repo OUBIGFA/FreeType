@@ -7,7 +7,322 @@ use super::{
     TF_ANCHOR_END, TF_ANCHOR_START,
 };
 use freetype_protocol::{keysym, modifier, Frame, Key, PairEdit};
-use windows::Win32::UI::TextServices::{TF_GRAVITY_BACKWARD, TF_GRAVITY_FORWARD};
+use windows::core::{Interface, BSTR};
+use windows::Win32::Foundation::{E_ABORT, HWND};
+use windows::Win32::UI::Controls::RichEdit::{ITextDocument, EM_GETOLEINTERFACE};
+use windows::Win32::UI::TextServices::{
+    ITfRangeACP, TF_E_SYNCHRONOUS, TF_GRAVITY_BACKWARD, TF_GRAVITY_FORWARD, TF_SD_READONLY,
+    TF_SS_DISJOINTSEL,
+};
+
+#[derive(PartialEq)]
+struct FeedSelection {
+    window: HWND,
+    start: usize,
+    text: Vec<u16>,
+}
+
+const CONTEXT_WINDOW_RADIUS: usize = 1024;
+
+fn feed_selection(window: Option<HWND>) -> Result<Option<FeedSelection>> {
+    let Some(window) = window else {
+        return Ok(None);
+    };
+    super::document_feed(window, |units, start, info| {
+        let length = info.dwCompStrLen as usize;
+        if length == 0 && info.dwTargetStrLen == 0 {
+            return Ok(None);
+        }
+        if length != info.dwTargetStrLen as usize
+            || info.dwCompStrOffset != info.dwTargetStrOffset
+            || length > units.len() - start
+            || length >= CONTEXT_WINDOW_RADIUS - 1 && (start == 0 || start + length == units.len())
+        {
+            return Err(E_ABORT.into());
+        }
+        Ok(Some(FeedSelection {
+            window,
+            start,
+            text: units[start..start + length].to_vec(),
+        }))
+    })
+    .map(Option::flatten)
+}
+
+fn transitory_text(range: &ITfRange, cookie: u32) -> Result<Vec<u16>> {
+    let (mut start, mut length) = (0, 0);
+    unsafe {
+        range
+            .cast::<ITfRangeACP>()?
+            .GetExtent(&mut start, &mut length)?;
+        if start < 0 || !(1..=1024 * 1024).contains(&length) {
+            return Err(E_ABORT.into());
+        }
+        let mut text = vec![0; length as usize];
+        let mut read = 0;
+        range.GetText(cookie, 0, &mut text, &mut read)?;
+        if read as usize != text.len() {
+            return Err(E_ABORT.into());
+        }
+        Ok(text)
+    }
+}
+
+enum Selection {
+    Tsf(ITfRange, Option<Vec<u16>>),
+    Imm32(FeedSelection),
+}
+
+pub(super) struct Wrap {
+    pub target: ITfContext,
+    selection: Selection,
+    opening: char,
+    closing: char,
+}
+
+impl Wrap {
+    pub fn capture(context: &ITfContext, client: u32, frame: &Frame) -> Result<Option<Self>> {
+        let Some(text) = frame.commit.as_deref() else {
+            return Ok(None);
+        };
+        let mut marks = text.chars();
+        let (Some(opening), Some(closing), None) = (marks.next(), marks.next(), marks.next())
+        else {
+            return Err(windows::Win32::Foundation::E_INVALIDARG.into());
+        };
+        let target = match super::surrounding(context) {
+            super::Surrounding::Tsf(target) => target,
+            super::Surrounding::Imm32 => {
+                return Ok(
+                    feed_selection(super::view_window(context))?.map(|selected| Self {
+                        target: context.clone(),
+                        selection: Selection::Imm32(selected),
+                        opening,
+                        closing,
+                    }),
+                );
+            }
+        };
+        let captured = Rc::new(RefCell::new(None));
+        let (document, output) = (target.clone(), captured.clone());
+        let result = super::request_edit(
+            &target,
+            client,
+            super::TF_ES_SYNC | super::TF_ES_READ,
+            move |cookie| {
+                let selection = single_selection(&document, cookie)?;
+                if !unsafe { selection.IsEmpty(cookie)? }.as_bool() {
+                    let text = super::transitory(&document)
+                        .then(|| transitory_text(&selection, cookie))
+                        .transpose()?;
+                    *output.borrow_mut() = Some(Self {
+                        target: document,
+                        selection: Selection::Tsf(selection, text),
+                        opening,
+                        closing,
+                    });
+                }
+                Ok(())
+            },
+        );
+        if let Err(error) = result {
+            if error.code() == TF_E_SYNCHRONOUS && same_object(&target, context) {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+        let selection = captured.borrow_mut().take();
+        Ok(selection)
+    }
+
+    pub fn apply(&self, context: &ITfContext, cookie: u32) -> Result<()> {
+        let (live, original, text) = match (&self.selection, super::surrounding(context)) {
+            (Selection::Imm32(expected), super::Surrounding::Imm32) => {
+                let bridge = single_selection(context, cookie)?;
+                if unsafe { bridge.IsEmpty(cookie)? }.as_bool()
+                    && feed_selection(super::view_window(context))?.as_ref() == Some(expected)
+                {
+                    return self.replace_selection(cookie, &expected.text);
+                }
+                return Ok(());
+            }
+            (Selection::Tsf(range, text), super::Surrounding::Tsf(live)) => (live, range, text),
+            _ => return Ok(()),
+        };
+        if !same_object(&self.target, &live) {
+            return Ok(());
+        }
+        let selection = single_selection(&live, cookie)?;
+        unsafe {
+            if selection.IsEmpty(cookie)?.as_bool()
+                || selection.CompareStart(cookie, original, TF_ANCHOR_START)? != 0
+                || selection.CompareEnd(cookie, original, TF_ANCHOR_END)? != 0
+            {
+                return Ok(());
+            }
+            if let Some(expected) = text {
+                if super::transitory(&live) && transitory_text(&selection, cookie)? == *expected {
+                    return self.replace_selection(cookie, expected);
+                }
+                return Ok(());
+            }
+            let left = selection.Clone()?;
+            let right = selection.Clone()?;
+            left.Collapse(cookie, TF_ANCHOR_START)?;
+            right.Collapse(cookie, TF_ANCHOR_END)?;
+            for (edge, anchor) in [(&left, TF_ANCHOR_START), (&right, TF_ANCHOR_END)] {
+                if !edge.AdjustForInsert(cookie, 1)?.as_bool()
+                    || !edge.IsEmpty(cookie)?.as_bool()
+                    || edge.CompareStart(cookie, &selection, anchor)? != 0
+                {
+                    return Err(windows::Win32::Foundation::E_FAIL.into());
+                }
+            }
+            if let Some(document) = rich_document(&live) {
+                return self.wrap_rich(&document, &selection);
+            }
+            right.SetText(cookie, 0, self.closing.encode_utf16(&mut [0; 2]))?;
+            if let Err(error) = left.SetText(cookie, 0, self.opening.encode_utf16(&mut [0; 2])) {
+                if range_has(&right, cookie, self.closing) {
+                    right.SetText(cookie, 0, &[])?;
+                    set_selection(&live, cookie, &selection)?;
+                }
+                return Err(error);
+            }
+            right.Collapse(cookie, TF_ANCHOR_END)?;
+            set_selection(&live, cookie, &right)
+        }
+    }
+
+    fn replace_selection(&self, cookie: u32, text: &[u16]) -> Result<()> {
+        let wrapped = wrapped_text(self.opening, self.closing, text)?;
+        let insert: super::ITfInsertAtSelection = self.target.cast()?;
+        unsafe {
+            insert.InsertTextAtSelection(
+                cookie,
+                super::INSERT_TEXT_AT_SELECTION_FLAGS(0),
+                &wrapped,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn wrap_rich(&self, document: &ITextDocument, range: &ITfRange) -> Result<()> {
+        unsafe {
+            let (mut start, mut length) = (0, 0);
+            range
+                .cast::<ITfRangeACP>()?
+                .GetExtent(&mut start, &mut length)?;
+            let selection = document.GetSelection()?;
+            let end = selection.GetEnd()?;
+            if start < 0 || selection.GetStart()? != start || end - start != length {
+                return Err(windows::Win32::Foundation::E_ABORT.into());
+            }
+            let left = document.Range(start, start)?;
+            let right = document.Range(end, end)?;
+            if left.CanEdit()? == 0 || right.CanEdit()? == 0 {
+                return Err(windows::Win32::Foundation::E_ACCESSDENIED.into());
+            }
+            document.BeginEditCollection()?;
+            let inserted = (|| -> Result<()> {
+                let closing = BSTR::from(self.closing.to_string());
+                right.SetText(&closing)?;
+                if let Err(error) = left.SetText(&BSTR::from(self.opening.to_string())) {
+                    if right.GetText()? == closing {
+                        right.SetText(&BSTR::new())?;
+                    }
+                    return Err(error);
+                }
+                let caret = right.GetEnd()?;
+                selection.SetRange(caret, caret)
+            })();
+            document.EndEditCollection()?;
+            inserted
+        }
+    }
+}
+
+fn wrapped_text(opening: char, closing: char, text: &[u16]) -> Result<Vec<u16>> {
+    if text.is_empty()
+        || char::decode_utf16(text.iter().copied())
+            .any(|unit| matches!(unit, Err(_) | Ok('\0' | '\u{fffc}')))
+    {
+        return Err(E_ABORT.into());
+    }
+    let mut wrapped = Vec::with_capacity(text.len() + 2);
+    wrapped.extend_from_slice(opening.encode_utf16(&mut [0; 2]));
+    wrapped.extend_from_slice(text);
+    wrapped.extend_from_slice(closing.encode_utf16(&mut [0; 2]));
+    Ok(wrapped)
+}
+
+pub(super) fn empty_selection(context: &ITfContext, cookie: u32) -> Result<bool> {
+    if !unsafe { single_selection(context, cookie)?.IsEmpty(cookie)? }.as_bool() {
+        return Ok(false);
+    }
+    match super::surrounding(context) {
+        super::Surrounding::Imm32 => Ok(feed_selection(super::view_window(context))?.is_none()),
+        super::Surrounding::Tsf(_) => Ok(true),
+    }
+}
+
+fn rich_document(context: &ITfContext) -> Option<ITextDocument> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId};
+    let window = super::view_window(context)?;
+    unsafe {
+        if GetWindowThreadProcessId(window, None) != super::GetCurrentThreadId() {
+            return None;
+        }
+        let mut class = [0; 64];
+        let length = GetClassNameW(window, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..length]);
+        if ![
+            "RichEdit",
+            "RichEdit20A",
+            "RichEdit20W",
+            "RichEdit50W",
+            "RichEditD2D",
+            "RichEditD2DPT",
+        ]
+        .iter()
+        .any(|name| class.eq_ignore_ascii_case(name))
+        {
+            return None;
+        }
+        let mut ole: Option<windows::core::IUnknown> = None;
+        super::SendMessageW(
+            window,
+            EM_GETOLEINTERFACE,
+            None,
+            Some(super::LPARAM(std::ptr::addr_of_mut!(ole) as isize)),
+        );
+        ole?.cast().ok()
+    }
+}
+
+fn single_selection(context: &ITfContext, cookie: u32) -> Result<ITfRange> {
+    let status = unsafe { context.GetStatus()? };
+    if status.dwDynamicFlags & TF_SD_READONLY != 0
+        || super::disabled(Some(context))
+        || super::sensitive_scope(context, cookie)
+    {
+        return Err(windows::Win32::Foundation::E_ACCESSDENIED.into());
+    }
+    if status.dwStaticFlags & TF_SS_DISJOINTSEL != 0 {
+        let mut selections = [
+            super::TF_SELECTION::default(),
+            super::TF_SELECTION::default(),
+        ];
+        let mut count = 0;
+        unsafe { context.GetSelection(cookie, 0, &mut selections, &mut count)? };
+        let [first, second] = selections.map(|item| std::mem::ManuallyDrop::into_inner(item.range));
+        if count != 1 || second.is_some() {
+            return Err(windows::Win32::Foundation::E_ABORT.into());
+        }
+        return first.ok_or_else(|| windows::Win32::Foundation::E_FAIL.into());
+    }
+    selection_range(context, cookie).ok_or_else(|| windows::Win32::Foundation::E_FAIL.into())
+}
 
 #[derive(Clone)]
 pub(super) struct Pair {

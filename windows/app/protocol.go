@@ -81,6 +81,7 @@ type Config struct {
 	CornerQuotes         bool        `json:"corner_quotes"`
 	AutoPair             bool        `json:"auto_pair"`
 	AutoPairAbsorb       bool        `json:"auto_pair_absorb_closing"`
+	AutoPairWrap         bool        `json:"auto_pair_wrap_selection"`
 	DictionaryAutoUpdate bool        `json:"dictionary_auto_update"`
 	Autospace            bool        `json:"autospace"`
 	AutospaceLetters     bool        `json:"autospace_letters"`

@@ -60,17 +60,22 @@ struct Store {
     sink: RefCell<Option<ITextStoreACPSink>>,
     /// Chromium and CUAS both advertise this; it does not describe text visibility.
     transitory: Cell<bool>,
+    composition_start: Cell<Option<i32>>,
     deny_read: Cell<bool>,
     deny_next_write: Cell<bool>,
     deny_sync_write: Cell<bool>,
     defer_write: Cell<bool>,
     pending_write: Cell<Option<u32>>,
     fail_completed_write: Cell<bool>,
+    fail_insert_at: Cell<Option<i32>>,
+    read_only: Cell<bool>,
+    extra_selection: Cell<Option<TS_SELECTION_ACP>>,
     scope: Cell<Option<InputScope>>,
     scope_requested: Cell<bool>,
     /// CUAS forwards committed text to the app, then empties its document.
     commit_only: Cell<bool>,
     app_text: RefCell<Vec<u16>>,
+    app_selection: Cell<Option<(usize, usize)>>,
     composing: Cell<bool>,
     /// The app window that CUAS reports for its emulated document.
     window: Cell<HWND>,
@@ -92,9 +97,13 @@ impl Store {
     }
 
     fn move_caret(&self, at: i32) {
+        self.select(at, at);
+    }
+
+    fn select(&self, start: i32, end: i32) {
         self.selection.set(TS_SELECTION_ACP {
-            acpStart: at,
-            acpEnd: at,
+            acpStart: start,
+            acpEnd: end,
             ..Default::default()
         });
         let sink = self.sink.borrow().clone().unwrap();
@@ -160,9 +169,14 @@ impl ITextStoreACP_Impl for Store_Impl {
         {
             let size = self.text.borrow().len() as i32;
             if size > 0 {
-                self.app_text
-                    .borrow_mut()
-                    .extend_from_slice(&self.text.borrow());
+                let mut app = self.app_text.borrow_mut();
+                let (start, end) = self.app_selection.get().unwrap_or((app.len(), app.len()));
+                app.splice(start..end, self.text.borrow().iter().copied());
+                let caret = start + size as usize;
+                if self.app_selection.get().is_some() {
+                    self.app_selection.set(Some((caret, caret)));
+                }
+                drop(app);
                 self.app_replace(0, size, "");
             }
         }
@@ -183,8 +197,15 @@ impl ITextStoreACP_Impl for Store_Impl {
     }
     fn GetStatus(&self) -> Result<TS_STATUS> {
         Ok(TS_STATUS {
+            dwDynamicFlags: if self.read_only.get() {
+                TS_SD_READONLY
+            } else {
+                0
+            },
             dwStaticFlags: if self.transitory.get() {
                 TS_SS_TRANSITORY
+            } else if self.extra_selection.get().is_some() {
+                TS_SS_DISJOINTSEL
             } else {
                 0
             },
@@ -195,11 +216,17 @@ impl ITextStoreACP_Impl for Store_Impl {
         &self,
         start: i32,
         end: i32,
-        _: u32,
+        size: u32,
         out_start: *mut i32,
         out_end: *mut i32,
     ) -> Result<()> {
         unsafe {
+            if let Some(position) = self.composition_start.get() {
+                let limit = self.text.borrow().len() as i32;
+                *out_start = start.max(position).min(limit);
+                *out_end = end.max(position).min(limit) + size as i32;
+                return Ok(());
+            }
             *out_start = start;
             *out_end = end;
         }
@@ -207,7 +234,7 @@ impl ITextStoreACP_Impl for Store_Impl {
     }
     fn GetSelection(
         &self,
-        _: u32,
+        index: u32,
         count: u32,
         out: *mut TS_SELECTION_ACP,
         fetched: *mut u32,
@@ -216,6 +243,14 @@ impl ITextStoreACP_Impl for Store_Impl {
         unsafe {
             *out = self.selection.get();
             *fetched = 1;
+            if let Some(extra) = self.extra_selection.get() {
+                if index == 0 && count > 1 {
+                    *out.add(1) = extra;
+                    *fetched = 2;
+                } else if index == 1 {
+                    *out = extra;
+                }
+            }
         }
         Ok(())
     }
@@ -270,12 +305,23 @@ impl ITextStoreACP_Impl for Store_Impl {
         text: &PCWSTR,
         count: u32,
     ) -> Result<TS_TEXTCHANGE> {
+        if count > 0 && start == end && self.fail_insert_at.get() == Some(start) {
+            return Err(E_FAIL.into());
+        }
         let text = if count == 0 {
             &[]
         } else {
             unsafe { std::slice::from_raw_parts(text.0, count as usize) }
         };
-        Ok(self.replace(start, end, text))
+        let change = self.replace(start, end, text);
+        if self.composition_start.get().is_some() {
+            self.selection.set(TS_SELECTION_ACP {
+                acpStart: change.acpNewEnd,
+                acpEnd: change.acpNewEnd,
+                ..Default::default()
+            });
+        }
+        Ok(change)
     }
     fn GetFormattedText(&self, _: i32, _: i32) -> Result<IDataObject> {
         unused()
@@ -613,6 +659,24 @@ impl Drop for TestKeyboard {
     }
 }
 
+pub(super) fn enable_wrap_selection(state: &Rc<RefCell<State>>) {
+    let mut service = state.borrow_mut();
+    let mut config = service
+        .client
+        .call(&Request::GetConfig)
+        .unwrap()
+        .config
+        .unwrap();
+    config.auto_pair_wrap_selection = true;
+    assert!(
+        service
+            .client
+            .call(&Request::SetConfig { config })
+            .unwrap()
+            .ok
+    );
+}
+
 fn enable_ctrl_space(state: &Rc<RefCell<State>>) {
     use_test_host(state);
     let mut s = state.borrow_mut();
@@ -675,6 +739,10 @@ unsafe extern "system" fn feed_proc(
         let text = store.app_text.borrow();
         let head = std::mem::size_of::<RECONVERTSTRING>() as u32;
         let (len, size) = (text.len() as u32, head + text.len() as u32 * 2);
+        let (start, end) = store
+            .app_selection
+            .get()
+            .unwrap_or((text.len(), text.len()));
         let info = lparam.0 as *mut RECONVERTSTRING;
         if info.is_null() {
             return LRESULT(size as isize);
@@ -688,10 +756,10 @@ unsafe extern "system" fn feed_proc(
                 dwVersion: 0,
                 dwStrLen: len,
                 dwStrOffset: head,
-                dwCompStrLen: 0,
-                dwCompStrOffset: len * 2,
-                dwTargetStrLen: 0,
-                dwTargetStrOffset: len * 2,
+                dwCompStrLen: (end - start) as u32,
+                dwCompStrOffset: start as u32 * 2,
+                dwTargetStrLen: (end - start) as u32,
+                dwTargetStrOffset: start as u32 * 2,
             };
             std::ptr::copy_nonoverlapping(
                 text.as_ptr(),

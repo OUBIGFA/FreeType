@@ -8,6 +8,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::LibraryLoader::{
     GetModuleHandleW, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
+use windows::Win32::UI::Controls::{RichEdit::EM_REDO, EM_GETSEL, EM_SETSEL};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -156,6 +157,61 @@ fn native_richedit_accepts_composition_and_commit() {
             let mut text = [0u16; 128];
             let length = GetWindowTextW(control, &mut text);
             assert_eq!(String::from_utf16_lossy(&text[..length as usize]), "测试");
+            super::prediction_tests::enable_wrap_selection(&state);
+            SendMessageW(control, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(2)));
+            pump();
+            let mut pressed = [0; 256];
+            pressed[0x10] = 0x80;
+            windows::Win32::UI::Input::KeyboardAndMouse::SetKeyboardState(&pressed).unwrap();
+            assert!(keys
+                .OnTestKeyDown(&context, WPARAM(0xde), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(keys
+                .OnKeyDown(&context, WPARAM(0xde), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            pump();
+            let length = GetWindowTextW(control, &mut text);
+            assert_eq!(String::from_utf16_lossy(&text[..length as usize]), "“测试”");
+            assert_eq!(
+                SendMessageW(control, EM_GETSEL, None, None).0,
+                (4 << 16) | 4
+            );
+            assert!(state.borrow().caret_move.is_none());
+            SendMessageW(control, WM_UNDO, None, None);
+            pump();
+            let length = GetWindowTextW(control, &mut text);
+            assert_eq!(String::from_utf16_lossy(&text[..length as usize]), "测试");
+            SendMessageW(control, EM_REDO, None, None);
+            pump();
+            let length = GetWindowTextW(control, &mut text);
+            assert_eq!(String::from_utf16_lossy(&text[..length as usize]), "“测试”");
+            SendMessageW(control, WM_UNDO, None, None);
+            SendMessageW(control, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(2)));
+            pump();
+            assert!(keys
+                .OnKeyDown(&context, WPARAM(0xde), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            pump();
+            windows::Win32::UI::Input::KeyboardAndMouse::SetKeyboardState(&[0; 256]).unwrap();
+            for key in b"CESHI " {
+                assert!(keys
+                    .OnTestKeyDown(&context, WPARAM(*key as usize), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                assert!(keys
+                    .OnKeyDown(&context, WPARAM(*key as usize), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                pump();
+            }
+            let length = GetWindowTextW(control, &mut text);
+            assert_eq!(
+                String::from_utf16_lossy(&text[..length as usize]),
+                "“测试”测试"
+            );
         }));
         apply(&state, Some(&context), Frame::default(), false);
         pump();

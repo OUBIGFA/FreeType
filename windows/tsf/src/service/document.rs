@@ -189,15 +189,23 @@ pub(super) fn transitory_parent(mgr: &ITfCompartmentMgr) -> Option<ITfDocumentMg
 
 /// IMM32 应用的光标前文字：向文档所在窗口要；拿不到窗口或应用不答都算不知道。
 pub(super) fn imm32_before(context: &ITfContext) -> Option<String> {
-    unsafe { context.GetActiveView().and_then(|view| view.GetWnd()) }
-        .ok()
-        .filter(|window| !window.is_invalid())
-        .and_then(document_feed)
+    document_feed(view_window(context)?, |units, caret, _| {
+        let before = &units[caret.saturating_sub(BEFORE_CHARS as usize * 2)..caret];
+        let chars: Vec<char> = char::decode_utf16(before.iter().copied())
+            .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect();
+        Ok(chars[chars.len().saturating_sub(BEFORE_CHARS as usize)..]
+            .iter()
+            .collect())
+    })
+    .ok()?
 }
 
-/// 向 IMM32 应用要光标前最多 [`BEFORE_CHARS`] 个字（IMR_DOCUMENTFEED）。应用不答时返回 None：
-/// 那是不知道上文，不是空文档，服务进程会沿用自己记下的上屏文字。
-pub(super) fn document_feed(window: HWND) -> Option<String> {
+pub(super) fn document_feed<T>(
+    window: HWND,
+    read: impl FnOnce(&[u16], usize, &RECONVERTSTRING) -> Result<T>,
+) -> Result<Option<T>> {
+    use windows::Win32::Foundation::E_ABORT;
     let request = |data: LPARAM| unsafe {
         SendMessageW(
             window,
@@ -208,9 +216,14 @@ pub(super) fn document_feed(window: HWND) -> Option<String> {
         .0
     };
     let head = std::mem::size_of::<RECONVERTSTRING>();
-    let size = usize::try_from(request(LPARAM(0)))
-        .ok()
-        .filter(|&size| size >= head)?;
+    let size = request(LPARAM(0));
+    if size == 0 {
+        return Ok(None);
+    }
+    let size = usize::try_from(size).map_err(|_| E_ABORT)?;
+    if !(head..=head + 2 * 1024 * 1024).contains(&size) {
+        return Err(E_ABORT.into());
+    }
     // RECONVERTSTRING 只含 DWORD，按 u32 分配即可对齐
     let mut buffer = vec![0u32; size.div_ceil(4)];
     let header = buffer.as_mut_ptr().cast::<RECONVERTSTRING>();
@@ -218,7 +231,7 @@ pub(super) fn document_feed(window: HWND) -> Option<String> {
         (*header).dwSize = size as u32;
     }
     if request(LPARAM(header as isize)) == 0 {
-        return None;
+        return Err(E_ABORT.into());
     }
     let info = unsafe { *header };
     // 长度按 UTF-16 计，偏移按字节计；应用填的值越界就当没答
@@ -227,20 +240,21 @@ pub(super) fn document_feed(window: HWND) -> Option<String> {
         info.dwStrLen as usize,
         info.dwCompStrOffset as usize / 2,
     );
-    if start % 2 != 0 || start.checked_add(len * 2)? > size || caret > len {
-        return None;
+    let capacity = info.dwSize as usize;
+    if info.dwVersion != 0
+        || capacity > size
+        || !(head..=capacity).contains(&start)
+        || start % 2 != 0
+        || len > (capacity - start) / 2
+        || info.dwCompStrOffset % 2 != 0
+        || caret > len
+    {
+        return Err(E_ABORT.into());
     }
     let units = unsafe {
-        std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(start).cast::<u16>(), caret)
+        std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(start).cast::<u16>(), len)
     };
-    let before: Vec<char> = char::decode_utf16(units.iter().copied())
-        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-        .collect();
-    Some(
-        before[before.len().saturating_sub(BEFORE_CHARS as usize)..]
-            .iter()
-            .collect(),
-    )
+    read(units, caret, &info).map(Some)
 }
 
 /// 应用给不出光标位置时：系统记的插入符，再不行用输入框窗口的左下角。

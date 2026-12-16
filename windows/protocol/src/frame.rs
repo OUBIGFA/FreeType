@@ -62,6 +62,8 @@ pub struct Frame {
     /// 设置「连打两半时不重复右标点」：补全的左移键发出前按下的右半标点只跳过。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pair_absorb_closing: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pair_wrap_selection: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pair_edit: Option<PairEdit>,
     /// 编辑区（组字）文字；空串表示没有在组字。

@@ -376,6 +376,40 @@ func TestTypingPageFuzzyGroups(t *testing.T) {
 	}
 }
 
+func TestWrapSelectionSetting(t *testing.T) {
+	const label = "在选中文字两端添加标点"
+	for _, dark := range []bool{false, true} {
+		settings, backend := newTestSettings()
+		settings.locateSetting(setting("typing/" + label))
+		view := ui.NewTester(settings.view, 1000, 850)
+		view.SetDark(dark)
+		view.Frame()
+		view.Advance(300 * time.Millisecond)
+		view.Frame()
+		if settings.config.AutoPairWrap || !settings.config.AutoPair {
+			t.Fatal("默认只补全标点，不包裹选中文字")
+		}
+		if err := view.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+		settings.refresh()
+		view.Advance(300 * time.Millisecond)
+		view.Frame()
+		saveUIFrame(t, fmt.Sprintf("wrap-selection-%t", dark), view)
+		if !settings.config.AutoPairWrap || !backend.config.AutoPairWrap || backend.config.AutoPairAbsorb {
+			t.Fatal("选区设置未独立保存")
+		}
+		if err := view.Click("成对标点自动补全"); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+		if backend.config.AutoPair || !backend.config.AutoPairWrap {
+			t.Fatal("关闭补全应保留子选项")
+		}
+	}
+}
+
 func TestTypingPagePunctuationOptions(t *testing.T) {
 	s, b := newTestSettings()
 	tt := open(t, s, "拼音与按键")

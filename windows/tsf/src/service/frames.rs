@@ -90,6 +90,9 @@ pub(super) fn apply_document(
                     comp.EndComposition(ec)?;
                     range
                 } else {
+                    if frame.pair_wrap_selection && !pair::empty_selection(context, ec)? {
+                        return Err(windows::Win32::Foundation::E_ABORT.into());
+                    }
                     let insert: ITfInsertAtSelection = context.cast()?;
                     let range = insert.InsertTextAtSelection(
                         ec,
@@ -399,6 +402,18 @@ pub(super) fn apply(
     }
     let client_id = state.borrow().client_id;
     let shared = Rc::new(frame);
+    let wrap = if shared.pair_wrap_selection && state.borrow().composition.is_none() {
+        match pair::Wrap::capture(context, client_id, &shared) {
+            Ok(selection) => selection.map(Rc::new),
+            Err(error) => {
+                crate::log::write("无法确认成对标点选区", &error.to_string());
+                show_window(state, &shared);
+                return;
+            }
+        }
+    } else {
+        None
+    };
     if let Some(pair) = pair::prepare_commit(state, context, &shared, client_id) {
         pair::commit_prepared(state, pair, shared, client_id);
         return;
@@ -409,7 +424,9 @@ pub(super) fn apply(
     let submit = |flags, show: bool| {
         let (state2, context2, frame2) = (state.clone(), context.clone(), shared.clone());
         let ran = entered.clone();
-        request_edit(context, client_id, flags, move |ec| {
+        let target = wrap.as_ref().map_or(context, |selection| &selection.target);
+        let pending = wrap.clone();
+        request_edit(target, client_id, flags, move |ec| {
             ran.set(true);
             // A queued write belongs to the focus that accepted the key. Never
             // revive its composition after switching fields or deactivating.
@@ -424,13 +441,17 @@ pub(super) fn apply(
                 return Ok(());
             }
             drop(current);
-            let result = apply_document(&state2, &context2, &frame2, ec);
+            let result = if let Some(selection) = &pending {
+                selection.apply(&context2, ec)
+            } else {
+                apply_document(&state2, &context2, &frame2, ec)
+            };
             if let Err(error) = &result {
                 crate::log::write("更新文档失败", &error.to_string());
                 if frame2.undo_learning {
                     let _ = call(&state2, &Request::UndoCommitLearning);
                 }
-            } else {
+            } else if pending.is_none() {
                 caret_back(&state2, &frame2);
             }
             if show {
