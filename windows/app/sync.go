@@ -33,8 +33,9 @@ const keepSnapshots = 5
 
 // syncSettings 是 sync.json 的内容。密码、密钥在内存里是明文，写盘前加密。
 type syncSettings struct {
-	Enabled  bool   `json:"enabled"`
-	Provider string `json:"provider"` // webdav 或 s3
+	Enabled  bool      `json:"enabled"`
+	Provider string    `json:"provider"` // webdav 或 s3
+	Proxy    syncProxy `json:"proxy"`
 
 	WebDAVURL      string `json:"webdav_url"`
 	WebDAVUser     string `json:"webdav_user"`
@@ -69,7 +70,7 @@ type syncSettings struct {
 
 // secrets 是写盘前要用系统的数据保护加密的字段。
 func (c *syncSettings) secrets() []*string {
-	return []*string{&c.WebDAVPassword, &c.S3SecretKey, &c.EncryptPassword}
+	return []*string{&c.WebDAVPassword, &c.S3SecretKey, &c.EncryptPassword, &c.Proxy.Password}
 }
 
 var (
@@ -90,7 +91,7 @@ func newDeviceID() (string, error) {
 
 // 初次使用和恢复出厂设置共用默认值；设备身份不属于用户设置。
 func defaultSyncSettings() syncSettings {
-	return syncSettings{Provider: "webdav", S3PathStyle: true, Schedule: "interval",
+	return syncSettings{Provider: "webdav", Proxy: syncProxy{Mode: "system"}, S3PathStyle: true, Schedule: "interval",
 		IntervalMinutes: 30, DailyTime: "21:00", SyncOnStart: true, RetryLimit: 3, KeepSnapshots: keepSnapshots}
 }
 
@@ -120,6 +121,9 @@ func loadSyncSettings(dir string) (syncSettings, error) {
 	if c.Provider != "s3" {
 		c.Provider = "webdav"
 	}
+	if c.Proxy.Mode == "" {
+		c.Proxy.Mode = "system"
+	}
 	if !deviceIDPattern.MatchString(c.DeviceID) {
 		if c.DeviceID, err = newDeviceID(); err != nil {
 			return c, fmt.Errorf("生成设备标识失败：%w", err)
@@ -130,6 +134,12 @@ func loadSyncSettings(dir string) (syncSettings, error) {
 
 // saveSyncSettings 写 sync.json（先写临时文件再改名）。
 func saveSyncSettings(dir string, c syncSettings) error {
+	if _, err := c.Proxy.selector(); err != nil {
+		return err
+	}
+	if !c.Proxy.manual() {
+		c.Proxy = syncProxy{Mode: c.Proxy.Mode}
+	}
 	for _, secret := range c.secrets() {
 		if *secret == "" {
 			continue
@@ -173,7 +183,7 @@ func openRemoteStore(c syncSettings) (remoteStore, error) {
 		}
 		return s, nil
 	}
-	w, err := newWebDAVStore(c.WebDAVURL, c.WebDAVUser, c.WebDAVPassword)
+	w, err := newWebDAVStore(c)
 	if err != nil {
 		return nil, err
 	}
@@ -490,16 +500,42 @@ func (s *settings) loadSync() {
 }
 
 func (s *settings) saveSync() bool {
-	if err := validateSyncPlan(s.sync); err != nil && s.sync.Enabled && s.sync.Automatic {
+	return s.saveSyncConfig(s.sync)
+}
+
+func (s *settings) saveSyncSwitch(value *bool, area string) {
+	config := s.sync
+	if !*value && (value == &s.sync.Enabled || value == &s.sync.Automatic) {
+		saved, err := loadSyncSettings(s.syncDataDir())
+		if err != nil {
+			*value = true
+			s.syncMessageArea, s.syncMessage, s.syncFailed = area, err.Error(), true
+			return
+		}
+		config = saved
+		if value == &s.sync.Enabled {
+			config.Enabled = false
+		} else {
+			config.Automatic = false
+		}
+	}
+	if !s.saveSyncConfig(config) {
+		*value = !*value
+		s.syncMessageArea = area
+	}
+}
+
+func (s *settings) saveSyncConfig(config syncSettings) bool {
+	if err := validateSyncPlan(config); err != nil && config.Enabled && config.Automatic {
 		s.syncMessage, s.syncFailed = err.Error(), true
 		return false
 	}
-	if err := saveSyncSettings(s.syncDataDir(), s.sync); err != nil {
+	if err := saveSyncSettings(s.syncDataDir(), config); err != nil {
 		s.syncMessage, s.syncFailed = err.Error(), true
 		return false
 	}
 	if s.autoSync != nil {
-		s.autoSync.configure(s.sync)
+		s.autoSync.configure(config)
 	}
 	return true
 }
@@ -536,7 +572,7 @@ func classifySyncProblem(message string) syncProblemKind {
 		return syncProblemRecordsMismatch
 	case hasAny("云端备份", "云端设备信息", "同步信息", "校验失败", "内容损坏", "内容不完整"):
 		return syncProblemCorruptRemote
-	case hasAny("HTTP ", "账号", "连接", "超时", "地址", "存储桶", "区域", "权限", "空间不足", "证书", "tls", "x509", "no such host", "refused", "EOF", "timeout"):
+	case hasAny("HTTP ", "代理", "proxy", "SOCKS", "账号", "连接", "超时", "地址", "存储桶", "区域", "权限", "空间不足", "证书", "tls", "x509", "no such host", "refused", "EOF", "timeout"):
 		return syncProblemConnection
 	default:
 		return syncProblemOther

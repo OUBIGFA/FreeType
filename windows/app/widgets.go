@@ -747,7 +747,11 @@ func onIntent(c *ui.Context, item ui.Element, fn func()) {
 	if item.Hovered() || item.FocusWithin() {
 		target = 1
 	}
-	ui.Row(c).Shrink(0).Opacity(item.Animate("intent", target, revealDuration)).Children(fn)
+	row := ui.Row(c).Shrink(0)
+	if opacity := item.Animate("intent", target, revealDuration); opacity < 1 {
+		row.Opacity(opacity)
+	}
+	row.Children(fn)
 }
 
 // confirmDialogBody 是统一的确认弹窗骨架：标题 17/600、正文区与右对齐操作按钮；

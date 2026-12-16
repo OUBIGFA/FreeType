@@ -150,7 +150,7 @@ func TestWebDAVStoreCreatesFoldersListsOneLevelAndHandlesChineseFolders(t *testi
 	dav := &fakeDAV{t: t, dirs: map[string]bool{"": true, "/dav": true}, files: map[string][]byte{}}
 	server := httptest.NewServer(dav)
 	defer server.Close()
-	store, err := newWebDAVStore(server.URL+"/dav/我的坚果云/FreeType/", "me", "secret")
+	store, err := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/dav/我的坚果云/FreeType/", WebDAVUser: "me", WebDAVPassword: "secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,11 +196,11 @@ func TestWebDAVStoreCreatesFoldersListsOneLevelAndHandlesChineseFolders(t *testi
 	if err := store.Delete("devices/a.json"); err != nil {
 		t.Fatalf("删除已经没有的文件也算成功：%v", err)
 	}
-	wrong, _ := newWebDAVStore(server.URL+"/dav/我的坚果云/FreeType", "me", "wrong")
+	wrong, _ := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/dav/我的坚果云/FreeType", WebDAVUser: "me", WebDAVPassword: "wrong"})
 	if err := wrong.Probe(); err == nil || !strings.Contains(err.Error(), "密码") {
 		t.Fatalf("密码不对时要说清楚：%v", err)
 	}
-	if _, err := newWebDAVStore("dav.example.com/x", "", ""); err == nil {
+	if _, err := newWebDAVStore(syncSettings{WebDAVURL: "dav.example.com/x"}); err == nil {
 		t.Fatal("没有 https:// 的地址应被拒绝")
 	}
 }
@@ -569,7 +569,7 @@ func TestSyncReadsLegacyLocationWithoutWritingOutsideFreeType(t *testing.T) {
 	dav := &fakeDAV{t: t, dirs: map[string]bool{"": true, "/dav": true}, files: map[string][]byte{}}
 	server := httptest.NewServer(dav)
 	defer server.Close()
-	old, _ := newWebDAVStore(server.URL+"/dav", "me", "secret")
+	old, _ := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/dav", WebDAVUser: "me", WebDAVPassword: "secret"})
 	meta := `{"revision":"1700000000-1","uploaded_unix":1700000000}`
 	if err := old.Put(deviceInfoKey(deviceA), strings.NewReader(meta), int64(len(meta))); err != nil {
 		t.Fatal(err)
@@ -746,7 +746,7 @@ func TestFlatSnapshotListingReadsOnlyTheHeader(t *testing.T) {
 }
 
 func TestWebDAVTimeoutRetriesOnlyReadRequests(t *testing.T) {
-	store, err := newWebDAVStore("https://dav.example.invalid", "", "")
+	store, err := newWebDAVStore(syncSettings{WebDAVURL: "https://dav.example.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +791,7 @@ func TestWebDAVSnapshotHeadersRecoverWithoutReset(t *testing.T) {
 		dav.ServeHTTP(w, req)
 	}))
 	defer server.Close()
-	store, err := newWebDAVStore(server.URL+"/dav", "me", "secret")
+	store, err := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/dav", WebDAVUser: "me", WebDAVPassword: "secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -836,7 +836,7 @@ func TestWebDAVIncompleteUploadKeepsPriorBackup(t *testing.T) {
 		dav.ServeHTTP(w, req)
 	}))
 	defer server.Close()
-	store, err := newWebDAVStore(server.URL+"/dav", "me", "secret")
+	store, err := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/dav", WebDAVUser: "me", WebDAVPassword: "secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -871,12 +871,13 @@ func TestSyncSettingsKeepSecretsEncryptedOnDiskAndDeviceIDStable(t *testing.T) {
 	}
 	c.Enabled, c.WebDAVURL, c.WebDAVUser, c.WebDAVPassword = true, "https://dav.example.com/x", "me", "应用密码-123"
 	c.S3AccessKey, c.S3SecretKey = "example-access-key-id", "s3-secret-456"
+	c.Proxy = syncProxy{Mode: "http", Address: "https://127.0.0.1:8443", User: "local-user", Password: "代理口令-246"}
 	c.Encrypt, c.EncryptPassword = true, "备份口令-789"
 	if err := saveSyncSettings(dir, c); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(dir, "sync.json"))
-	for _, secret := range []string{"应用密码-123", "s3-secret-456", "备份口令-789"} {
+	for _, secret := range []string{"应用密码-123", "s3-secret-456", "备份口令-789", "代理口令-246"} {
 		if bytes.Contains(raw, []byte(secret)) {
 			t.Fatalf("密码明文写进了文件：%s", raw)
 		}
@@ -891,7 +892,7 @@ func TestSyncSettingsKeepSecretsEncryptedOnDiskAndDeviceIDStable(t *testing.T) {
 	// 密文坏了（换了账号或电脑）：密码清空，别的设置和设备标识留着
 	os.WriteFile(filepath.Join(dir, "sync.json"), bytes.ReplaceAll(raw, []byte(protectedPrefix), []byte(protectedPrefix+"AAAA")), 0o600)
 	broken, err := loadSyncSettings(dir)
-	if err != nil || broken.WebDAVPassword != "" || broken.WebDAVUser != "me" || broken.DeviceID != c.DeviceID {
+	if err != nil || broken.WebDAVPassword != "" || broken.Proxy.Password != "" || broken.WebDAVUser != "me" || broken.DeviceID != c.DeviceID {
 		t.Fatalf("解不开的密码应清空：%+v %v", broken, err)
 	}
 }

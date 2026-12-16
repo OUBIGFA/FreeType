@@ -1,9 +1,6 @@
 package main
 
 // 数据同步的传输层：把文件放到用户自己的 WebDAV 或 S3 兼容存储上。
-//
-// 只用标准库：WebDAV 是几个 HTTP 方法，S3 的 SigV4 签名是公开算法。TLS 校验始终开启，
-// 自签证书的服务端应把证书导入系统信任库；代理跟随系统环境变量。
 
 import (
 	"bytes"
@@ -18,8 +15,11 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/netproxy"
 )
 
 // remoteEntry 是远端某一层目录里的一项。
@@ -49,15 +49,63 @@ var errRemoteExists = errors.New("远端同名文件已存在")
 // 等服务端开始应答最多这么久；传输本身不设总时长（快照可能很大、网可能很慢）。
 const remoteHeaderTimeout = 30 * time.Second
 
-func remoteClient(followRedirects bool) *http.Client {
+type syncProxy struct {
+	Mode     string `json:"mode"`
+	Address  string `json:"address,omitempty"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+func (p syncProxy) manual() bool { return p.Mode == "http" || p.Mode == "socks5" }
+
+func (p syncProxy) selector() (func(*http.Request) (*url.URL, error), error) {
+	switch p.Mode {
+	case "", "system":
+		return netproxy.Proxy, nil
+	case "direct":
+		return nil, nil
+	case "http", "socks5":
+	default:
+		return nil, errors.New("请选择有效的同步代理类型")
+	}
+	address := strings.TrimSpace(p.Address)
+	if !strings.Contains(address, "://") {
+		address = p.Mode + "://" + address
+	}
+	endpoint, err := url.Parse(address)
+	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || strings.ContainsAny(address, "?#") ||
+		(endpoint.Path != "" && endpoint.Path != "/") || endpoint.RawPath != "" {
+		return nil, errors.New("请填写代理主机和端口；地址中不要包含账号、密码或路径")
+	}
+	if endpoint.Scheme != p.Mode && !(p.Mode == "http" && endpoint.Scheme == "https") {
+		return nil, errors.New("代理地址的协议与所选类型不一致")
+	}
+	port, err := strconv.ParseUint(endpoint.Port(), 10, 16)
+	if _, _, splitErr := net.SplitHostPort(endpoint.Host); splitErr != nil || err != nil || port == 0 {
+		return nil, errors.New("代理端口必须是 1 到 65535 之间的整数")
+	}
+	if p.User != "" {
+		endpoint.User = url.UserPassword(p.User, p.Password)
+	} else if p.Password != "" {
+		return nil, errors.New("填写代理密码时也要填写代理账号")
+	}
+	return http.ProxyURL(endpoint), nil
+}
+
+func remoteClient(proxy syncProxy, followRedirects bool) (*http.Client, error) {
+	selector, err := proxy.selector()
+	if err != nil {
+		return nil, err
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = selector
 	transport.TLSHandshakeTimeout = remoteHeaderTimeout
 	transport.ResponseHeaderTimeout = remoteHeaderTimeout
 	client := &http.Client{Transport: transport}
 	if !followRedirects {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
-	return client
+	return client, nil
 }
 
 // remoteError 把失败的应答写成一句话（带服务端给的原因，最多一小段）。
@@ -72,6 +120,8 @@ func remoteError(action string, resp *http.Response) error {
 		detail = s3.Code + "：" + s3.Message
 	}
 	switch resp.StatusCode {
+	case http.StatusProxyAuthRequired:
+		return fmt.Errorf("%s失败：请检查同步代理的账号和密码；HTTP 407", action)
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("%s失败：账号、密码或密钥错误，或没有权限；HTTP %d %s", action, resp.StatusCode, short(detail))
 	case http.StatusInsufficientStorage:
@@ -119,14 +169,18 @@ func (w *webdavStore) legacyStore() remoteStore {
 	return w.legacy
 }
 
-func newWebDAVStore(address, user, password string) (*webdavStore, error) {
-	base, err := url.Parse(strings.TrimSpace(address))
+func newWebDAVStore(c syncSettings) (*webdavStore, error) {
+	base, err := url.Parse(strings.TrimSpace(c.WebDAVURL))
 	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") {
 		return nil, errors.New("WebDAV 地址要以 https:// 或 http:// 开头，例如 https://dav.jianguoyun.com/dav/FreeType")
 	}
 	base.Path = strings.TrimRight(base.Path, "/")
 	base.RawPath, base.RawQuery, base.Fragment = "", "", ""
-	return &webdavStore{base: base, user: user, password: password, client: remoteClient(true), made: map[string]bool{}}, nil
+	client, err := remoteClient(c.Proxy, true)
+	if err != nil {
+		return nil, err
+	}
+	return &webdavStore{base: base, user: c.WebDAVUser, password: c.WebDAVPassword, client: client, made: map[string]bool{}}, nil
 }
 
 // address 拼出 key 的地址。路径按解码后的文字存，发请求时统一编码一次（目录名可以是中文）。
@@ -465,11 +519,15 @@ func newS3Store(c syncSettings) (*s3Store, error) {
 		region = "us-east-1"
 	}
 	endpoint.Path, endpoint.RawPath, endpoint.RawQuery, endpoint.Fragment = "", "", "", ""
+	client, err := remoteClient(c.Proxy, false)
+	if err != nil {
+		return nil, err
+	}
 	return &s3Store{
 		endpoint: endpoint, region: region, bucket: bucket, prefix: cleanKey(c.S3Prefix),
 		accessKey: strings.TrimSpace(c.S3AccessKey), secretKey: c.S3SecretKey, pathStyle: c.S3PathStyle,
 		// 不跟随重定向：签名绑定了主机名，跳过去必然验签失败
-		client: remoteClient(false), now: time.Now,
+		client: client, now: time.Now,
 	}, nil
 }
 

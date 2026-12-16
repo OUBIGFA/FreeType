@@ -65,8 +65,9 @@ func (s *settings) view(c *ui.Context) {
 		s.notice = ""
 	}
 	p := colors(c)
+	c.Root().Background(p.page)
 	bar := c.TitleBar()
-	ui.Column(c).Fill().Background(p.page).Children(func() {
+	ui.Column(c).Fill().Children(func() {
 		// 系统标题栏藏起来了：这一条能拖动窗口，右上角是窗口按钮
 		ui.Row(c).Height(max(bar.Height, 32)).Shrink(0).DragWindow()
 		s.body(c, p)

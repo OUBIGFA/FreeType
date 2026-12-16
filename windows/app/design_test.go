@@ -67,6 +67,53 @@ func TestSettingsFontFallbackAndPrivateFamilies(t *testing.T) {
 	}
 }
 
+func TestSettingsOpaqueRootAndStaticText(t *testing.T) {
+	hasSubpixels := func(view *ui.Tester) bool {
+		bounds, found := view.Find("FreeType")
+		if !found {
+			t.Fatal("找不到侧栏品牌文字")
+		}
+		frame := view.Image()
+		for row := int(bounds.Y); row < int(bounds.Y+bounds.H); row++ {
+			for col := int(bounds.X); col < int(bounds.X+bounds.W); col++ {
+				pixel := frame.RGBAAt(col, row)
+				if max(pixel.R, pixel.G, pixel.B)-min(pixel.R, pixel.G, pixel.B) > 12 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, dark := range []bool{false, true} {
+		state, _ := newTestSettings()
+		var page ui.Color
+		view := ui.NewTester(func(ctx *ui.Context) {
+			state.view(ctx)
+			page = colors(ctx).page
+			ctx.Root().Padding(8)
+		}, 1000, 900)
+		view.SetDark(dark)
+		reference := ui.NewTester(func(ctx *ui.Context) {
+			ctx.SetTheme(settingsTheme(ctx))
+			ctx.Root().Background(colors(ctx).page)
+			ui.Text(ctx, "FreeType").FontSize(16).FontWeight(600)
+		}, 160, 50)
+		reference.SetDark(dark)
+		reference.Frame()
+		for _, contrast := range []bool{false, true} {
+			view.SetPreferences(ui.Preferences{HighContrast: contrast})
+			view.Frame()
+			pixel := view.Image().RGBAAt(500, 4)
+			if pixel.A != 255 || ui.RGB(pixel.R, pixel.G, pixel.B) != page {
+				t.Errorf("深色=%v 高对比度=%v 根层底色 %v，应为 %v", dark, contrast, pixel, page)
+			}
+			if !contrast && hasSubpixels(reference) && !hasSubpixels(view) {
+				t.Errorf("深色=%v 实色参照有次像素，设置窗口静止文字却退化为灰度", dark)
+			}
+		}
+	}
+}
+
 func TestCompactLabelsStayBelowActionHeight(t *testing.T) {
 	view := ui.NewTester(func(ctx *ui.Context) {
 		ctx.SetTheme(settingsTheme(ctx))

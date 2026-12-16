@@ -17,12 +17,12 @@ func (s *settings) syncPage(c *ui.Context) {
 	s.loadSync()
 	busy := s.syncBusy != "" || s.autoSyncStatus.Busy
 	section(c, "云端同步", func() {
-		showConnection := s.sync.Enabled || s.syncMessageArea == "connection" || s.showSetting("sync/同步服务") ||
+		showConnection := s.sync.Enabled || s.syncMessageArea == "connection" || s.showSetting("sync/同步服务") || s.showSetting("sync/同步代理") ||
 			s.showSetting("sync/上传与恢复") || s.showSetting("sync/自动同步") || s.showSetting("sync/同步计划") ||
 			s.showSetting("sync/备份加密") || s.showSetting("sync/备份密码")
 		settingGroup(c, func() {
 			if s.settingSwitch(c, "sync/启用同步", false, &s.sync.Enabled) {
-				s.saveSync()
+				s.saveSyncSwitch(&s.sync.Enabled, "connection")
 			}
 		}, showConnection, func() {
 			s.settingBlock(c, "sync/同步服务", func() {
@@ -68,6 +68,7 @@ func (s *settings) syncPage(c *ui.Context) {
 					if s.sync.Provider == "s3" {
 						inlineSwitch(c, "路径风格地址；MinIO 等自建服务需开启，AWS 和 R2 可关闭", &s.sync.S3PathStyle, busy)
 					}
+					s.syncProxyFields(c, busy)
 					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
 						if actionButton(c, "保存并测试连接").Disabled(busy).Clicked() {
 							s.testSync()
@@ -89,7 +90,7 @@ func (s *settings) syncPage(c *ui.Context) {
 	section(c, "同步计划", func() {
 		settingGroup(c, func() {
 			if s.settingSwitch(c, "sync/自动同步", false, &s.sync.Automatic) {
-				s.saveSync()
+				s.saveSyncSwitch(&s.sync.Automatic, "plan")
 			}
 		}, true, func() {
 			s.settingBlock(c, "sync/同步计划", func() {
@@ -264,13 +265,45 @@ func (s *settings) syncPage(c *ui.Context) {
 	}
 }
 
+var syncProxyChoices = []choice{{"direct", "无（直连）"}, {"system", "系统"}, {"http", "HTTP(S)"}, {"socks5", "SOCKS5"}}
+
+func (s *settings) syncProxyFields(c *ui.Context, busy bool) {
+	proxy := &s.sync.Proxy
+	before := *proxy
+	s.settingBlock(c, "sync/同步代理", func() {
+		ui.Column(c).FillWidth().Padding(space2, 0).Gap(space3).Disabled(busy).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Text(c, "同步代理").FontSize(textSize(c, fontBody)).FontWeight(500)
+				choose(c, "同步代理", syncProxyChoices, &proxy.Mode, textSize(c, 120))
+			})
+			if !proxy.manual() {
+				return
+			}
+			example := "http://127.0.0.1:7890"
+			if proxy.Mode == "socks5" {
+				example = "socks5://127.0.0.1:1080"
+			}
+			ui.Field(c, "代理地址", func() {
+				settingInput(c, &proxy.Address).Placeholder(example).FillWidth()
+			})
+			ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Start).Children(func() {
+				ui.Field(c, "代理账号", func() { settingInput(c, &proxy.User).Placeholder("可选").FillWidth() }).Grow(1).Basis(220).MinWidth(180)
+				ui.Field(c, "代理密码", func() { settingInput(c, &proxy.Password).Password().Placeholder("可选").FillWidth() }).Grow(1).Basis(220).MinWidth(180)
+			})
+		})
+	})
+	if *proxy != before && s.syncMessageArea == "connection" {
+		s.syncMessage, s.syncFailed = "", false
+	}
+}
+
 // encryptionRows 是云端备份的加密：一个默认关闭的开关，打开后填密码。
 // 没开加密时也留着密码一行（定位到它时显示）：别的电脑加密上传的备份要用它打开。
 func (s *settings) encryptionRows(c *ui.Context, busy bool) {
 	showPassword := s.sync.Encrypt || s.sync.EncryptPassword != "" || s.showSetting("sync/备份密码")
 	settingGroup(c, func() {
 		if s.settingSwitch(c, "sync/备份加密", false, &s.sync.Encrypt) {
-			s.saveSync()
+			s.saveSyncSwitch(&s.sync.Encrypt, "connection")
 		}
 	}, showPassword, func() {
 		ui.Column(c).FillWidth().Children(func() {
@@ -409,7 +442,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 	case syncProblemPassword:
 		guidance = "云端存在加密备份或备份密码不匹配；请先核对并保存备份密码后再重试，若已遗忘密码可用本机数据重置云端"
 	case syncProblemConnection:
-		guidance = "无法连接同步服务或凭据权限不足；请检查地址、账号密码与网络后再重试"
+		guidance = "无法连接同步服务或凭据权限不足；请检查服务地址、账号密码、同步代理和网络后再重试"
 	case syncProblemTransient:
 		guidance = "同步期间本机或云端数据发生变化，或正在输入中；可直接重试一次"
 	default:

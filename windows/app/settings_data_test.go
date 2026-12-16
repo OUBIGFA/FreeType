@@ -215,6 +215,7 @@ func TestFullSettingsExportUsesPortableArchive(t *testing.T) {
 	s.loadSync()
 	s.sync.WebDAVUser, s.sync.WebDAVPassword = "test-account", "test-password-not-exported"
 	s.sync.S3AccessKey, s.sync.S3SecretKey = "test-key", "test-secret-not-exported"
+	s.sync.Proxy = syncProxy{Mode: "socks5", Address: "proxy.local:1080", User: "local-user", Password: "local-password"}
 	s.sync.Automatic, s.sync.Schedule, s.sync.DailyTime = true, "daily", "22:15"
 	if !s.saveSync() {
 		t.Fatal(s.syncMessage)
@@ -267,6 +268,10 @@ func TestFullSettingsExportUsesPortableArchive(t *testing.T) {
 	if err := json.Unmarshal(edited["sync_connection"], &connection); err != nil {
 		t.Fatal(err)
 	}
+	if _, exported := connection["proxy"]; exported {
+		t.Fatal("本机同步代理不应进入备份")
+	}
+	connection["proxy"] = map[string]string{"mode": "direct"}
 	connection["webdav_password"], connection["s3_secret_key"] = "injected-password", "injected-secret"
 	connection["device_id"], connection["enabled"] = deviceA, true
 	edited["sync_connection"], _ = json.Marshal(connection)
@@ -278,12 +283,17 @@ func TestFullSettingsExportUsesPortableArchive(t *testing.T) {
 	target.syncDir = t.TempDir()
 	target.loadSync()
 	target.sync.WebDAVPassword, target.sync.S3SecretKey, target.sync.Enabled = "old-password", "old-secret", true
+	localProxy := syncProxy{Mode: "http", Address: "127.0.0.1:7890"}
+	target.sync.Proxy = localProxy
 	if !target.saveSync() {
 		t.Fatal(target.syncMessage)
 	}
 	id := target.sync.DeviceID
 	target.importSettingsBackup(backup)
 	saved, err := loadSyncSettings(target.syncDir)
+	if saved.Proxy != localProxy {
+		t.Fatal("导入不能覆盖目标电脑的代理")
+	}
 	if err != nil || saved.WebDAVUser != "test-account" || saved.S3AccessKey != "test-key" || saved.DailyTime != "22:15" || !saved.Automatic || saved.Enabled || saved.WebDAVPassword != "" || saved.S3SecretKey != "" || saved.DeviceID != id {
 		t.Fatalf("导入账号、计划、凭据隔离失败：%v", err)
 	}
