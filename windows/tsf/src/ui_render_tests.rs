@@ -568,6 +568,17 @@ fn email_numbered_completion_keeps_native_geometry_and_click_targets() {
                 before.unwrap()
             );
             assert!(frame.title.is_none() && frame.hint.is_none());
+            assert_eq!(frame.preedit, "aifreeorg@");
+            assert_eq!(
+                frame.candidates,
+                [
+                    "@qq.com",
+                    "@163.com",
+                    "@gmail.com",
+                    "@outlook.com",
+                    "@126.com"
+                ]
+            );
             assert_eq!(frame.labels, ["1", "2", "3", "4", "5"]);
             let items = data.layout.items.clone();
             let (layout, pixels) = rendered(data.view.clone(), data.scale);
@@ -609,7 +620,7 @@ fn email_numbered_completion_keeps_native_geometry_and_click_targets() {
                 )
                 .frame
                 .unwrap();
-            assert_eq!(result.commit.as_deref(), Some("aifreeorg@qq.com"));
+            assert_eq!(result.commit.as_deref(), Some("aifreeorg@163.com"));
             set_click_handler(None);
         }
     }

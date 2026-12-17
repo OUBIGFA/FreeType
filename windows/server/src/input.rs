@@ -975,13 +975,13 @@ impl ClientState {
         if key.modifiers & !(modifier::CAPS | modifier::NUMLOCK) == 0
             && (0x30..=0x39).contains(&key.keysym)
         {
-            let all = raw.candidates();
-            if all.len() > 1 {
+            if raw.has_completions() {
+                let all = raw.candidates();
                 let page = env.config.page_size.max(1) as usize;
                 let index = (key.keysym - 0x30 + 9) as usize % 10;
                 if index < page {
-                    if let Some(text) = all.get(raw.cursor / page * page + index) {
-                        let text = text.clone();
+                    if let Some(candidate) = all.get(raw.cursor / page * page + index) {
+                        let text = candidate.commit.clone();
                         return self.finish_raw(text, env);
                     }
                 }
@@ -1105,7 +1105,8 @@ impl ClientState {
             let all = raw.candidates();
             let page = env.config.page_size.max(1) as usize;
             let start = raw.cursor / page * page;
-            if let Some(text) = all.get(start + index).cloned() {
+            if let Some(candidate) = all.get(start + index) {
+                let text = candidate.commit.clone();
                 return self.finish_raw(text, env);
             }
             return self.current(true, env);
@@ -1198,12 +1199,13 @@ fn tool_frame(tool: &Tool, handled: bool) -> Frame {
 }
 
 fn raw_frame(raw: &Raw, handled: bool, config: &Config) -> Frame {
+    let has_completions = raw.has_completions();
     let all = raw.candidates();
     let page = config.page_size.max(1) as usize;
     let cursor = raw.cursor.min(all.len() - 1);
     let start = cursor / page * page;
     let end = (start + page).min(all.len());
-    let candidates: Vec<String> = all[start..end].to_vec();
+    let candidates: Vec<String> = all[start..end].iter().map(|c| c.display.clone()).collect();
     Frame {
         handled,
         preedit_cursor: utf16_len(&raw.text),
@@ -1211,7 +1213,7 @@ fn raw_frame(raw: &Raw, handled: bool, config: &Config) -> Frame {
         // 原样输入仍使用普通候选窗；说明行会撑大窗口并把候选行向下推。
         labels: (0..candidates.len())
             .map(|i| {
-                if all.len() > 1 {
+                if has_completions {
                     ((i + 1) % 10).to_string()
                 } else {
                     String::new()

@@ -24,10 +24,11 @@ class DateSymbolTests(ServerFixture, unittest.TestCase):
             self.assertIn(word, frame['candidates'])
             self.assertFalse(set(row['text'] for row in rows) & set(frame['candidates']))
         frame = self.type(connection, 'aifreeorg@')
+        self.assertEqual(frame['candidates'][:3], ['@qq.com', '@163.com', '@gmail.com'])
         self.assertEqual(frame['labels'][:3], ['1','2','3'])
         for preview in (True,False):
             frame = self.call(connection, 'key', key={'keysym':ord('2'),'modifiers':0,'test':preview})['frame']
-        self.assertEqual(frame['commit'], 'aifreeorg@qq.com')
+        self.assertEqual(frame['commit'], 'aifreeorg@163.com')
         self.call(connection, 'shutdown')
         process.wait(timeout=20)
         _, connection = self.ready()

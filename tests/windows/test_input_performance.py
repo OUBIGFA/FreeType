@@ -364,7 +364,7 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
                 samples.append((time.perf_counter() - started) * 1000)
             self.assertEqual(response["frame"]["commit"], "你好")
             # 覆盖补全数字取词和辅助候选格式筛选，沿用同一个真实服务与后台导出。
-            for text, expected in [("aifreeorg@2", "aifreeorg@qq.com"), ("shijian1", "时间")]:
+            for text, expected in [("aifreeorg@2", "aifreeorg@163.com"), ("shijian1", "时间")]:
                 self.call(connection, "reset", commit=False)
                 for char in text:
                     started = time.perf_counter()

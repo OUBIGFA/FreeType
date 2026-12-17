@@ -1,9 +1,9 @@
-//! 带符号的原样输入，以及邮箱、网址补全：编辑区保留原文，候选可提供补全写法。
+//! 带符号的原样输入，以及邮箱、网址补全：编辑区保留原文，候选只显示补全后缀并上屏完整写法。
 //!
-//! - 打 `@`：候选是常用邮箱后缀，`abc@` 出 `abc@qq.com`、`abc@gmail.com`……，接着打 `@g` 只留 g 开头的；
-//! - 打 `gmail.`、`www.baidu.`：候选是 `.com`、`.cn` 这些结尾；`www.baidu.c` 只留 c 开头的；
-//! - 第一个候选是原样的输入，空格选光标处的候选，回车原样上屏。有补全时主键盘数字按序号取词，小键盘数字输入正文，
-//!   也可用方向键或鼠标选。
+//! - 打 `@`：候选只显示 `@qq.com`、`@gmail.com` 等邮箱后缀，选中后上屏 `abc@qq.com`、`abc@gmail.com`……，接着打 `@g` 只留 g 开头的；
+//! - 打 `gmail.`、`www.baidu.`：候选只显示 `.com`、`.cn` 等结尾，选中后上屏完整网址/邮箱；`www.baidu.c` 只留 c 开头的；
+//! - 有补全时候选只列补全后缀，空格和主键盘数字按序号上屏补全，回车原样上屏，小键盘数字输入正文，
+//!   也可用方向键或鼠标选；没有匹配补全时仅保留原样输入且不占用主键盘数字。
 //!
 //! 什么时候进来由 [`crate::input`] 决定：打 `@`；打到一半按小键盘的点；打的是常见网站名、
 //! 英文单词、www 开头时按句号；开启保留英文连接串后，在未选词的字母后打 `-` 或 `_`。
@@ -92,6 +92,13 @@ pub fn accepts(c: char) -> bool {
     c.is_ascii_alphanumeric() || "@.-_+/:?=&#%~".contains(c)
 }
 
+/// 邮箱、网址补全候选：显示后缀与实际上屏的完整内容分离。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawCandidate {
+    pub display: String,
+    pub commit: String,
+}
+
 /// 编辑区。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Raw {
@@ -123,21 +130,27 @@ impl Raw {
         !self.text.is_empty()
     }
 
-    /// 候选：原样的输入在前，补全的在后。
-    pub fn candidates(&self) -> Vec<String> {
-        let mut out = vec![self.text.clone()];
-        for s in suggestions(&self.text) {
-            if !out.contains(&s) {
-                out.push(s);
-            }
+    /// 当前输入是否匹配到了补全后缀。
+    pub fn has_completions(&self) -> bool {
+        !suggestions(&self.text).is_empty()
+    }
+
+    /// 候选：有补全时仅列补全后缀；没有匹配补全时退回原样输入。
+    pub fn candidates(&self) -> Vec<RawCandidate> {
+        let items = suggestions(&self.text);
+        if !items.is_empty() {
+            return items;
         }
-        out
+        vec![RawCandidate {
+            display: self.text.clone(),
+            commit: self.text.clone(),
+        }]
     }
 
     pub fn current(&self) -> String {
         let all = self.candidates();
         all.get(self.cursor.min(all.len() - 1))
-            .cloned()
+            .map(|c| c.commit.clone())
             .unwrap_or_default()
     }
 
@@ -153,7 +166,7 @@ impl Raw {
 }
 
 /// 补全的写法（不含原样的输入）。
-pub fn suggestions(text: &str) -> Vec<String> {
+pub fn suggestions(text: &str) -> Vec<RawCandidate> {
     if let Some(at) = text.rfind('@') {
         let (local, domain) = (&text[..at], &text[at + 1..]);
         if domain.contains('.') {
@@ -162,7 +175,10 @@ pub fn suggestions(text: &str) -> Vec<String> {
         return EMAIL_DOMAINS
             .iter()
             .filter(|d| d.starts_with(domain) && **d != domain)
-            .map(|d| format!("{local}@{d}"))
+            .map(|d| RawCandidate {
+                display: format!("@{d}"),
+                commit: format!("{local}@{d}"),
+            })
             .collect();
     }
     if text.contains('.') {
@@ -171,8 +187,8 @@ pub fn suggestions(text: &str) -> Vec<String> {
     Vec::new()
 }
 
-/// 最后一个点后面补上常见结尾：`gmail.` → gmail.com，`www.baidu.c` → www.baidu.com、www.baidu.cn。
-fn complete_tld(text: &str) -> Vec<String> {
+/// 最后一个点后面补上常见结尾：`gmail.` → 显示 `.com`、上屏 `gmail.com`；`www.baidu.c` → `.com`、`.cn` 等。
+fn complete_tld(text: &str) -> Vec<RawCandidate> {
     let Some(dot) = text.rfind('.') else {
         return Vec::new();
     };
@@ -182,7 +198,10 @@ fn complete_tld(text: &str) -> Vec<String> {
     }
     TLDS.iter()
         .filter(|t| t.starts_with(tail) && **t != tail)
-        .map(|t| format!("{head}.{t}"))
+        .map(|t| RawCandidate {
+            display: format!(".{t}"),
+            commit: format!("{head}.{t}"),
+        })
         .collect()
 }
 
@@ -190,48 +209,77 @@ fn complete_tld(text: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    fn displays(items: &[RawCandidate]) -> Vec<&str> {
+        items.iter().map(|c| c.display.as_str()).collect()
+    }
+
+    fn commits(items: &[RawCandidate]) -> Vec<&str> {
+        items.iter().map(|c| c.commit.as_str()).collect()
+    }
+
     #[test]
     fn at_lists_mail_domains_and_filters() {
         let raw = Raw::new("@");
         let all = raw.candidates();
-        assert_eq!(all[0], "@");
-        assert_eq!(all[1], "@qq.com");
-        assert!(all.contains(&"@gmail.com".to_string()));
-        assert_eq!(all.len(), 1 + EMAIL_DOMAINS.len());
+        assert!(raw.has_completions());
+        assert_eq!(all[0].display, "@qq.com");
+        assert_eq!(all[0].commit, "@qq.com");
+        assert!(all
+            .iter()
+            .any(|c| c.display == "@gmail.com" && c.commit == "@gmail.com"));
+        assert_eq!(all.len(), EMAIL_DOMAINS.len());
 
-        let all = Raw::new("abc@g").candidates();
-        assert_eq!(all, vec!["abc@g", "abc@gmail.com"]);
-        assert_eq!(
-            Raw::new("abc@qq.com").candidates(),
-            vec!["abc@qq.com"],
-            "写完了就不补"
-        );
+        let raw = Raw::new("abc@g");
+        let all = raw.candidates();
+        assert!(raw.has_completions());
+        assert_eq!(displays(&all), vec!["@gmail.com"]);
+        assert_eq!(commits(&all), vec!["abc@gmail.com"]);
+
+        let done = Raw::new("abc@qq.com");
+        assert!(!done.has_completions(), "写完了就不补");
+        assert_eq!(displays(&done.candidates()), vec!["abc@qq.com"]);
+        assert_eq!(commits(&done.candidates()), vec!["abc@qq.com"]);
     }
 
     #[test]
     fn dot_completes_tld() {
-        let all = Raw::new("gmail.").candidates();
-        assert_eq!(all[0], "gmail.");
-        assert_eq!(all[1], "gmail.com");
+        let raw = Raw::new("gmail.");
+        let all = raw.candidates();
+        assert!(raw.has_completions());
+        assert_eq!(all[0].display, ".com");
+        assert_eq!(all[0].commit, "gmail.com");
+
+        let all = Raw::new("www.baidu.c").candidates();
+        assert_eq!(displays(&all), vec![".com", ".cn", ".com.cn", ".co"]);
         assert_eq!(
-            Raw::new("www.baidu.c").candidates(),
+            commits(&all),
             vec![
-                "www.baidu.c",
                 "www.baidu.com",
                 "www.baidu.cn",
                 "www.baidu.com.cn",
                 "www.baidu.co"
             ]
         );
-        assert_eq!(Raw::new("a@company.").candidates()[1], "a@company.com");
-        assert_eq!(Raw::new(".").candidates(), vec!["."]);
+
+        let all = Raw::new("a@company.").candidates();
+        assert_eq!(all[0].display, ".com");
+        assert_eq!(all[0].commit, "a@company.com");
+
+        let dot = Raw::new(".");
+        assert!(!dot.has_completions());
+        assert_eq!(displays(&dot.candidates()), vec!["."]);
+        assert_eq!(commits(&dot.candidates()), vec!["."]);
     }
 
     #[test]
     fn cursor_stops_at_ends_and_resets() {
         let mut raw = Raw::new("x@");
         raw.move_cursor(true);
-        assert_eq!(raw.current(), "x@", "开头往前按应停在第一项");
+        assert_eq!(
+            raw.current(),
+            format!("x@{}", EMAIL_DOMAINS[0]),
+            "开头往前按应停在第一项"
+        );
         for _ in 0..EMAIL_DOMAINS.len() + 2 {
             raw.move_cursor(false);
         }

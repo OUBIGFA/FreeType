@@ -1069,13 +1069,30 @@ fn at_sign_offers_mail_domains() {
     let mut host = host("email");
     let frame = press(&mut host, '@' as u32);
     assert_eq!(frame.preedit, "@");
-    assert_eq!(frame.candidates[0], "@");
-    assert_eq!(frame.candidates[1], "@qq.com");
+    assert_eq!(frame.candidates[0], "@qq.com");
+    assert_eq!(frame.candidates[1], "@163.com");
     assert_eq!(frame.labels[0], "1", "补全候选支持按序号选择");
     let frame = typing(&mut host, "g");
-    assert_eq!(frame.candidates, vec!["@g", "@gmail.com"]);
-    press(&mut host, keysym::RIGHT);
+    assert_eq!(frame.candidates, vec!["@gmail.com"]);
+    assert_eq!(frame.labels, vec!["1"]);
     assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("@gmail.com"));
+
+    let frame = typing(&mut host, "abc@");
+    assert_eq!(frame.preedit, "abc@");
+    assert_eq!(frame.candidates[0], "@qq.com");
+    assert_eq!(
+        press(&mut host, keysym::RETURN).commit.as_deref(),
+        Some("abc@"),
+        "回车原样上屏已输入地址"
+    );
+
+    let frame = typing(&mut host, "abc@g");
+    assert_eq!(frame.candidates, vec!["@gmail.com"]);
+    assert_eq!(frame.labels, vec!["1"]);
+    assert_eq!(
+        press(&mut host, '1' as u32).commit.as_deref(),
+        Some("abc@gmail.com")
+    );
 
     typing(&mut host, "ni");
     let frame = press(&mut host, '@' as u32);
@@ -1099,21 +1116,32 @@ fn email_digits_select_visible_candidates_and_keep_literal_digits_available() {
         c.page_size = 5;
     });
     let frame = typing(&mut host, "aifreeorg@");
+    assert_eq!(
+        frame.candidates,
+        vec![
+            "@qq.com",
+            "@163.com",
+            "@gmail.com",
+            "@outlook.com",
+            "@126.com"
+        ]
+    );
     assert_eq!(frame.labels, ["1", "2", "3", "4", "5"]);
     assert_eq!(
-        press(&mut host, '2' as u32).commit.as_deref(),
+        press(&mut host, '1' as u32).commit.as_deref(),
         Some("aifreeorg@qq.com")
     );
     typing(&mut host, "other@");
     let page = press(&mut host, keysym::PAGE_DOWN);
     assert_eq!(
-        press(&mut host, '2' as u32).commit.as_ref(),
-        page.candidates.get(1)
+        press(&mut host, '2' as u32).commit.as_deref(),
+        Some(format!("other{}", page.candidates[1]).as_str())
     );
     typing(&mut host, "other@");
     assert_eq!(press(&mut host, keysym::KP_0 + 1).preedit, "other@1");
     press(&mut host, keysym::ESCAPE);
     let frame = typing(&mut host, "other@custom");
+    assert_eq!(frame.candidates, vec!["other@custom"]);
     assert_eq!(frame.labels, [""]);
     assert_eq!(press(&mut host, '2' as u32).preedit, "other@custom2");
     cleanup(&host);
@@ -1126,9 +1154,24 @@ fn site_name_then_period_completes_tld() {
     typing(&mut host, "gmail");
     let frame = press(&mut host, '.' as u32);
     assert_eq!(frame.preedit, "gmail.");
-    assert_eq!(frame.candidates[1], "gmail.com");
-    press(&mut host, keysym::DOWN);
+    assert_eq!(frame.candidates[0], ".com");
     assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("gmail.com"));
+
+    let frame = typing(&mut host, "www.baidu.c");
+    assert_eq!(frame.preedit, "www.baidu.c");
+    assert_eq!(frame.candidates, vec![".com", ".cn", ".com.cn", ".co"]);
+    assert_eq!(
+        press(&mut host, 0x20).commit.as_deref(),
+        Some("www.baidu.com")
+    );
+
+    let frame = typing(&mut host, "www.baidu.");
+    assert_eq!(frame.candidates[0], ".com");
+    assert_eq!(
+        press(&mut host, keysym::RETURN).commit.as_deref(),
+        Some("www.baidu.")
+    );
+
     // 英文单词也算（引擎首选就是它）
     typing(&mut host, "github");
     assert_eq!(press(&mut host, '.' as u32).preedit, "github.");
@@ -1261,15 +1304,16 @@ fn numpad_dot_is_plain_or_starts_completion() {
     typing(&mut host, "qq");
     let frame = press(&mut host, keysym::KP_DECIMAL);
     assert_eq!(frame.preedit, "qq.");
-    assert_eq!(frame.candidates[1], "qq.com");
-    press(&mut host, keysym::ESCAPE);
+    assert_eq!(frame.candidates[0], ".com");
+    assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("qq.com"));
 
     // 关闭计算器时，v 仍按普通字母补全网址。
     configure(&mut host, |c| c.calculator = false);
     typing(&mut host, "v");
     let frame = press(&mut host, keysym::KP_DECIMAL);
     assert_eq!(frame.preedit, "v.");
-    assert_eq!(frame.candidates[1], "v.com");
+    assert_eq!(frame.candidates[0], ".com");
+    assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("v.com"));
     cleanup(&host);
 }
 
