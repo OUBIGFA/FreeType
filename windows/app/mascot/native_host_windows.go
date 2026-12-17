@@ -12,8 +12,11 @@ import (
 func (h *mascotHost) deliverInput(input CatInput) {
 	mygo.RunOnMain(func() {
 		if h.native != nil && !h.native.IsDestroyed() {
+			wasBusy := h.native.Scene.busy
 			h.native.Input(input, time.Now())
-			h.win.Invalidate()
+			if !h.native.paused && (!wasBusy || h.native.bitmap == nil) {
+				h.win.Invalidate()
+			}
 		}
 	})
 }

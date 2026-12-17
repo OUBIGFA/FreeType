@@ -6,7 +6,13 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"time"
+)
+
+var (
+	nextTextureRev atomic.Uint64
+	nextLayoutRev  atomic.Uint64
 )
 
 type nativePaw struct {
@@ -65,15 +71,18 @@ type NativeScene struct {
 	quiet                                                               bool    // the last frame left every eased joint at rest
 	motionAt                                                            float64 // when the latest pose target changed
 	// Camera and projected hit areas are updated only when the model draws.
-	camera    nativeCamera
-	regions   [5][4]float64
-	triangles []nativeTriangle
-	strokes   []nativeStroke
-	strokePts []nativeStrokePoint
-	projected []nativeVertex
-	world     []vec3
-	meshes    map[[2]int]*modelMesh
-	slabs     map[[4]float64]modelMesh
+	camera     nativeCamera
+	regions    [5][4]float64
+	triangles  []nativeTriangle
+	strokes    []nativeStroke
+	strokePts  []nativeStrokePoint
+	projected  []nativeVertex
+	world      []vec3
+	meshes     map[[2]int]*modelMesh
+	slabs      map[[4]float64]modelMesh
+	keySpecs   []gpuKeySpec
+	textureRev uint64
+	layoutRev  uint64
 }
 
 func NewNativeScene(settings Settings, cats []CustomCat, now time.Time) *NativeScene {
@@ -113,11 +122,14 @@ func (s *NativeScene) Apply(settings Settings, cats []CustomCat) {
 	if s.texture == nil || !reflect.DeepEqual(coat, s.coat) {
 		s.coat = coat
 		s.texture = buildNativeTexture(coat)
+		s.textureRev = nextTextureRev.Add(1)
 	}
 	if len(s.keys) == 0 || settings.KeyboardLayout != s.settings.KeyboardLayout || settings.LeftMouse != s.settings.LeftMouse {
 		s.layout = nativePresets.Layouts[settings.KeyboardLayout]
+		s.layoutRev = nextLayoutRev.Add(1)
 		clear(s.keyIndex)
 		s.keys = make([]nativeKeyState, 0, len(s.layout.Keys))
+		s.keySpecs = make([]gpuKeySpec, 0, len(s.layout.Keys))
 		center := .2825 + (7.5-s.layout.Units/2)*.18
 		direction := 1.
 		if settings.LeftMouse {
@@ -126,8 +138,10 @@ func (s *NativeScene) Apply(settings Settings, cats []CustomCat) {
 		for _, k := range s.layout.Keys {
 			x := .2825 + (7.5-(k.X+k.Width/2))*.18
 			z := .92 + (s.layout.Rows-(k.Y+k.Height/2))*.18
+			at := v3(center*direction+x-center, .145, z)
 			s.keyIndex[k.Code] = len(s.keys)
-			s.keys = append(s.keys, nativeKeyState{spec: k, at: v3(center*direction+x-center, .145, z), offset: x - center})
+			s.keys = append(s.keys, nativeKeyState{spec: k, at: at, offset: x - center})
+			s.keySpecs = append(s.keySpecs, gpuKeySpec{width: k.Width, height: k.Height, at: at})
 		}
 		s.clearInput()
 	}

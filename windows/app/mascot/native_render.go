@@ -3,6 +3,8 @@ package mascot
 import (
 	"image"
 	"math"
+	"runtime"
+	"sync/atomic"
 
 	"golang.org/x/image/draw"
 )
@@ -23,15 +25,18 @@ var outlineColor = [3]uint32{241, 238, 226}
 // nativeJob is one frame for the render worker. The UI thread fills it and
 // does not touch triangles, texture or out until the worker returns it.
 type nativeJob struct {
-	triangles []nativeTriangle
-	strokes   []nativeStroke
-	texture   *image.NRGBA
-	picture   image.Image // a custom picture, drawn instead of triangles
-	w, h      int         // model area in output pixels
-	pad       int         // transparent margin for the outline, in output pixels
-	samples   int         // samples per output pixel along each axis
-	outline   float64     // outline radius in output pixels
-	out       *image.RGBA // premultiplied output, (w+2pad)×(h+2pad)
+	triangles      []nativeTriangle
+	strokes        []nativeStroke
+	texture        *image.NRGBA
+	picture        image.Image // a custom picture, drawn instead of triangles
+	useGPU         bool
+	fallbackNeeded bool
+	gpu            nativeGPUFrame
+	w, h           int         // model area in output pixels
+	pad            int         // transparent margin for the outline, in output pixels
+	samples        int         // samples per output pixel along each axis
+	outline        float64     // outline radius in output pixels
+	out            *image.RGBA // premultiplied output, (w+2pad)×(h+2pad)
 }
 
 // nativeRenderer owns the sample and coverage buffers. One goroutine uses it.
@@ -390,23 +395,71 @@ func (r *nativeRenderer) outline(job *nativeJob, box image.Rectangle) {
 	}
 }
 
-// nativeWorker renders jobs off the UI thread, one at a time. The UI thread
-// only builds triangles and swaps finished bitmaps, so window moves, input
-// and the settings page do not wait for pixels.
+// nativeWorker renders jobs off the UI thread, one at a time. On Windows it
+// prefers a hardware Direct3D 11 4× MSAA renderer on its own OS thread, and
+// falls back automatically to the CPU software renderer when hardware D3D11 is
+// unavailable.
 type nativeWorker struct {
 	jobs, done chan *nativeJob
+	exited     chan struct{}
+	gpu        atomic.Bool
 }
 
 func startNativeWorker() *nativeWorker {
-	w := &nativeWorker{jobs: make(chan *nativeJob), done: make(chan *nativeJob, 1)}
+	w := &nativeWorker{
+		jobs:   make(chan *nativeJob),
+		done:   make(chan *nativeJob, 1),
+		exited: make(chan struct{}),
+	}
+	ready := make(chan bool, 1)
 	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		defer close(w.exited)
+
+		d3d, err := newD3D11Renderer()
+		if err != nil {
+			d3d = nil
+		}
+		if d3d != nil {
+			defer func() {
+				if d3d != nil {
+					d3d.release()
+				}
+			}()
+		}
+		w.gpu.Store(d3d != nil)
+		ready <- (d3d != nil)
+
 		var renderer nativeRenderer
 		for job := range w.jobs {
-			renderer.render(job)
+			job.fallbackNeeded = false
+			if job.useGPU && job.picture == nil {
+				if d3d != nil {
+					if err := d3d.render(job); err != nil {
+						d3d.release()
+						d3d = nil
+						w.gpu.Store(false)
+						job.fallbackNeeded = true
+					}
+				} else {
+					job.fallbackNeeded = true
+				}
+			} else {
+				renderer.render(job)
+			}
 			w.done <- job
 		}
 	}()
+	<-ready
 	return w
 }
 
-func (w *nativeWorker) stop() { close(w.jobs) }
+func (w *nativeWorker) usesGPU() bool {
+	return w != nil && w.gpu.Load()
+}
+
+func (w *nativeWorker) stop() {
+	close(w.jobs)
+	<-w.exited
+}

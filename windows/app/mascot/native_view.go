@@ -23,7 +23,7 @@ type NativeView struct {
 	imageName                         string
 	imageSource                       image.Image
 	worker                            *nativeWorker
-	job                               *nativeJob // in flight on the worker
+	job, spareJob                     *nativeJob // in flight on the worker; recycled buffer container
 	bitmap                            *ui.Bitmap
 	pixels, spare                     *image.RGBA // shown by bitmap; free for the next job
 	cols, rows                        int         // output size of the newest job
@@ -127,6 +127,7 @@ func (v *NativeView) SetVisible(visible bool, now time.Time) {
 		// A hidden view keeps no worker or sample buffers.
 		v.stopWorker()
 		v.spare = nil
+		v.spareJob = nil
 		v.Scene.clearInput()
 		// Hiding can swallow the pointer release. Do not resume a held pet or
 		// its effectively unlimited purr after the window is shown again.
@@ -141,7 +142,7 @@ func (v *NativeView) SetVisible(visible bool, now time.Time) {
 func (v *NativeView) Destroy() {
 	v.destroyed = true
 	v.stopWorker()
-	v.bitmap, v.pixels, v.spare = nil, nil, nil
+	v.bitmap, v.pixels, v.spare, v.spareJob = nil, nil, nil, nil
 	v.pending = nil
 	v.imageSource = nil
 	v.Scene = nil
@@ -285,22 +286,41 @@ func (v *NativeView) frameRate() int {
 	return idleFrameRate
 }
 
-// start advances the scene and hands its triangles to the worker. The scene
-// does not build triangles again until the worker returns them (collect).
+// start advances the scene and hands its draw state to the worker. The scene
+// does not build the next frame until the worker returns the previous one (collect).
 func (v *NativeView) start(now time.Time, cols, rows, pad int, density float64) {
 	s := v.Scene.settings
 	v.Scene.Advance(now)
-	job := &nativeJob{w: max(1, cols-2*pad), h: max(1, rows-2*pad), pad: pad, samples: nativeSamples, outline: s.OutlineWidth * density, out: v.spare}
+	if v.worker == nil {
+		v.worker = startNativeWorker()
+	}
+	job := v.spareJob
+	if job == nil {
+		job = &nativeJob{}
+	}
+	v.spareJob = nil
+	job.triangles = nil
+	job.strokes = nil
+	job.texture = nil
+	job.picture = nil
+	job.useGPU = false
+	job.fallbackNeeded = false
+	job.w = max(1, cols-2*pad)
+	job.h = max(1, rows-2*pad)
+	job.pad = pad
+	job.samples = nativeSamples
+	job.outline = s.OutlineWidth * density
+	job.out = v.spare
 	v.spare = nil
 	if s.Appearance == "image" && v.imageSource != nil {
 		v.Scene.regions = [5][4]float64{{0, 0, 1, 1}}
 		job.picture, job.samples = v.imageSource, 1
+	} else if v.worker.usesGPU() {
+		job.useGPU = true
+		v.Scene.buildGPUFrame(job.w, job.h, &job.gpu)
 	} else {
 		job.triangles, job.texture = v.Scene.model(job.w*job.samples, job.h*job.samples), v.Scene.texture
 		job.strokes = v.Scene.strokes
-	}
-	if v.worker == nil {
-		v.worker = startNativeWorker()
 	}
 	v.worker.jobs <- job
 	v.job, v.lastFrame, v.dirty, v.cols, v.rows = job, now, false, cols, rows
@@ -322,12 +342,21 @@ func (v *NativeView) collect(wait bool) {
 			return
 		}
 	}
-	if v.bitmap == nil {
-		v.bitmap = ui.NewBitmap(job.out)
-	} else {
-		v.bitmap.Update(job.out)
+	out := job.out
+	job.out = nil
+	v.job = nil
+	v.spareJob = job
+	if job.fallbackNeeded {
+		v.spare = out
+		v.dirty = true
+		return
 	}
-	v.job, v.pixels, v.spare = nil, job.out, v.pixels
+	if v.bitmap == nil {
+		v.bitmap = ui.NewBitmap(out)
+	} else {
+		v.bitmap.Update(out)
+	}
+	v.pixels, v.spare = out, v.pixels
 	v.Frames++
 	if v.OnState != nil {
 		v.OnState(v.Scene.State())

@@ -219,26 +219,51 @@ func watchStopSignals(stopEvent windows.Handle, parentPID uint32, stopCh <-chan 
 			defer windows.CloseHandle(parentHandle)
 		}
 	}
-	ticker := time.NewTicker(150 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-stopCh:
-			return
-		case <-ticker.C:
-			if stopEvent != 0 {
-				if r, _ := windows.WaitForSingleObject(stopEvent, 0); r == windows.WAIT_OBJECT_0 {
-					shutdown()
-					return
+	shutdownEventRaw, _, _ := procCreateEventW.Call(0, 1, 0, 0)
+	shutdownEvent := windows.Handle(shutdownEventRaw)
+	if shutdownEvent == 0 {
+		// Fallback if anonymous event creation ever fails.
+		ticker := time.NewTicker(150 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				if stopEvent != 0 {
+					if r, _ := windows.WaitForSingleObject(stopEvent, 0); r == windows.WAIT_OBJECT_0 {
+						shutdown()
+						return
+					}
 				}
-			}
-			if parentHandle != 0 {
-				if r, _ := windows.WaitForSingleObject(parentHandle, 0); r == windows.WAIT_OBJECT_0 {
-					shutdown()
-					return
+				if parentHandle != 0 {
+					if r, _ := windows.WaitForSingleObject(parentHandle, 0); r == windows.WAIT_OBJECT_0 {
+						shutdown()
+						return
+					}
 				}
 			}
 		}
+	}
+	defer windows.CloseHandle(shutdownEvent)
+	go func() {
+		<-stopCh
+		procSetEvent.Call(uintptr(shutdownEvent))
+	}()
+	handles := make([]windows.Handle, 0, 3)
+	handles = append(handles, shutdownEvent)
+	if stopEvent != 0 {
+		handles = append(handles, stopEvent)
+	}
+	if parentHandle != 0 {
+		handles = append(handles, parentHandle)
+	}
+	r, err := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)
+	if err != nil {
+		return
+	}
+	if r != windows.WAIT_OBJECT_0 {
+		shutdown()
 	}
 }
 
@@ -283,8 +308,10 @@ type mascotHost struct {
 	// Mouse state last given to the window; read and written on the main thread.
 	inputApplied, inputIgnored bool
 	// The session is locked; read and written on the main thread.
-	screenLocked bool
-	inputRects   []mygo.Rectangle
+	screenLocked   bool
+	inputRects     []mygo.Rectangle
+	inputRectBuf   []mygo.Rectangle
+	clickThroughCh chan struct{}
 }
 
 type fileStamp struct {
@@ -306,12 +333,13 @@ func newMascotHost(dataDir string) *mascotHost {
 	s := LoadSettings(dataDir)
 	cats := LoadCustomCats(dataDir)
 	h := &mascotHost{
-		dataDir:       dataDir,
-		settings:      s,
-		customCats:    cats,
-		hitRegions:    defaultHitRegions(),
-		lastSettingsT: readFileStamp(SettingsPath(dataDir)),
-		lastCatsT:     readFileStamp(CatsPath(dataDir)),
+		dataDir:        dataDir,
+		settings:       s,
+		customCats:     cats,
+		hitRegions:     defaultHitRegions(),
+		lastSettingsT:  readFileStamp(SettingsPath(dataDir)),
+		lastCatsT:      readFileStamp(CatsPath(dataDir)),
+		clickThroughCh: make(chan struct{}, 1),
 	}
 	h.isVisible.Store(false)
 	return h
@@ -335,7 +363,7 @@ func (h *mascotHost) createMainWindow() {
 			h.sound.update(state, h.GetSettings())
 		}
 	}
-	h.native.OnFrame = func() { h.SetHitRegions(h.native.Scene.regions[:]) }
+	h.native.OnFrame = func() { h.updateHitRegionsOnMain(h.native.Scene.regions[:]) }
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:             "FreeType 宠物",
 		Content:           ui.View(func(c *ui.Context) { h.native.View(c) }),
@@ -451,7 +479,7 @@ func (h *mascotHost) applyInputRegionsLocked() {
 		h.inputApplied, h.inputIgnored, h.inputRects = true, true, nil
 		return
 	}
-	rects := make([]mygo.Rectangle, 0, len(regions))
+	rects := h.inputRectBuf[:0]
 	for _, r := range regions {
 		rects = append(rects, mygo.Rectangle{
 			X:      padding + int(math.Floor(r[0]*float64(w))),
@@ -460,43 +488,73 @@ func (h *mascotHost) applyInputRegionsLocked() {
 			Height: max(1, int(math.Ceil(r[3]*float64(ht)))),
 		})
 	}
+	h.inputRectBuf = rects
 	// Every animation frame reports its hit regions, which rarely change in
 	// whole DIPs. Re-applying them rewrote the window's layered/transparent
 	// styles each frame for about 0.4 ms of main-thread time.
 	if h.inputApplied && !h.inputIgnored && slices.Equal(rects, h.inputRects) {
 		return
 	}
+	applied := append([]mygo.Rectangle(nil), rects...)
 	if !h.inputApplied || h.inputIgnored {
 		h.win.SetIgnoreMouseEvents(false)
 	}
-	h.win.SetInputRegion(rects)
-	h.inputApplied, h.inputIgnored, h.inputRects = true, false, rects
+	h.win.SetInputRegion(applied)
+	h.inputApplied, h.inputIgnored, h.inputRects = true, false, applied
+}
+
+func (h *mascotHost) notifyClickThrough() {
+	if h.clickThroughCh == nil {
+		return
+	}
+	select {
+	case h.clickThroughCh <- struct{}{}:
+	default:
+	}
 }
 
 func (h *mascotHost) watchAltKeyLoop(stopCh <-chan struct{}) {
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
 	lastBypass := false
 	for {
-		select {
-		case <-stopCh:
-			return
-		case <-ticker.C:
-			h.mu.Lock()
-			locked := h.settings.ClickThroughLocked
-			h.mu.Unlock()
-			if !locked || h.win == nil {
-				lastBypass = false
+		h.mu.Lock()
+		locked := h.settings.ClickThroughLocked
+		h.mu.Unlock()
+		if !locked || h.win == nil {
+			lastBypass = false
+			select {
+			case <-stopCh:
+				return
+			case <-h.clickThroughCh:
 				continue
 			}
-			bypass := IsAltPressed()
-			if bypass != lastBypass {
-				lastBypass = bypass
-				mygo.RunOnMain(func() {
-					h.applyInputRegionsLocked()
-				})
+		}
+		ticker := time.NewTicker(50 * time.Millisecond)
+		for {
+			select {
+			case <-stopCh:
+				ticker.Stop()
+				return
+			case <-h.clickThroughCh:
+				ticker.Stop()
+				goto checkState
+			case <-ticker.C:
+				h.mu.Lock()
+				stillLocked := h.settings.ClickThroughLocked
+				h.mu.Unlock()
+				if !stillLocked || h.win == nil {
+					ticker.Stop()
+					goto checkState
+				}
+				bypass := IsAltPressed()
+				if bypass != lastBypass {
+					lastBypass = bypass
+					mygo.RunOnMain(func() {
+						h.applyInputRegionsLocked()
+					})
+				}
 			}
 		}
+	checkState:
 	}
 }
 
@@ -626,6 +684,7 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 			}
 		}
 		if disk.ClickThroughLocked != prev.ClickThroughLocked {
+			h.notifyClickThrough()
 			h.applyInputRegionsLocked()
 		}
 		h.native.Apply(disk, h.GetCustomCats())
@@ -685,6 +744,65 @@ func (h *mascotHost) setScreenLocked(locked bool) {
 	}
 	h.native.SetVisible(h.isVisible.Load() && !locked, time.Now())
 	h.win.Invalidate()
+}
+
+// updateHitRegionsOnMain updates mouse hit rects directly on the UI thread
+// without scheduling a redundant RunOnMain closure on every rendered frame.
+func (h *mascotHost) updateHitRegionsOnMain(regions [][4]float64) {
+	if h.win == nil {
+		return
+	}
+	h.mu.Lock()
+	locked := h.settings.ClickThroughLocked
+	w, ht := WindowDimensions(h.settings.KeyboardLayout, h.settings.Scale)
+	padding := OutlinePadding(h.settings.OutlineWidth)
+	h.mu.Unlock()
+
+	if locked && !IsAltPressed() {
+		if !h.inputApplied || !h.inputIgnored {
+			h.win.SetIgnoreMouseEvents(true)
+		}
+		h.inputApplied, h.inputIgnored, h.inputRects = true, true, nil
+		return
+	}
+	rects := h.inputRectBuf[:0]
+	for i, r := range regions {
+		if i >= 8 {
+			break
+		}
+		x := clampFloat(r[0], 0, 1, 0)
+		y := clampFloat(r[1], 0, 1, 0)
+		rw := clampFloat(r[2], 0, 1-x, 0)
+		rh := clampFloat(r[3], 0, 1-y, 0)
+		if rw > 0.001 && rh > 0.001 {
+			rects = append(rects, mygo.Rectangle{
+				X:      padding + int(math.Floor(x*float64(w))),
+				Y:      padding + int(math.Floor(y*float64(ht))),
+				Width:  max(1, int(math.Ceil(rw*float64(w)))),
+				Height: max(1, int(math.Ceil(rh*float64(ht)))),
+			})
+		}
+	}
+	if len(rects) == 0 {
+		for _, r := range defaultHitRegions() {
+			rects = append(rects, mygo.Rectangle{
+				X:      padding + int(math.Floor(r[0]*float64(w))),
+				Y:      padding + int(math.Floor(r[1]*float64(ht))),
+				Width:  max(1, int(math.Ceil(r[2]*float64(w)))),
+				Height: max(1, int(math.Ceil(r[3]*float64(ht)))),
+			})
+		}
+	}
+	h.inputRectBuf = rects
+	if h.inputApplied && !h.inputIgnored && slices.Equal(rects, h.inputRects) {
+		return
+	}
+	applied := append([]mygo.Rectangle(nil), rects...)
+	if !h.inputApplied || h.inputIgnored {
+		h.win.SetIgnoreMouseEvents(false)
+	}
+	h.win.SetInputRegion(applied)
+	h.inputApplied, h.inputIgnored, h.inputRects = true, false, applied
 }
 
 func (h *mascotHost) SetHitRegions(regions [][4]float64) {
