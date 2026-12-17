@@ -76,7 +76,7 @@ func (s *settings) commonPage(c *ui.Context) {
 		settingSearch(c, &s.commonQuery).Label("搜索常用语").Placeholder("搜索常用语").Width(240).MaxWidthPercent(100).Shrink(1)
 	})
 	listPanel(c, func() {
-		s.settingBlock(c, "common/全部常用语", func() {
+		s.settingPanelBlock(c, "common/全部常用语", func() {
 			if len(shown) == 0 {
 				title := "没有常用语"
 				desc := "在上方添加内容，或导入已有文件"
@@ -102,8 +102,8 @@ func (s *settings) commonPage(c *ui.Context) {
 					if k > 0 {
 						insetDivider(c)
 					}
-					item := ui.Row(c).FillWidth().Padding(space2, rowInset).MinHeight(phraseRow).Gap(space3).AlignItems(ui.Center)
-					rowHighlight(c, item, false, space2, scrollGutter)
+					item := ui.Row(c)
+					applyListRowStyle(c, item, space2, phraseRow, false)
 					item.Children(func() {
 						listText(c, s.common[i]).Grow(1).Basis(0).MinWidth(0).Shrink(1)
 						onIntent(c, item, func() {

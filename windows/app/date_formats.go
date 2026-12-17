@@ -67,7 +67,10 @@ func (s *settings) dateFormatsDialog(c *ui.Context) {
 				ui.Text(c, "日期格式").FontSize(textSize(c, fontHeading)).FontWeight(600).LineHeight(1.4).Wrap()
 				caption(c, "每行一个格式；选用次数相同时按行顺序排列")
 			})
-			ui.TextArea(c, &s.dateFormatsText).Padding(space2, scrollGutter, space2, space3).Label("日期格式列表").Height(dateFormatEditorHeight)
+			area := ui.TextArea(c, &s.dateFormatsText).Padding(space2, scrollGutter, space2, space3).Label("日期格式列表").Height(dateFormatEditorHeight)
+			if area.Changed() && s.dateFormatsError != "" {
+				s.dateFormatsError = ""
+			}
 			caption(c, "%Y 年　%m 月　%d 日　%H 时　%M 分　%S 秒；%-m、%-d 不补零；{星期} 显示一至日")
 			if s.dateFormatsError != "" {
 				errorText(c, s.dateFormatsError)

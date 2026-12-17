@@ -184,6 +184,8 @@ spacing:
   row-inset: 20px
   sub-indent: 24px
   scroll-gutter: 16px
+  highlight-outer-x: 8px
+  highlight-pad-x: 12px
   sidebar-width: 236px
   content-max-width: 860px
   min-window-width: 780px
@@ -221,6 +223,8 @@ spacing:
 | `spacing.space4` | `space4` | 16 | 一级设置行上下内边距、行内文字与控件之间 |
 | `spacing.row-inset` | `space5` / `rowInset` | 20 | 面板左右内边距；面板外的标题和说明也缩进 20，与面板内文字对齐（项目约定） |
 | `spacing.sub-indent` | `space6` / `subIndent` | 24 | 有标题分组前的外边距（加上列间距共 32）、每级子项缩进 |
+| `spacing.highlight-outer-x` | `highlightOuterX` | 8 | 状态底色块外侧距面板边缘的最小水平留白 |
+| `spacing.highlight-pad-x` | `highlightPadX` | 12 | 状态底色块内侧距首尾文字、复选框或行尾按钮的对称水平留白 |
 | `spacing.space10` | `space10` | 40 | 内容区左右边距、导航项最小高度 |
 | `spacing.space12` | `space12` | 48 | 内容区底部留白 |
 
@@ -231,6 +235,7 @@ spacing:
 - 数字输入框统一宽 120；下拉框按内容取 120–280。快捷键页的下拉框例外：全部同宽，取所有选项中最长文字的宽度（含录入的自定义组合），随文字缩放，不设上限（`shortcutSelectWidth`）。
 - 同步代理位于 WebDAV 和 S3 共用的连接区，选择框宽 120，随文字缩放。仅 HTTP(S) 和 SOCKS5 展开地址及可选认证字段，窄屏时账号和密码分行，结果紧邻「保存并测试连接」。
 - 滚动条须保留独立操作空间。纵向滚动内容右侧、横向内容下方至少留 16 DIP（`scrollGutter`），包含列表、弹窗和多行输入框。表情与符号工具面板在同一次翻页中保持格宽、行高和翻页按钮位置固定。
+- **状态底色内外双侧留白**：列表行、搜索结果与搜索定位块的状态底色（`rowHighlight`）统一保持外不贴边、内不贴内容——外侧距面板边至少 8 DIP（`highlightOuterX`）、距分隔线 4 DIP（`space1`）、距右侧滚动条通道 16 DIP（`scrollGutter`）；内侧使首尾文字、复选框与行尾控件距色块边缘左右对称各留 12 DIP（`highlightPadX`）。可滚动列表行统一复用 `applyListRowStyle`，右侧内边距叠加预留 `scrollGutter + highlightPadX`（28 DIP），避免内容与滚动条通道共用同一段宽度导致行尾按钮贴边。
 
 ### 窗口结构
 
@@ -531,6 +536,7 @@ components:
    - 面板没有阴影，面板里没有带底色或边框的嵌套框；
    - 通用控件为灰色强调色，复选框勾选、统计图、键盘热度图和品牌图标保留粉色；
    - 列表的单条删除平时隐藏，悬停时出现；
+   - 列表行、搜索结果与搜索定位块的悬停/选中底色在真实交互截图中满足外不贴边、内不贴内容且左右留白对称，滚动条不压住底色块；
    - 深色和高对比度下文字清楚可读。
 3. `windows/app/design_test.go` 验证控件实际尺寸、下拉选项切换、搜索首尾循环、弹窗滚动隔离、列表次要操作、文字对齐、配色与对比度。新增约定能自动判断时补进该文件。
 4. 校验本文的 DESIGN.md 规范格式、令牌引用与 WCAG AA 对比度（确认 `errors: 0` 且 `warnings: 0`）：

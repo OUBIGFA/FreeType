@@ -476,10 +476,14 @@ func TestDictionaryScrollbarClearsWeights(t *testing.T) {
 			t.Fatal("缺少权重")
 		}
 		edge, ok := view.Find("删除选中词库词条")
-		if !ok || edge.X+edge.W-weight.X-weight.W < scrollGutter-1 {
-			t.Fatalf("滚动条侵入权重列: %+v %+v", weight, edge)
+		if !ok {
+			t.Fatal("缺少批量删除按钮")
 		}
-		view.Move(edge.X+edge.W-5, weight.Y+weight.H/2)
+		panelRight := edge.X + edge.W + rowInset
+		if panelRight-(weight.X+weight.W) < scrollGutter+highlightPadX-1 {
+			t.Fatalf("滚动条或底色右缘侵入权重列: weight=%+v panelRight=%.1f", weight, panelRight)
+		}
+		view.Move(weight.X+weight.W/2, weight.Y+weight.H/2)
 		view.Frame()
 		saveUIFrame(t, fmt.Sprintf("dictionary-scroll-%.1f", scale), view)
 	}
@@ -762,5 +766,354 @@ func TestSyncQuotaNoticeAvoidsNestedBox(t *testing.T) {
 		if px.R != wantCard.R || px.G != wantCard.G || px.B != wantCard.B {
 			t.Fatalf("dark=%v 配额提示不应嵌套底色框：got=%v want=%v", dark, px, wantCard)
 		}
+	}
+}
+
+// 验证全部列表行、搜索结果与搜索定位块的状态底色在真实像素中满足外不贴边、内不贴内容且不侵入滚动条通道。
+func TestRowHighlightsKeepOuterAndInnerClearance(t *testing.T) {
+	pixelIs := func(view *ui.Tester, x, y float32, want ui.Color) bool {
+		px := view.Image().RGBAAt(int(math.Round(float64(x))), int(math.Round(float64(y))))
+		return px.R == want.R && px.G == want.G && px.B == want.B
+	}
+	checkFillSpan := func(t *testing.T, view *ui.Tester, name string, y float32, contentLeft, contentRight, panelLeft, panelRight float32, wantFill, wantCard ui.Color, rightOuterMin float32) {
+		t.Helper()
+		midY := int(math.Round(float64(y)))
+		img := view.Image()
+		leftFill, rightFill := -1, -1
+		// 只在面板内部（避开面板圆角与外侧画布，浅色下 cardHover 与 page 底色相同）扫描底色块范围。
+		for x := int(math.Ceil(float64(panelLeft))) + 1; x <= int(math.Floor(float64(panelRight)))-1; x++ {
+			if x < 0 || x >= img.Bounds().Dx() {
+				continue
+			}
+			px := img.RGBAAt(x, midY)
+			if px.R == wantFill.R && px.G == wantFill.G && px.B == wantFill.B {
+				if leftFill < 0 {
+					leftFill = x
+				}
+				rightFill = x
+			}
+		}
+		if leftFill < 0 || rightFill < 0 {
+			t.Fatalf("%s 未渲染出预期的状态底色 %v（y=%d）", name, wantFill, midY)
+		}
+		innerLeft := contentLeft - float32(leftFill)
+		innerRight := float32(rightFill) - contentRight
+		outerLeft := float32(leftFill) - panelLeft
+		outerRight := panelRight - float32(rightFill)
+		if innerLeft < highlightPadX-2 {
+			t.Errorf("%s 左侧内容贴边：innerLeft=%.1fpx（应 >= %.0fpx），fill=[%d,%d] content=[%.1f,%.1f]", name, innerLeft, highlightPadX, leftFill, rightFill, contentLeft, contentRight)
+		}
+		if innerRight < highlightPadX-2 {
+			t.Errorf("%s 右侧内容贴边：innerRight=%.1fpx（应 >= %.0fpx），fill=[%d,%d] content=[%.1f,%.1f]", name, innerRight, highlightPadX, leftFill, rightFill, contentLeft, contentRight)
+		}
+		if outerLeft < highlightOuterX-2 {
+			t.Errorf("%s 底色左缘贴面板边：outerLeft=%.1fpx（应 >= %.0fpx）", name, outerLeft, highlightOuterX)
+		}
+		if outerRight < rightOuterMin-2 {
+			t.Errorf("%s 底色右缘贴边或侵入滚动条槽：outerRight=%.1fpx（应 >= %.0fpx）", name, outerRight, rightOuterMin)
+		}
+		if !pixelIs(view, panelLeft+2, y, wantCard) || !pixelIs(view, panelRight-2, y, wantCard) {
+			t.Errorf("%s 面板边缘留白处应保持面板底色 %v", name, wantCard)
+		}
+	}
+	findControl := func(t *testing.T, view *ui.Tester, name string) ui.Rect {
+		t.Helper()
+		for _, ctrl := range view.AccessAll() {
+			if ctrl.Name == name && ctrl.Bounds.W > 0 && ctrl.Bounds.H > 0 {
+				return ctrl.Bounds
+			}
+		}
+		t.Fatalf("找不到控件 %q", name)
+		return ui.Rect{}
+	}
+
+	for _, dark := range []bool{false, true} {
+		card := ui.Hex("#ffffff")
+		hoverFill := ui.Hex("#f5f5f7")
+		selectedFill := ui.Hex("#e6e6ea").Mix(card, 0.5)
+		modeName := "light"
+		if dark {
+			card = ui.Hex("#222225")
+			hoverFill = ui.Hex("#2a2a2e")
+			selectedFill = ui.Hex("#44444c").Mix(card, 0.5)
+			modeName = "dark"
+		}
+
+		// 1. 指定软件规则列表（用户截图对应入口）
+		t.Run("app-presets-"+modeName, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.config.AppPresets = true
+			state.config.AppPresetRules = []AppPreset{{App: "illustrator.exe", Mode: "english"}}
+			view := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(settingsTheme(c))
+				c.Root().Background(colors(c).page)
+				ui.Column(c).FillWidth().Padding(space4, space10).Children(func() {
+					state.appPresetSection(c)
+				})
+			}, 960, 420)
+			view.SetDark(dark)
+			view.Frame()
+			appRect, ok1 := view.Find("illustrator.exe")
+			if !ok1 {
+				t.Fatal("缺少指定软件规则文字")
+			}
+			delRect := findControl(t, view, "删除 illustrator.exe")
+			addRect := findControl(t, view, "添加 / 更新")
+			view.Move(appRect.X+10, appRect.Y+appRect.H/2)
+			view.Advance(2 * revealDuration)
+			view.Frame()
+			saveUIFrame(t, "highlight-app-presets-"+modeName, view)
+			panelLeft := float32(space10)
+			panelRight := float32(960 - space10)
+			if math.Abs(float64((delRect.X+delRect.W)-(addRect.X+addRect.W))) > 1.5 {
+				t.Errorf("删除按钮应与上方「添加 / 更新」右对齐：del=%.1f add=%.1f", delRect.X+delRect.W, addRect.X+addRect.W)
+			}
+			checkFillSpan(t, view, "app-presets-"+modeName, appRect.Y+appRect.H/2, appRect.X, delRect.X+delRect.W, panelLeft, panelRight, hoverFill, card, highlightOuterX)
+		})
+
+		// 2. 导入词库浏览列表（选中态 + 滚动条）
+		t.Run("dictionary-catalog-"+modeName, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.dictionaryName = "测试词库"
+			page := DictionaryPage{Total: 50}
+			for i := range 50 {
+				page.Entries = append(page.Entries, DictionaryEntry{Word: fmt.Sprintf("词语 %d", i+1), Pinyin: "ci yu", Weight: uint32(i + 100)})
+			}
+			state.dictionaryPage = &page
+			state.dictionarySelected = map[string]bool{dictionaryEntryKey(page.Entries[0]): true}
+			view := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(settingsTheme(c))
+				c.Root().Background(colors(c).page)
+				ui.Column(c).FillWidth().Padding(space4, space10).Children(func() {
+					state.dictionaryBrowser(c)
+				})
+			}, 960, 760)
+			view.SetDark(dark)
+			view.Frame()
+			chkRect, ok1 := view.Find("选择 词语 1 ci yu")
+			allRect, ok2 := view.Find("本页全选")
+			weightRect, ok3 := view.Find("权重 100")
+			if !ok1 || !ok2 || !ok3 {
+				t.Fatalf("缺少词库列表控件：chk=%v all=%v weight=%v", ok1, ok2, ok3)
+			}
+			// 悬停到第 2 行，同时展示第 1 行选中态、第 2 行悬停态与滚动条。
+			if row2, ok := view.Find("权重 101"); ok {
+				view.Move(row2.X, row2.Y+row2.H/2)
+				view.Frame()
+			}
+			saveUIFrame(t, "highlight-dictionary-catalog-"+modeName, view)
+			if math.Abs(float64(chkRect.X-allRect.X)) > 1.5 {
+				t.Errorf("词条复选框应与本页全选左对齐：chk=%.1f all=%.1f", chkRect.X, allRect.X)
+			}
+			panelLeft := float32(space10)
+			panelRight := float32(960 - space10)
+			checkFillSpan(t, view, "dictionary-catalog-"+modeName, weightRect.Y+weightRect.H/2, chkRect.X, weightRect.X+weightRect.W, panelLeft, panelRight, selectedFill, card, scrollGutter)
+		})
+
+		// 3. 学到的词 / 快捷短语 / 常用语 列表（选中或悬停 + 滚动条）
+		t.Run("learned-"+modeName, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.page = "learned"
+			state.wordsLoaded = true
+			state.words = []UserWord{{Word: "输入法", Pinyin: "shu ru fa", Freq: 3000}}
+			state.selectedWords = map[string]bool{"输入法": true}
+			view := ui.NewTester(state.view, 1000, 1200)
+			view.SetDark(dark)
+			view.Frame()
+			chkRect, ok1 := view.Find("选择学习词 输入法")
+			delRect, ok2 := view.Find("删除 输入法")
+			batchDel, ok3 := view.Find("删除选中学习词")
+			if !ok1 || !ok2 || !ok3 {
+				t.Fatalf("缺少学习词控件：chk=%v del=%v batch=%v", ok1, ok2, ok3)
+			}
+			view.Move(chkRect.X+60, chkRect.Y+chkRect.H/2)
+			view.Advance(2 * revealDuration)
+			view.Frame()
+			saveUIFrame(t, "highlight-learned-"+modeName, view)
+			panelLeft := chkRect.X - rowInset
+			panelRight := batchDel.X + batchDel.W + rowInset
+			checkFillSpan(t, view, "learned-"+modeName, chkRect.Y+chkRect.H/2, chkRect.X, delRect.X+delRect.W, panelLeft, panelRight, selectedFill, card, scrollGutter)
+		})
+
+		t.Run("phrases-"+modeName, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.page = "phrases"
+			state.phrases = []QuickPhrase{{Code: "dz", Weight: 10, Text: "北京市"}}
+			state.selectedPhrases = map[string]bool{phraseSelectionKey(state.phrases[0]): true}
+			view := ui.NewTester(state.view, 1000, 1200)
+			view.SetDark(dark)
+			view.Frame()
+			chkRect, ok1 := view.Find("选择短语 dz 1")
+			if !ok1 {
+				t.Fatal("缺少短语勾选控件")
+			}
+			delRect := findControl(t, view, "删除 dz 1")
+			batchDel := findControl(t, view, "删除选中短语")
+			view.Move(chkRect.X+60, chkRect.Y+chkRect.H/2)
+			view.Advance(2 * revealDuration)
+			view.Frame()
+			saveUIFrame(t, "highlight-phrases-"+modeName, view)
+			panelLeft := chkRect.X - rowInset
+			panelRight := batchDel.X + batchDel.W + rowInset
+			checkFillSpan(t, view, "phrases-"+modeName, chkRect.Y+chkRect.H/2, chkRect.X, delRect.X+delRect.W, panelLeft, panelRight, selectedFill, card, scrollGutter)
+		})
+
+		t.Run("common-"+modeName, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.page = "common"
+			state.common = []string{"请查收附件"}
+			view := ui.NewTester(state.view, 1000, 1200)
+			view.SetDark(dark)
+			view.Frame()
+			textRect, ok1 := view.Find("请查收附件")
+			if !ok1 {
+				t.Fatal("缺少常用语文字")
+			}
+			delRect := findControl(t, view, "删除常用语 1")
+			exportBtn := findControl(t, view, "导出")
+			view.Move(textRect.X+10, textRect.Y+textRect.H/2)
+			view.Advance(2 * revealDuration)
+			view.Frame()
+			saveUIFrame(t, "highlight-common-"+modeName, view)
+			panelLeft := textRect.X - rowInset
+			panelRight := exportBtn.X + exportBtn.W + rowInset
+			checkFillSpan(t, view, "common-"+modeName, textRect.Y+textRect.H/2, textRect.X, delRect.X+delRect.W, panelLeft, panelRight, hoverFill, card, scrollGutter)
+		})
+
+		// 4. 搜索定位高亮：状态卡（general/重启服务）与列表面板（learned/词条列表）
+		t.Run("located-panels-"+modeName, func(t *testing.T) {
+			state, _ := newTestSettings()
+			state.locateSetting(setting("general/重启服务"))
+			view := ui.NewTester(state.view, 1000, 900)
+			view.SetDark(dark)
+			view.Frame()
+			view.Frame()
+			saveUIFrame(t, "highlight-located-status-"+modeName, view)
+			restartBtn := findControl(t, view, "重启服务")
+			titleRect, ok2 := view.Find("FreeType 输入法")
+			if !ok2 {
+				t.Fatal("缺少状态卡标题")
+			}
+			panelRight := restartBtn.X + restartBtn.W + rowInset
+			// 状态卡左侧有 48px logo + 16px 间距，logo 起点距面板左缘 rowInset。
+			panelLeft := titleRect.X - 48 - space4 - rowInset
+			checkFillSpan(t, view, "located-status-"+modeName, restartBtn.Y+restartBtn.H/2, panelLeft+rowInset, restartBtn.X+restartBtn.W, panelLeft, panelRight, selectedFill, card, highlightOuterX)
+
+			state2, _ := newTestSettings()
+			state2.wordsLoaded = true
+			state2.words = []UserWord{{Word: "输入法", Pinyin: "shu ru fa", Freq: 3000}}
+			state2.locateSetting(setting("learned/词条列表"))
+			view2 := ui.NewTester(state2.view, 1000, 1200)
+			view2.SetDark(dark)
+			view2.Frame()
+			view2.Frame()
+			saveUIFrame(t, "highlight-located-list-"+modeName, view2)
+			allChk, ok1 := view2.Find("全选当前学习词")
+			batchDel, ok2 := view2.Find("删除选中学习词")
+			if !ok1 || !ok2 {
+				t.Fatalf("缺少列表面板控件：all=%v batch=%v", ok1, ok2)
+			}
+			listPanelLeft := allChk.X - rowInset
+			listPanelRight := batchDel.X + batchDel.W + rowInset
+			checkFillSpan(t, view2, "located-list-"+modeName, batchDel.Y+batchDel.H/2, allChk.X, batchDel.X+batchDel.W, listPanelLeft, listPanelRight, selectedFill, card, highlightOuterX)
+		})
+	}
+}
+
+// 验证表单校验错误在用户修改输入后立即清除，且代理报错使用语义错误色而非灰色说明文字。
+func TestFormErrorsClearOnEditAndProxyErrorUsesDanger(t *testing.T) {
+	// 1. 指定软件规则输入与下拉选择清除 presetError
+	state, _ := newTestSettings()
+	state.config.AppPresets = true
+	state.presetError = "请输入有效的程序名，例如 code.exe；也可以填写程序的完整路径"
+	view := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(settingsTheme(c))
+		state.appPresetSection(c)
+	}, 900, 420)
+	view.Frame()
+	if !view.HasText("请输入有效的程序名") {
+		t.Fatal("应显示指定程序错误")
+	}
+	if err := view.Click("指定程序"); err != nil {
+		t.Fatal(err)
+	}
+	view.Type("a")
+	view.Frame()
+	if state.presetError != "" || view.HasText("请输入有效的程序名") {
+		t.Fatalf("修改指定程序输入后应立即清除错误：%q", state.presetError)
+	}
+
+	// 2. 解锁加密备份弹窗修改密码清除 unlockError
+	state2, _ := newTestSettings()
+	state2.page = "sync"
+	state2.unlockingRestore = true
+	state2.lockedBackupPath = `C:\backup.ftb`
+	state2.unlockError = "请输入备份密码"
+	view2 := ui.NewTester(state2.view, 900, 600)
+	view2.Frame()
+	var pwdBounds ui.Rect
+	for _, ctrl := range view2.AccessAll() {
+		if ctrl.Name == "导入备份密码" && ctrl.Focusable {
+			pwdBounds = ctrl.Bounds
+			break
+		}
+	}
+	if pwdBounds.W == 0 {
+		t.Fatal("找不到导入备份密码输入框")
+	}
+	view2.ClickAt(pwdBounds.X+pwdBounds.W/2, pwdBounds.Y+pwdBounds.H/2)
+	view2.Type("x")
+	view2.Frame()
+	if state2.unlockError != "" || view2.HasText("请输入备份密码") {
+		t.Fatalf("输入备份密码后应立即清除错误：%q", state2.unlockError)
+	}
+
+	// 3. 日期格式弹窗修改文本清除 dateFormatsError
+	state3, _ := newTestSettings()
+	state3.page = "features"
+	state3.dateFormatsOpen = true
+	state3.dateFormatsText = "%Y"
+	state3.dateFormatsError = "格式无效"
+	view3 := ui.NewTester(state3.view, 900, 600)
+	view3.Frame()
+	if err := view3.Click("日期格式列表"); err != nil {
+		t.Fatal(err)
+	}
+	view3.Type("-%m")
+	view3.Frame()
+	if state3.dateFormatsError != "" || view3.HasText("格式无效") {
+		t.Fatalf("修改日期格式后应立即清除错误：%q", state3.dateFormatsError)
+	}
+
+	// 4. 代理报错使用 Theme.Danger 而不是灰色 muted 文字
+	state4, _ := newTestSettings()
+	state4.proxySelection = "custom"
+	state4.proxyEditing = true
+	state4.proxyError = "代理地址必须以 http:// 或 https:// 开头"
+	var danger ui.Color
+	view4 := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(settingsTheme(c))
+		danger = c.Theme().Danger
+		c.Root().Background(colors(c).page)
+		state4.updateNetworkSection(c)
+	}, 900, 320)
+	view4.Frame()
+	errRect, ok := view4.Find(state4.proxyError)
+	if !ok {
+		t.Fatal("缺少代理错误提示")
+	}
+	img := view4.Image()
+	foundDanger := false
+	for y := int(errRect.Y); y < int(errRect.Y+errRect.H); y++ {
+		for x := int(errRect.X); x < int(errRect.X+errRect.W); x++ {
+			px := img.RGBAAt(x, y)
+			if int(px.R)-int(px.B) > 40 && px.R >= danger.R-40 {
+				foundDanger = true
+				break
+			}
+		}
+	}
+	if !foundDanger {
+		t.Fatalf("代理错误应使用错误语义色 %v 渲染，而非灰色说明文字", danger)
 	}
 }

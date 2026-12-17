@@ -41,6 +41,9 @@ const (
 	pillInset     float32 = 6
 	panelRadius   float32 = 16
 	rowInset      float32 = space5
+	// 状态底色块外侧距面板边 8、距右侧滚动条通道 16；内侧与首尾文字/控件对称保持 12。
+	highlightOuterX float32 = space2
+	highlightPadX   float32 = space3
 	// 圆钮轮廓使用半 DIP 描边，避免在亮底条上显得过重。
 	switchKnobBorderWidth float32 = 0.5
 	// subIndent 是每深一级子项的缩进。
@@ -609,6 +612,14 @@ func rowHighlight(c *ui.Context, item ui.Element, selected bool, left, right flo
 			painter.Fill(rect, fill, controlRadius)
 		}
 	})
+}
+
+// applyListRowStyle 统一可滚动列表行的留白与状态底色：
+// 左侧内容对齐 rowInset（20，距底色块左缘 12），右侧叠加预留滚动条通道与内边距（16 + 12 = 28），
+// 确保滚动条不压住底色块，同时行内首尾元素距底色块边缘左右对称且各留 12。
+func applyListRowStyle(c *ui.Context, item ui.Element, padY, minHeight float32, selected bool) {
+	item.FillWidth().Padding(padY, scrollGutter+highlightPadX, padY, rowInset).MinHeight(minHeight).Gap(space3).AlignItems(ui.Center)
+	rowHighlight(c, item, selected, highlightOuterX, scrollGutter)
 }
 
 func listText(c *ui.Context, value string) ui.Element {

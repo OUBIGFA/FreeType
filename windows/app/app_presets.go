@@ -11,25 +11,28 @@ var presetModes = []choice{{"english", "英文"}, {"chinese", "中文"}}
 
 // Vim 规则与切入程序时的语言预设独立；不要求用户启用切入自动切换。
 func (s *settings) vimSection(c *ui.Context) {
+	addVimApp := func() {
+		if app, valid := normalizePresetApp(s.newVimApp); valid {
+			found := false
+			for _, existing := range s.config.VimModeApps {
+				found = found || existing == app
+			}
+			if !found {
+				s.config.VimModeApps = append(s.config.VimModeApps, app)
+				s.saveConfig()
+			}
+			s.newVimApp = ""
+		} else {
+			s.notice = "请输入有效的程序名"
+		}
+	}
 	section(c, "Vim 模式", func() {
 		s.settingBlock(c, "features/Vim 程序", func() {
 			ui.Row(c).FillWidth().Padding(space3, 0).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
 				settingInput(c, &s.newVimApp).Label("Vim 程序名").Placeholder("输入程序名，例如 code.exe 或 gvim.exe").
-					Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1)
+					Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1).OnSubmit(addVimApp)
 				if actionButton(c, "添加程序").Label("添加 Vim 程序").Clicked() {
-					if app, valid := normalizePresetApp(s.newVimApp); valid {
-						found := false
-						for _, existing := range s.config.VimModeApps {
-							found = found || existing == app
-						}
-						if !found {
-							s.config.VimModeApps = append(s.config.VimModeApps, app)
-							s.saveConfig()
-						}
-						s.newVimApp = ""
-					} else {
-						s.notice = "请输入有效的程序名"
-					}
+					addVimApp()
 				}
 			})
 		})
@@ -139,6 +142,7 @@ func (s *settings) appPresetSection(c *ui.Context) {
 								for i, app := range s.apps {
 									if options[i+1] == selected {
 										s.newPresetApp = app.App
+										s.presetError = ""
 										break
 									}
 								}
@@ -149,7 +153,10 @@ func (s *settings) appPresetSection(c *ui.Context) {
 						}
 					})
 					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-						settingInput(c, &s.newPresetApp).Label("指定程序").Placeholder("程序名或完整路径，例如 code.exe").Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1)
+						input := settingInput(c, &s.newPresetApp).Label("指定程序").Placeholder("程序名或完整路径，例如 code.exe").Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1).OnSubmit(s.addPreset)
+						if input.Changed() && s.presetError != "" {
+							s.presetError = ""
+						}
 						mode := 0
 						if s.newPresetMode == "chinese" {
 							mode = 1
@@ -179,27 +186,25 @@ func (s *settings) appPresetSection(c *ui.Context) {
 					return
 				}
 				p := colors(c)
-				ui.List(c, nil, len(s.config.AppPresetRules), func(i int) {
-					rule := s.config.AppPresetRules[i]
-					mode := rule.Mode
-					item := ui.Row(c).Padding(space2, scrollGutter, space2, 0).MinHeight(subRowMin).Gap(space3).AlignItems(ui.Center)
-					if i > 0 {
-						item.BorderWidth(1, 0, 0, 0).BorderColor(p.border)
-					}
-					rowHighlight(c, item, false, 0, scrollGutter)
-					item.Children(func() {
-						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
-							listText(c, rule.App)
-						})
-						if choose(c, "模式", presetModes, &mode, 130) {
-							change, changeMode = i, mode
-						}
-						onIntent(c, item, func() {
-							if actionButton(c, "删除").Label("删除 " + rule.App).Clicked() {
-								remove = i
+				ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(func() {
+					for i, rule := range s.config.AppPresetRules {
+						mode := rule.Mode
+						item := ui.Row(c).FillWidth().Padding(space2, 0).MinHeight(subRowMin).Gap(space3).AlignItems(ui.Center)
+						rowHighlight(c, item, false, -highlightPadX, -highlightPadX)
+						item.Children(func() {
+							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
+								listText(c, rule.App)
+							})
+							if choose(c, "模式", presetModes, &mode, 130) {
+								change, changeMode = i, mode
 							}
+							onIntent(c, item, func() {
+								if actionButton(c, "删除").Label("删除 " + rule.App).Clicked() {
+									remove = i
+								}
+							})
 						})
-					})
+					}
 				})
 				if change >= 0 {
 					rules := append([]AppPreset(nil), s.config.AppPresetRules...)

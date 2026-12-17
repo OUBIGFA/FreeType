@@ -194,8 +194,8 @@ func (s *settings) logo(c *ui.Context, size float32) {
 func (s *settings) statusCard(c *ui.Context) {
 	p := colors(c)
 	t := c.Theme()
-	s.settingBlock(c, "general/重启服务", func() {
-		panel(c).Margin(space2, 0, 0, 0).Children(func() {
+	panel(c).Margin(space2, 0, 0, 0).Padding(space1, 0).Children(func() {
+		s.settingPanelBlock(c, "general/重启服务", func() {
 			ui.Row(c).FillWidth().Gap(space4).Padding(space5, rowInset).Wrap().AlignItems(ui.Center).Children(func() {
 				s.logo(c, 48)
 				ui.Column(c).Grow(1).Basis(textSize(c, 144)).MinWidth(0).Gap(space1).Children(func() {
@@ -1505,7 +1505,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 		}
 	}
 	listPanel(c, func() {
-		s.settingBlock(c, "phrases/全部快捷短语", func() {
+		s.settingPanelBlock(c, "phrases/全部快捷短语", func() {
 			p := colors(c)
 			if len(shown) == 0 {
 				title := "没有快捷短语"
@@ -1559,8 +1559,8 @@ func (s *settings) phrasesPage(c *ui.Context) {
 					if k > 0 {
 						insetDivider(c)
 					}
-					item := ui.Row(c).FillWidth().Padding(space2, rowInset).MinHeight(phraseRow).Gap(space3).AlignItems(ui.Center)
-					rowHighlight(c, item, checked, space2, scrollGutter)
+					item := ui.Row(c)
+					applyListRowStyle(c, item, space2, phraseRow, checked)
 					item.Children(func() {
 						if checkbox(c, &checked, "").Label(fmt.Sprintf("选择短语 %s %d", ph.Code, i+1)).Disabled(s.phrasesBusy).Changed() {
 							if checked {
@@ -1708,7 +1708,7 @@ func (s *settings) learnedPage(c *ui.Context) {
 	})
 	p := colors(c)
 	listPanel(c, func() {
-		s.settingBlock(c, "learned/词条列表", func() {
+		s.settingPanelBlock(c, "learned/词条列表", func() {
 			if !s.wordsLoaded {
 				ui.Column(c).FillWidth().Padding(0, rowInset).Children(func() {
 					row(c, "正在读取", "", nil)
@@ -1771,8 +1771,8 @@ func (s *settings) learnedPage(c *ui.Context) {
 					if i > 0 {
 						insetDivider(c)
 					}
-					item := ui.Row(c).FillWidth().Padding(space3, rowInset).MinHeight(56).Gap(space3).AlignItems(ui.Center)
-					rowHighlight(c, item, checked, space2, scrollGutter)
+					item := ui.Row(c)
+					applyListRowStyle(c, item, space3, 56, checked)
 					item.Children(func() {
 						if checkbox(c, &checked, "").Label("选择学习词 " + w.text()).Changed() {
 							if checked {

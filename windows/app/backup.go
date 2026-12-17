@@ -217,7 +217,10 @@ func (s *settings) unlockDialog(c *ui.Context) {
 				ui.Text(c, "备份文件 "+filepath.Base(s.lockedBackupPath)+" 已加密；请输入导出时设置的备份密码").Wrap().LineHeight(1.5).TextColor(colors(c).muted)
 			})
 			ui.Field(c, "备份密码", func() {
-				settingInput(c, &s.restorePassword).Password().Placeholder("备份密码").Label("导入备份密码").FillWidth()
+				input := settingInput(c, &s.restorePassword).Password().Placeholder("备份密码").Label("导入备份密码").FillWidth()
+				if input.Changed() && s.unlockError != "" {
+					s.unlockError = ""
+				}
 			}).FillWidth()
 			if s.unlockError != "" {
 				errorText(c, s.unlockError)

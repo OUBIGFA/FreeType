@@ -19,18 +19,21 @@ func (s *settings) updateNetworkSection(c *ui.Context) {
 			})
 		}, s.proxySelection == "custom" || s.showSetting("general/自定义代理前缀"), func() {
 			s.settingSubRow(c, "general/自定义代理前缀", func() {
-				if settingInput(c, &s.customProxyDraft).Label("自定义代理前缀").Placeholder("https://镜像地址/").Width(260).MaxWidthPercent(100).Changed() {
+				saveCustom := func() {
+					s.proxySelection = "custom"
+					s.saveUpdateProxy()
+				}
+				if settingInput(c, &s.customProxyDraft).Label("自定义代理前缀").Placeholder("https://镜像地址/").Width(260).MaxWidthPercent(100).OnSubmit(saveCustom).Changed() {
 					s.proxyEditing, s.proxyError = true, ""
 				}
 				if actionButton(c, "保存代理").Clicked() {
-					s.proxySelection = "custom"
-					s.saveUpdateProxy()
+					saveCustom()
 				}
 			})
 		})
 	})
 	if s.proxyError != "" {
-		hint(c, s.proxyError)
+		errorText(c, s.proxyError).Margin(0, rowInset)
 	}
 }
 

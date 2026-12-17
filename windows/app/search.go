@@ -506,7 +506,7 @@ func (s *settings) searchPage(c *ui.Context) {
 func (s *settings) resultButton(c *ui.Context, id, label string, active bool) ui.Element {
 	result := ui.ButtonBase(c).Key(id).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
 		Cursor(ui.CursorPointer).Label(label)
-	rowHighlight(c, result, active, space2, space2)
+	rowHighlight(c, result, active, highlightOuterX, highlightOuterX)
 	if active && s.revealResult {
 		result.ScrollIntoView()
 		s.revealResult = false
@@ -712,12 +712,22 @@ func (s *settings) unavailableReason(id string) string {
 }
 
 func (s *settings) settingBlock(c *ui.Context, id string, content func()) {
+	s.settingBlockWithInset(c, id, -highlightPadX, -highlightPadX, content)
+}
+
+// settingPanelBlock 用于左右无内边距的面板（如列表面板与状态卡），定位底色块向内缩进
+// highlightOuterX（8px），避免被面板裁剪成贴边色带。
+func (s *settings) settingPanelBlock(c *ui.Context, id string, content func()) {
+	s.settingBlockWithInset(c, id, highlightOuterX, highlightOuterX, content)
+}
+
+func (s *settings) settingBlockWithInset(c *ui.Context, id string, left, right float32, content func()) {
 	item := s.settingItem(id)
 	block := ui.Column(c).Key(id).FillWidth().Label("设置项：" + item.Title)
 	chosen := s.locatedSetting == id
 	if chosen {
 		block.Bind(&s.locatedHandle)
-		rowHighlight(c, block, true, -space2, -space2)
+		rowHighlight(c, block, true, left, right)
 	}
 	reason := s.unavailableReason(id)
 	block.Children(func() {

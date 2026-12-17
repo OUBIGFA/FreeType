@@ -150,69 +150,80 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 			}
 		}
 	}
-	section(c, "浏览导入词库", func() {
-		s.settingBlock(c, "dicts/词库词条", func() {
-			if s.dictionaryName == "" {
-				row(c, "未选择词库", "在上方点击已导入词库的「浏览」查看词条", nil)
-				return
-			}
-			page := s.dictionaryPage
-			ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(func() {
-				// 词库名称与说明编辑区
-				ui.Column(c).FillWidth().Padding(space4, 0).Gap(space3).Children(func() {
-					ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.End).Children(func() {
-						ui.Field(c, "词库名称", func() {
-							settingInput(c, &s.dictionaryRename).Label("词库名称").FillWidth()
-						}).Width(200).MaxWidthPercent(100)
-						ui.Field(c, "词库说明", func() {
-							settingInput(c, &s.dictionaryDescription).Label("词库说明").Placeholder("说明用途或来源，最多 500 字").FillWidth()
-						}).Grow(1).Basis(220).MinWidth(180)
-						if actionButton(c, "保存名称与说明").Disabled(s.dictionaryBusy || page == nil).Clicked() {
-							s.changeDictionary(page.Dictionary, s.dictionaryRename, page.Dictionary.Enabled, s.dictionaryDescription)
+	ui.Column(c).Gap(space3).Margin(space6, 0, 0, 0).Children(func() {
+		sectionTitle(c, "浏览导入词库")
+		panel(c).Padding(space1, 0).Children(func() {
+			s.settingPanelBlock(c, "dicts/词库词条", func() {
+				if s.dictionaryName == "" {
+					ui.Column(c).FillWidth().Padding(0, rowInset).Children(func() {
+						row(c, "未选择词库", "在上方点击已导入词库的「浏览」查看词条", nil)
+					})
+					return
+				}
+				page := s.dictionaryPage
+				ui.Column(c).FillWidth().Children(func() {
+					// 词库名称与说明编辑区
+					ui.Column(c).FillWidth().Padding(space4, rowInset).Gap(space3).Children(func() {
+						ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.End).Children(func() {
+							ui.Field(c, "词库名称", func() {
+								settingInput(c, &s.dictionaryRename).Label("词库名称").FillWidth()
+							}).Width(200).MaxWidthPercent(100)
+							ui.Field(c, "词库说明", func() {
+								settingInput(c, &s.dictionaryDescription).Label("词库说明").Placeholder("说明用途或来源，最多 500 字").FillWidth()
+							}).Grow(1).Basis(220).MinWidth(180)
+							if actionButton(c, "保存名称与说明").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+								s.changeDictionary(page.Dictionary, s.dictionaryRename, page.Dictionary.Enabled, s.dictionaryDescription)
+							}
+						})
+						ui.Row(c).Gap(space3).Wrap().Children(func() {
+							if actionButton(c, "导出词表").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+								s.transferDictionary(s.dictionaryName, false)
+							}
+							if actionButton(c, "从文件替换").Disabled(s.dictionaryBusy || page == nil).Clicked() {
+								s.confirmDictionaryReplace = true
+							}
+							if actionButton(c, "收起浏览").Disabled(s.dictionaryBusy).Clicked() {
+								s.dictionaryName = ""
+								s.dictionaryPage = nil
+								s.dictionaryQuery = ""
+								s.dictionarySelected = map[string]bool{}
+							}
+						})
+						if page != nil && page.Dictionary.Source != "" {
+							caption(c, "导入来源："+page.Dictionary.Source)
 						}
 					})
-					ui.Row(c).Gap(space3).Wrap().Children(func() {
-						if actionButton(c, "导出词表").Disabled(s.dictionaryBusy || page == nil).Clicked() {
-							s.transferDictionary(s.dictionaryName, false)
-						}
-						if actionButton(c, "从文件替换").Disabled(s.dictionaryBusy || page == nil).Clicked() {
-							s.confirmDictionaryReplace = true
-						}
-						if actionButton(c, "收起浏览").Disabled(s.dictionaryBusy).Clicked() {
-							s.dictionaryName = ""
-							s.dictionaryPage = nil
-							s.dictionaryQuery = ""
-							s.dictionarySelected = map[string]bool{}
-						}
-					})
-					if page != nil && page.Dictionary.Source != "" {
-						caption(c, "导入来源："+page.Dictionary.Source)
+					insetDivider(c)
+					// 搜索、翻页与批量操作区
+					hasEntries := page != nil && len(page.Entries) > 0
+					searchBottom := space4
+					if hasEntries {
+						searchBottom = space1
 					}
-				})
-				// 搜索、翻页与批量操作区
-				ui.Column(c).FillWidth().Padding(space4, 0).Gap(space3).Children(func() {
-					ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-						if settingSearch(c, &s.dictionaryQuery).Label("搜索词库词条").Placeholder("搜索词语或拼音").
-							Grow(1).Basis(220).MinWidth(180).MaxWidthPercent(100).Changed() {
-							s.queryDictionary(0)
-						}
-						if page != nil {
-							totalPages := max(1, (page.Total+dictionaryPageSize-1)/dictionaryPageSize)
-							currentPage := page.Offset/dictionaryPageSize + 1
-							ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
-								ui.Text(c, fmt.Sprintf("共 %d 条 · 第 %d / %d 页", page.Total, currentPage, totalPages)).
-									FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
-								if actionButton(c, "上一页").Label("词库上一页").Disabled(s.dictionaryBusy || page.Offset == 0).Clicked() {
-									s.queryDictionary(max(0, page.Offset-dictionaryPageSize))
-								}
-								if actionButton(c, "下一页").Label("词库下一页").Disabled(s.dictionaryBusy || page.Offset+len(page.Entries) >= page.Total).Clicked() {
-									s.queryDictionary(page.Offset + dictionaryPageSize)
-								}
-							})
-						}
+					ui.Column(c).FillWidth().Padding(space4, rowInset, searchBottom, rowInset).Gap(space3).Children(func() {
+						ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
+							if settingSearch(c, &s.dictionaryQuery).Label("搜索词库词条").Placeholder("搜索词语或拼音").
+								Grow(1).Basis(220).MinWidth(180).MaxWidthPercent(100).Changed() {
+								s.queryDictionary(0)
+							}
+							if page != nil {
+								totalPages := max(1, (page.Total+dictionaryPageSize-1)/dictionaryPageSize)
+								currentPage := page.Offset/dictionaryPageSize + 1
+								ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+									ui.Text(c, fmt.Sprintf("共 %d 条 · 第 %d / %d 页", page.Total, currentPage, totalPages)).
+										FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
+									if actionButton(c, "上一页").Label("词库上一页").Disabled(s.dictionaryBusy || page.Offset == 0).Clicked() {
+										s.queryDictionary(max(0, page.Offset-dictionaryPageSize))
+									}
+									if actionButton(c, "下一页").Label("词库下一页").Disabled(s.dictionaryBusy || page.Offset+len(page.Entries) >= page.Total).Clicked() {
+										s.queryDictionary(page.Offset + dictionaryPageSize)
+									}
+								})
+							}
+						})
 					})
-					if page != nil && len(page.Entries) > 0 {
-						listBatchBar(c, false, listBatchBarOptions{
+					if hasEntries {
+						listBatchBar(c, true, listBatchBarOptions{
 							shownCount:     len(page.Entries),
 							shownSelected:  selectedCount,
 							totalSelected:  selectedCount,
@@ -235,55 +246,62 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 							onDelete: func() { s.confirmDictionaryDelete = true },
 						})
 					}
-				})
-				// 词条列表或状态提示
-				if page == nil {
-					if s.dictionaryBusy {
-						row(c, "正在读取词条", "", nil)
-					} else {
-						row(c, "词条尚未载入", "读取失败或尚未完成，可点击重试", func() {
-							if actionButton(c, "重试读取词条").Clicked() {
-								s.queryDictionary(0)
+					insetDivider(c)
+					// 词条列表或状态提示
+					if page == nil {
+						ui.Column(c).FillWidth().Padding(0, rowInset).Children(func() {
+							if s.dictionaryBusy {
+								row(c, "正在读取词条", "", nil)
+							} else {
+								row(c, "词条尚未载入", "读取失败或尚未完成，可点击重试", func() {
+									if actionButton(c, "重试读取词条").Clicked() {
+										s.queryDictionary(0)
+									}
+								})
 							}
 						})
+						return
 					}
-					return
-				}
-				if len(page.Entries) == 0 {
-					title := "这份词库里没有词条"
-					if strings.TrimSpace(s.dictionaryQuery) != "" {
-						title = "没有匹配的词条"
-					}
-					row(c, title, "", nil)
-					return
-				}
-				ui.List(c, nil, len(page.Entries), func(i int) {
-					entry := page.Entries[i]
-					key := dictionaryEntryKey(entry)
-					checked := s.dictionarySelected[key]
-					item := ui.Row(c).Padding(space2, scrollGutter, space2, 0).MinHeight(48).Gap(space3).AlignItems(ui.Center)
-					if i > 0 {
-						item.BorderWidth(1, 0, 0, 0).BorderColor(p.border)
-					}
-					rowHighlight(c, item, checked, 0, scrollGutter)
-					item.Children(func() {
-						if checkbox(c, &checked, "").Label("选择 " + entry.Word + " " + entry.Pinyin).Disabled(s.dictionaryBusy).Changed() {
-							s.dictionarySelected[key] = checked
+					if len(page.Entries) == 0 {
+						title := "这份词库里没有词条"
+						if strings.TrimSpace(s.dictionaryQuery) != "" {
+							title = "没有匹配的词条"
 						}
-						content := ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(space3).AlignItems(ui.Center)
-						if !s.dictionaryBusy {
-							content.Cursor(ui.CursorPointer)
-						}
-						content.Children(func() {
-							listText(c, entry.Word).FontWeight(500).Width(132)
-							listText(c, entry.Pinyin).Grow(1).Basis(0).MinWidth(0).TextColor(p.muted)
-							ui.Textf(c, "权重 %d", entry.Weight).FontSize(textSize(c, fontCaption)).TextColor(p.muted).MinWidth(textSize(c, 84)).SingleLine().Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
+						ui.Column(c).FillWidth().Padding(0, rowInset).Children(func() {
+							row(c, title, "", nil)
 						})
-						if !s.dictionaryBusy && content.Clicked() {
-							s.dictionarySelected[key] = !checked
-						}
-					})
-				}).MaxHeight(380)
+						return
+					}
+					ui.List(c, nil, len(page.Entries), func(i int) {
+						entry := page.Entries[i]
+						key := dictionaryEntryKey(entry)
+						checked := s.dictionarySelected[key]
+						ui.Column(c).FillWidth().Children(func() {
+							if i > 0 {
+								insetDivider(c)
+							}
+							item := ui.Row(c)
+							applyListRowStyle(c, item, space2, 48, checked)
+							item.Children(func() {
+								if checkbox(c, &checked, "").Label("选择 " + entry.Word + " " + entry.Pinyin).Disabled(s.dictionaryBusy).Changed() {
+									s.dictionarySelected[key] = checked
+								}
+								content := ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(space3).AlignItems(ui.Center)
+								if !s.dictionaryBusy {
+									content.Cursor(ui.CursorPointer)
+								}
+								content.Children(func() {
+									listText(c, entry.Word).FontWeight(500).Width(132)
+									listText(c, entry.Pinyin).Grow(1).Basis(0).MinWidth(0).TextColor(p.muted)
+									ui.Textf(c, "权重 %d", entry.Weight).FontSize(textSize(c, fontCaption)).TextColor(p.muted).MinWidth(textSize(c, 84)).SingleLine().Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
+								})
+								if !s.dictionaryBusy && content.Clicked() {
+									s.dictionarySelected[key] = !checked
+								}
+							})
+						})
+					}).MaxHeight(380)
+				})
 			})
 		})
 	})
