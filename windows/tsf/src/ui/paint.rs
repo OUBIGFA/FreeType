@@ -78,9 +78,21 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
             painter.fill_rect(div, blend_rgb(t.background, t.border, 0.7));
         }
     }
+    let is_candidate_list = data.view.hint.is_none() && data.view.sentence.is_none();
+    let first_bg = is_candidate_list
+        .then(|| parse_hex_rgb(&data.view.first_candidate_bg).map(|(r, g, b)| rgb(r, g, b)))
+        .flatten();
+    let first_text = is_candidate_list
+        .then(|| parse_hex_rgb(&data.view.first_candidate_text).map(|(r, g, b)| rgb(r, g, b)))
+        .flatten();
+    if let (Some(r), Some(bg)) = (data.layout.item_rect(0), first_bg) {
+        if data.view.cursor != Some(0) {
+            painter.fill_round(r, bg, radius);
+        }
+    }
     match data.hovered {
         Some(Hover::Item(i)) if data.view.cursor != Some(i) => {
-            if let Some(r) = data.layout.items.get(i) {
+            if let Some(r) = data.layout.item_rect(i) {
                 painter.fill_round(r, t.hover, radius);
             }
         }
@@ -91,11 +103,17 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
         }
         _ => {}
     }
-    if let (Some(r), Some(accent)) = (
-        data.view.cursor.and_then(|i| data.layout.items.get(i)),
-        t.accent,
-    ) {
-        painter.fill_round(r, accent, radius);
+    if let Some(i) = data.view.cursor {
+        if let Some(r) = data.layout.item_rect(i) {
+            let fill = if i == 0 {
+                first_bg.or(t.accent)
+            } else {
+                t.accent
+            };
+            if let Some(accent) = fill {
+                painter.fill_round(r, accent, radius);
+            }
+        }
     }
     let selected = |i: usize| data.view.cursor == Some(i);
     for piece in &data.layout.parts {
@@ -115,14 +133,18 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
             }
             Part::Title | Part::Preedit => t.muted,
             Part::Label(i) => {
-                if selected(i) {
+                if i == 0 {
+                    first_text.unwrap_or(if selected(i) { t.accent_text } else { t.muted })
+                } else if selected(i) {
                     t.accent_text
                 } else {
                     t.muted
                 }
             }
             Part::Candidate(i) => {
-                if selected(i) {
+                if i == 0 {
+                    first_text.unwrap_or(if selected(i) { t.accent_text } else { t.text })
+                } else if selected(i) {
                     t.accent_text
                 } else {
                     t.text
@@ -132,14 +154,19 @@ pub(super) fn draw(hdc: HDC, data: &Data) -> Result<()> {
         painter.text(piece.at.0, piece.at.1, &piece.text, color);
     }
     for &(i, icon, ref area) in &data.layout.badge_icons {
-        let icon_color = if selected(i) { t.accent_text } else { t.text };
+        let base = if selected(i) { t.accent_text } else { t.text };
+        let icon_color = if i == 0 {
+            first_text.unwrap_or(base)
+        } else {
+            base
+        };
         painter.solar_badge(icon, area, icon_color, data.scale)?;
     }
     for (r, next, text) in &data.layout.arrows {
         let enabled = if *next {
-            data.view.has_next
+            data.view.has_next || data.layout.has_next_overflow
         } else {
-            data.view.has_prev
+            data.view.has_prev || data.layout.has_prev_overflow
         };
         // 箭头是一个符号：墨迹放在它的格子正中
         let (x, y) = text.centered_in(r);
@@ -166,13 +193,17 @@ pub(super) fn hit(data: &Data, x: i32, y: i32) -> Option<Hover> {
     let inside = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
     if let Some((_, next, _)) = data.layout.arrows.iter().find(|(r, _, _)| inside(r)) {
         let enabled = if *next {
-            data.view.has_next
+            data.view.has_next || data.layout.has_next_overflow
         } else {
-            data.view.has_prev
+            data.view.has_prev || data.layout.has_prev_overflow
         };
         return enabled.then_some(Hover::Arrow(*next));
     }
-    data.layout.items.iter().position(inside).map(Hover::Item)
+    data.layout
+        .items
+        .iter()
+        .position(inside)
+        .map(|i| Hover::Item(i + data.layout.item_offset))
 }
 
 pub(super) fn lparam_point(lparam: LPARAM) -> (i32, i32) {

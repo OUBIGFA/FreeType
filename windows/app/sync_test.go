@@ -1040,3 +1040,32 @@ func TestSyncBackupPasswordSealsAndOpensSnapshots(t *testing.T) {
 		t.Fatalf("解密后必须与原文完全一致：%s", got)
 	}
 }
+
+func TestWebDAVEnsureDirsToleratesNginx409WhenPropfindConfirms(t *testing.T) {
+	dav := &fakeDAV{t: t, dirs: map[string]bool{"": true, "/dav": true, "/dav/sub": true}, files: map[string][]byte{}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "MKCOL" && strings.TrimRight(r.URL.Path, "/") == "/dav/sub" {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		dav.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	store, err := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/dav/", WebDAVUser: "me", WebDAVPassword: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ensureDirs([]string{"sub"}); err != nil {
+		t.Fatalf("已存在目录返回 409 且 PROPFIND 确认存在时不应失败：%v", err)
+	}
+	if err := store.Put("sub/a.txt", strings.NewReader("ok"), 2); err != nil {
+		t.Fatalf("上传到已存在子目录失败：%v", err)
+	}
+	missingParent, err := newWebDAVStore(syncSettings{WebDAVURL: server.URL + "/no/such/", WebDAVUser: "me", WebDAVPassword: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := missingParent.ensureDirs([]string{"child"}); err == nil {
+		t.Fatal("上级目录确实不存在时 409 必须继续报错")
+	}
+}

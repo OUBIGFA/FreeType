@@ -307,7 +307,9 @@ pub(super) fn update(state: &Rc<RefCell<State>>, frame: &Frame) -> bool {
             (None, None) => true,
             _ => false,
         };
-        same && session.data.frame.borrow().candidates.is_empty() == frame.candidates.is_empty()
+        session.data.active.get()
+            && same
+            && session.data.frame.borrow().candidates.is_empty() == frame.candidates.is_empty()
     });
     if let Some(session) = old {
         let changed_page = session.data.frame.borrow().page_revision != frame.page_revision;
@@ -315,6 +317,7 @@ pub(super) fn update(state: &Rc<RefCell<State>>, frame: &Frame) -> bool {
         session.data.selection.set(frame.cursor.unwrap_or(0) as u32);
         if changed_page {
             *session.data.pages.borrow_mut() = vec![0];
+            session.pending.borrow_mut().take();
         }
         if let Some(id) = session.id.get() {
             if let Err(error) = unsafe { session.manager.UpdateUIElement(id) } {
@@ -350,6 +353,7 @@ pub(super) fn update(state: &Rc<RefCell<State>>, frame: &Frame) -> bool {
         _dll: DllRef::new(),
     }
     .into();
+    let initial_rev = frame.page_revision;
     let mut show = true.into();
     let mut id = 0;
     match unsafe { session.manager.BeginUIElement(&element, &mut show, &mut id) } {
@@ -361,7 +365,12 @@ pub(super) fn update(state: &Rc<RefCell<State>>, frame: &Frame) -> bool {
             }
             session.id.set(Some(id));
             data.show.set(show.as_bool());
-            data.ime_draws()
+            if data.frame.borrow().page_revision != initial_rev {
+                if let Err(error) = unsafe { session.manager.UpdateUIElement(id) } {
+                    crate::log::write("更新系统候选失败", &error.to_string());
+                }
+            }
+            data.active.get() && data.ime_draws()
         }
         Err(error) => {
             crate::log::write("开始系统候选失败", &error.to_string());

@@ -181,6 +181,51 @@ fn is_shift(vk: u16) -> bool {
     matches!(vk, 0x10 | 0xa0 | 0xa1)
 }
 
+fn is_ctrl(vk: u16) -> bool {
+    matches!(vk, 0x11 | 0xa2 | 0xa3)
+}
+
+/// 认单按 Ctrl（仅用于开启「左右 Ctrl 选词」时在有候选期间选第 2、3 项）。
+#[derive(Default)]
+pub struct CtrlTap {
+    down: Option<Moment>,
+}
+
+impl CtrlTap {
+    pub fn key_down(&mut self, vk: u16, at: Moment, repeat: bool) {
+        if is_ctrl(vk) {
+            if repeat || self.down.is_some() {
+                return;
+            }
+            self.down = (!at.other_modifiers).then_some(at);
+        } else {
+            self.down = None;
+        }
+    }
+
+    pub fn key_up(&mut self, vk: u16, at: Moment) -> bool {
+        if !is_ctrl(vk) {
+            return false;
+        }
+        match self.down.take() {
+            Some(_) => !at.other_modifiers,
+            None => false,
+        }
+    }
+
+    pub fn cancel(&mut self) {
+        self.down = None;
+    }
+
+    pub fn pending(&self) -> bool {
+        self.down.is_some()
+    }
+}
+
+fn other_input_held_except(down: impl Fn(u16) -> bool, ignore: fn(u16) -> bool) -> bool {
+    (0x01u16..0xff).any(|vk| !ignore(vk) && !matches!(vk, 0xe5 | 0xe7) && down(vk))
+}
+
 /// Shift 以外还有没有别的键或鼠标键按着（`down` 报告虚拟键此刻是否按着）。
 ///
 /// 按键回调认不全 Shift 组合键：系统的「输入语言」热键（如 Ctrl+Shift）和输入法热键
@@ -188,7 +233,22 @@ fn is_shift(vk: u16) -> bool {
 /// 系统的按键状态表照样记着这些键，Shift 按着期间看它就能认出来。
 /// `VK_PROCESSKEY`、`VK_PACKET` 只是软件发的记号，不算。
 pub fn other_input_held(down: impl Fn(u16) -> bool) -> bool {
-    (0x01u16..0xff).any(|vk| !is_shift(vk) && !matches!(vk, 0xe5 | 0xe7) && down(vk))
+    other_input_held_except(down, is_shift)
+}
+
+/// Ctrl 以外还有没有别的键或鼠标键按着（判定单按 Ctrl 选词用）。
+pub fn other_input_held_except_ctrl(down: impl Fn(u16) -> bool) -> bool {
+    other_input_held_except(down, is_ctrl)
+}
+
+/// 哪边的 Ctrl：虚拟键分得出就用它，分不出（0x11）看 lParam 扩展键位（第 24 位，右 Ctrl 为 true）。
+pub fn ctrl_side(vk: u16, extended: bool) -> Side {
+    match vk {
+        0xa3 => Side::Right,
+        0xa2 => Side::Left,
+        _ if extended => Side::Right,
+        _ => Side::Left,
+    }
 }
 
 /// 哪边的 Shift：虚拟键分得出就用它，分不出（0x10）看扫描码（右 Shift 是 0x36）。
@@ -413,6 +473,27 @@ mod tests {
         assert_eq!(shift_side(0x10, 0x2a), Side::Left);
         assert_eq!(shift_side(0xa1, 0), Side::Right);
         assert_eq!(Side::Left.name(), "left");
+    }
+
+    #[test]
+    fn ctrl_tap_and_sides() {
+        let mut tap = CtrlTap::default();
+        tap.key_down(0x11, PLAIN, false);
+        assert!(tap.key_up(0x11, PLAIN));
+        tap.key_down(0x11, PLAIN, false);
+        tap.key_down(0x43, PLAIN, false);
+        assert!(!tap.key_up(0x11, PLAIN));
+        tap.key_down(0x11, CTRL, false);
+        assert!(!tap.key_up(0x11, PLAIN));
+        assert_eq!(ctrl_side(0x11, true), Side::Right);
+        assert_eq!(ctrl_side(0x11, false), Side::Left);
+        assert_eq!(ctrl_side(0xa3, false), Side::Right);
+        assert_eq!(ctrl_side(0xa2, true), Side::Left);
+        assert!(!other_input_held_except_ctrl(|vk| matches!(
+            vk,
+            0x11 | 0xa2
+        )));
+        assert!(other_input_held_except_ctrl(|vk| matches!(vk, 0x11 | 0x43)));
     }
 
     #[test]

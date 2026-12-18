@@ -175,6 +175,9 @@ pub struct Config {
     pub candidate_style: String,
     /// 自定义候选窗皮肤颜色；切换内置样式后仍保留。
     pub candidate_skin: CandidateSkin,
+    /// 可选的首候选文字与背景覆盖色（`#rrggbb`）；空串表示跟随当前主题或皮肤。
+    pub first_candidate_text: String,
+    pub first_candidate_bg: String,
     pub candidate_spacing: CandidateSpacing,
     /// 窗口、托盘及系统输入指示器的品牌图标：default、white、custom。
     pub brand_icon: String,
@@ -185,7 +188,10 @@ pub struct Config {
     pub candidate_wheel: bool,
     /// 行内预编辑：segmented、raw、off；候选窗预编辑独立控制。
     pub inline_preedit: String,
+    /// 候选窗预编辑独立控制。
     pub candidate_preedit: bool,
+    /// 切到其他输入框或窗口时清除未选词的拼音；默认关闭（保留）。
+    pub clear_composition_on_blur: bool,
     /// 独立显示整句编辑区；旧配置缺字段时也默认关闭。
     pub sentence_editor: bool,
     /// below（默认）或 above；一侧空间不足时换到另一侧，两侧都不足时收起，不挪动候选窗。
@@ -228,6 +234,10 @@ pub struct Config {
     pub page_keys: u32,
     /// 分号、引号选第 2、3 个候选：off semicolon quote。
     pub select_keys: String,
+    /// 有候选时单按左/右 Shift 选第 2、3 个候选（可与分号、引号并用）；默认关闭。
+    pub select_keys_shift: bool,
+    /// 有候选时单按左/右 Ctrl 选第 2、3 个候选（可与分号、引号并用）；默认关闭。
+    pub select_keys_ctrl: bool,
     /// 以词定字：`[` 上屏候选的第一个字、`]` 最后一个字。
     pub pick_char: bool,
     /// 左右方向键用途：`candidates` 移候选；`caret` 移拼音里的光标（Home、End、Delete 同管光标，
@@ -394,12 +404,15 @@ impl Default for Config {
             previous_font_face: String::new(),
             candidate_style: "pink".into(),
             candidate_skin: CandidateSkin::default(),
+            first_candidate_text: String::new(),
+            first_candidate_bg: String::new(),
             candidate_spacing: CandidateSpacing::default(),
             brand_icon: "default".into(),
             custom_brand_icon: String::new(),
             candidate_wheel: false,
             inline_preedit: "segmented".into(),
             candidate_preedit: true,
+            clear_composition_on_blur: false,
             sentence_editor: false,
             sentence_editor_position: "below".into(),
             preedit_size: 0,
@@ -421,6 +434,8 @@ impl Default for Config {
             shift_toggle: "both".into(),
             page_keys: page_keys::MINUS,
             select_keys: "off".into(),
+            select_keys_shift: false,
+            select_keys_ctrl: false,
             pick_char: true,
             arrow_keys: "candidates".into(),
             numpad_dot: true,
@@ -612,7 +627,10 @@ impl Config {
             &d.update_proxy,
         );
         self.page_size = self.page_size.clamp(3, 10);
-        self.font_size = self.font_size.clamp(12, 36);
+        self.font_size = self.font_size.clamp(12, 72);
+        self.first_candidate_text =
+            normalize_hex_color(&self.first_candidate_text).unwrap_or_default();
+        self.first_candidate_bg = normalize_hex_color(&self.first_candidate_bg).unwrap_or_default();
         self.candidate_spacing = self.candidate_spacing.sanitized();
         for face in [&mut self.font_face, &mut self.previous_font_face] {
             if face.len() > 128 || face.chars().any(char::is_control) {
@@ -796,5 +814,19 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(unknown.sanitized().pin_badge, "pushpin");
+    }
+
+    #[test]
+    fn font_size_allows_up_to_72_and_first_candidate_colors_sanitize() {
+        let cfg = Config {
+            font_size: 96,
+            first_candidate_text: "#ABC".into(),
+            first_candidate_bg: "not-a-color".into(),
+            ..Config::default()
+        }
+        .sanitized();
+        assert_eq!(cfg.font_size, 72);
+        assert_eq!(cfg.first_candidate_text, "#aabbcc");
+        assert_eq!(cfg.first_candidate_bg, "");
     }
 }

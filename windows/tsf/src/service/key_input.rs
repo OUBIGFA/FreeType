@@ -226,9 +226,15 @@ pub(super) fn note_key_down(state: &Rc<RefCell<State>>, wparam: WPARAM, lparam: 
     let vk = wparam.0 as u16;
     let repeat = lparam.0 & (1 << 30) != 0;
     let modifiers = moment();
+    let ctrl_mods = ctrl_moment();
     {
         let mut s = state.borrow_mut();
         s.shift.key_down(vk, modifiers, repeat);
+        if s.select_keys_ctrl {
+            s.ctrl.key_down(vk, ctrl_mods, repeat);
+        } else {
+            s.ctrl.cancel();
+        }
         if !keys::is_modifier(vk) {
             s.focus_notice.cancel();
         }
@@ -255,12 +261,16 @@ pub(super) fn watch_shift(state: &Rc<RefCell<State>>) {
 /// [`watch_shift`]，`held` 报告虚拟键此刻是否按着（测试的私有桌面看不到真实键盘，由测试给出）。
 pub(super) fn watch_shift_with(state: &Rc<RefCell<State>>, held: impl Fn(u16) -> bool) {
     let shift = held(0x10);
+    let ctrl = held(0x11);
     let watch = {
         let mut s = state.borrow_mut();
         if s.shift.pending() && shift && keys::other_input_held(&held) {
             s.shift.cancel();
         }
-        s.shift.pending() && shift
+        if s.ctrl.pending() && ctrl && keys::other_input_held_except_ctrl(&held) {
+            s.ctrl.cancel();
+        }
+        (s.shift.pending() && shift) || (s.ctrl.pending() && ctrl)
     };
     if std::mem::replace(&mut state.borrow_mut().shift_watch, watch) != watch {
         with_window(state, |window| window.watch_shift(watch));
@@ -271,7 +281,9 @@ pub(super) fn watch_shift_with(state: &Rc<RefCell<State>>, held: impl Fn(u16) ->
 /// 鼠标消息排在 Shift 松开之前（同一个输入队列按时间排），所以一定发生在 Shift 按着时。
 pub(super) fn shift_watch_tick(state: &Rc<RefCell<State>>, mouse: bool) {
     if mouse {
-        state.borrow_mut().shift.cancel();
+        let mut s = state.borrow_mut();
+        s.shift.cancel();
+        s.ctrl.cancel();
     }
     watch_shift(state);
 }
@@ -329,16 +341,58 @@ pub(super) fn key_released(
         caps_changed(state, context);
         return;
     }
-    let shift = state.borrow_mut().shift.key_up(vk, moment());
+    let (shift, ctrl) = {
+        let mut s = state.borrow_mut();
+        (
+            s.shift.key_up(vk, moment()),
+            s.ctrl.key_up(vk, ctrl_moment()),
+        )
+    };
     watch_shift(state);
-    if !shift || check_sensitive(state, context) {
+    if (!shift && !ctrl) || check_sensitive(state, context) {
         return;
     }
-    state.borrow_mut().undo = None;
-    let scan = ((lparam.0 >> 16) & 0xff) as u32;
-    let request = Request::ToggleMode {
-        shift: Some(keys::shift_side(vk, scan).name().to_string()),
+    let (select_shift, select_ctrl, count, busy) = {
+        let s = state.borrow();
+        (
+            s.select_keys_shift,
+            s.select_keys_ctrl,
+            s.candidate_count,
+            s.busy,
+        )
     };
+    let request = if ctrl {
+        if !select_ctrl || !busy || count == 0 {
+            return;
+        }
+        let extended = (lparam.0 >> 24) & 1 != 0;
+        let index = match keys::ctrl_side(vk, extended) {
+            keys::Side::Left => 1,
+            keys::Side::Right => 2,
+        };
+        if index >= count {
+            return;
+        }
+        Request::Select { index }
+    } else {
+        let scan = ((lparam.0 >> 16) & 0xff) as u32;
+        let side = keys::shift_side(vk, scan);
+        if select_shift && busy && count > 0 {
+            let index = match side {
+                keys::Side::Left => 1,
+                keys::Side::Right => 2,
+            };
+            if index >= count {
+                return;
+            }
+            Request::Select { index }
+        } else {
+            Request::ToggleMode {
+                shift: Some(side.name().to_string()),
+            }
+        }
+    };
+    state.borrow_mut().undo = None;
     if let Some(frame) = call(state, &request) {
         // 不强求同步：系统只是先问一声（OnTestKeyUp）的时候不一定给同步的编辑会话，
         // 这样写它能同步就同步、不能就排到后面，打到一半的字母照样能上屏

@@ -150,7 +150,8 @@ struct State {
     key_preview: Option<KeyPreview>,
     client: Client,
     shift: ShiftTap,
-    /// 单按 Shift 判定期间正定时看键盘和鼠标（见 [`key_input::watch_shift`]）。
+    ctrl: keys::CtrlTap,
+    /// 单按 Shift / Ctrl 判定期间正定时看键盘和鼠标（见 [`key_input::watch_shift`]）。
     shift_watch: bool,
     /// 成对标点上屏后还没挪的光标（等用户松开 Shift）。
     caret_move: Option<keys::CaretMove>,
@@ -185,6 +186,11 @@ struct State {
     prediction_escape: PredictionEscape,
     /// 服务进程那边在组字、开着面板（键要先问它）。
     busy: bool,
+    /// 当前非联想页的候选数；用于判断左右 Shift/Ctrl 是否应选第 2、3 项。
+    candidate_count: usize,
+    select_keys_shift: bool,
+    select_keys_ctrl: bool,
+    clear_composition_on_blur: bool,
     /// 候选窗里是上屏联想：不算在组字（照常读光标前的字，不认的键交给应用）。
     predicting: bool,
     /// 上一次成功上屏的末尾；核对联想选词位置时不使用可能滞后的正文快照。
@@ -255,6 +261,7 @@ impl TextService {
                 key_preview: None,
                 client: Client::new(),
                 shift: ShiftTap::default(),
+                ctrl: keys::CtrlTap::default(),
                 shift_watch: false,
                 caret_move: None,
                 pair_delivery: Default::default(),
@@ -278,6 +285,10 @@ impl TextService {
                 want_before: false,
                 prediction_escape: PredictionEscape::Free,
                 busy: false,
+                candidate_count: 0,
+                select_keys_shift: false,
+                select_keys_ctrl: false,
+                clear_composition_on_blur: false,
                 predicting: false,
                 prediction_caret: None,
             })),
@@ -301,6 +312,15 @@ fn moment() -> Moment {
         let down = |vk: i32| GetAsyncKeyState(vk) < 0;
         Moment {
             other_modifiers: down(0x11) || down(0x12) || down(0x5b) || down(0x5c),
+        }
+    }
+}
+
+fn ctrl_moment() -> Moment {
+    unsafe {
+        let down = |vk: i32| GetAsyncKeyState(vk) < 0;
+        Moment {
+            other_modifiers: down(0x10) || down(0x12) || down(0x5b) || down(0x5c),
         }
     }
 }

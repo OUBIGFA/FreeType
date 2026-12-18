@@ -208,11 +208,14 @@ struct View {
     lock_position: bool,
     wrap_width: i32,
     available_width: i32,
+    available_height: i32,
     wrap: bool,
     /// 候选强调色，见 [`theme`]。
     candidate_style: String,
     theme_mode: String,
     candidate_skin: Option<CandidateSkin>,
+    first_candidate_text: String,
+    first_candidate_bg: String,
     candidate_spacing: freetype_protocol::CandidateSpacing,
     candidate_wheel: bool,
     revision: u64,
@@ -237,6 +240,7 @@ impl View {
         current.revision = next.revision;
         current.wrap_width = next.wrap_width;
         current.available_width = next.available_width;
+        current.available_height = next.available_height;
         current == *next
     }
 
@@ -304,8 +308,21 @@ struct Layout {
     parts: Vec<Piece>,
     /// 候选的底（点击区域）。
     items: Vec<RECT>,
+    /// 竖排超出可用高度时的分页起始下标；正常未溢出时恒为 0。
+    item_offset: usize,
+    overflow_page_size: usize,
+    has_prev_overflow: bool,
+    has_next_overflow: bool,
     /// 翻页箭头（点击区域）。
     arrows: Vec<(RECT, bool, Text)>,
+}
+
+impl Layout {
+    pub(super) fn item_rect(&self, index: usize) -> Option<&RECT> {
+        index
+            .checked_sub(self.item_offset)
+            .and_then(|i| self.items.get(i))
+    }
 }
 
 struct Data {
@@ -323,6 +340,8 @@ struct Data {
     wheel_delta: i32,
     painted_revision: u64,
     anchor: Option<RECT>,
+    /// 竖排溢出时通过点击箭头或滚轮翻到的本页子页起点；视图变化时清空。
+    overflow_start: Option<usize>,
 }
 
 impl Data {
@@ -366,6 +385,7 @@ impl CandidateWindow {
             wheel_delta: 0,
             painted_revision: 0,
             anchor: None,
+            overflow_start: None,
         });
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as _);
@@ -450,6 +470,7 @@ impl CandidateWindow {
             data.wheel_delta = 0;
             data.painted_revision = 0;
             data.anchor = None;
+            data.overflow_start = None;
         }
         unsafe {
             let _ = KillTimer(Some(self.hwnd), PREDICT_TIMER);
@@ -667,7 +688,7 @@ impl Drop for CandidateWindow {
 #[cfg(test)]
 pub(crate) fn click_item(hwnd: HWND, index: usize, shift: bool) {
     let r = data_of(hwnd)
-        .and_then(|data| data.layout.items.get(index).copied())
+        .and_then(|data| data.layout.item_rect(index).copied())
         .expect("候选窗没有这一项");
     let point = LPARAM((((r.top + r.bottom) / 2) << 16 | ((r.left + r.right) / 2)) as isize);
     let keys = WPARAM(if shift {

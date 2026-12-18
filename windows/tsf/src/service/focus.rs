@@ -1,6 +1,42 @@
 //! 输入焦点变化：恢复组字、焦点提示与文档切换。
 use super::*;
 
+/// 启用「失焦时清除未选词拼音」时，异步清空并结束当前组字并重置服务端会话。
+pub(super) fn clear_composition_if_configured(state: &Rc<RefCell<State>>) {
+    let (composition, client_id, busy) = {
+        let mut s = state.borrow_mut();
+        if !s.clear_composition_on_blur {
+            return;
+        }
+        let comp = s.composition.take();
+        if comp.is_some() {
+            s.edit_generation = s.edit_generation.wrapping_add(1);
+        }
+        (comp, s.client_id, s.busy)
+    };
+    let had_comp = composition.is_some();
+    if let Some(comp) = composition {
+        if let Ok(ctx) = unsafe { comp.GetRange().and_then(|r| r.GetContext()) } {
+            edit_with(
+                &ctx,
+                client_id,
+                TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
+                move |ec| unsafe {
+                    let range = comp.GetRange()?;
+                    range.SetText(ec, 0, &[])?;
+                    comp.EndComposition(ec)?;
+                    Ok(())
+                },
+            );
+        }
+    }
+    if had_comp || busy {
+        if let Some(frame) = call(state, &Request::Reset { commit: false }) {
+            note_frame(state, &frame);
+        }
+    }
+}
+
 /// 焦点通知说的就是正在组字的那个文档时，返回组字所在的上下文。
 ///
 /// 应用会对同一个输入框再报一次焦点：资源管理器地址栏（XAML）点进去以后，要等第一个键
@@ -118,6 +154,7 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
     {
         let mut s = state.borrow_mut();
         s.shift.cancel();
+        s.ctrl.cancel();
         s.prediction_escape = PredictionEscape::Free;
         if !same_context {
             s.pairs.clear();
@@ -126,6 +163,7 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
         s.undo = None;
         s.last_caret = None;
     }
+    clear_composition_if_configured(state);
     candidate_ui::end(state);
     with_window(state, |window| window.hide());
     let Some(context) = context else {

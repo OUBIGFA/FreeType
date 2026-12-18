@@ -66,6 +66,7 @@ type settings struct {
 	savedCandidateDiagnostics            bool
 	// 选文件、存文件、打开文件夹（测试里换掉）。
 	openFile                                          func(title string) string
+	openFiles                                         func(title string) []string
 	openTable                                         func(title string) string
 	openModel                                         func(title string) string
 	defaultTip                                        func(change bool) (bool, error)
@@ -518,19 +519,70 @@ func dictionaryName(path string) string {
 
 func (s *settings) importDictionary() {
 	s.background(func() func() {
-		path := s.openFile("导入词库")
-		if path == "" {
+		var paths []string
+		if s.openFiles != nil {
+			paths = s.openFiles("导入词库")
+		} else if s.openFile != nil {
+			if path := s.openFile("导入词库"); path != "" {
+				paths = []string{path}
+			}
+		}
+		if len(paths) == 0 {
 			return nil
 		}
-		name := dictionaryName(path)
-		resp, err := s.backend.Call(op("import_dictionary", "path", path, "name", name))
-		list, _ := s.backend.Call(op("list_dictionaries"))
-		return func() {
-			if err != nil {
-				s.dictionaryReport.message, s.dictionaryReport.errors = "导入失败："+err.Error(), nil
-			} else {
-				s.dictionaryReport.message, s.dictionaryReport.errors = describe(resp.Report, "「"+name+"」导入")
+		if len(paths) == 1 {
+			name := dictionaryName(paths[0])
+			resp, err := s.backend.Call(op("import_dictionary", "path", paths[0], "name", name))
+			list, _ := s.backend.Call(op("list_dictionaries"))
+			return func() {
+				if err != nil {
+					s.dictionaryReport.message, s.dictionaryReport.errors = "导入失败："+err.Error(), nil
+				} else {
+					s.dictionaryReport.message, s.dictionaryReport.errors = describe(resp.Report, "「"+name+"」导入")
+				}
+				s.dicts = list.Dictionaries
 			}
+		}
+		var totalAdded, totalSkipped, succeeded, failed int
+		var allErrors []string
+		for _, path := range paths {
+			if path == "" {
+				continue
+			}
+			name := dictionaryName(path)
+			resp, err := s.backend.Call(op("import_dictionary", "path", path, "name", name))
+			if err != nil {
+				failed++
+				allErrors = append(allErrors, "「"+name+"」："+err.Error())
+				continue
+			}
+			succeeded++
+			if resp.Report != nil {
+				totalAdded += resp.Report.Added
+				totalSkipped += resp.Report.Skipped
+				for _, line := range resp.Report.Errors {
+					allErrors = append(allErrors, "「"+name+"」："+line)
+				}
+			}
+		}
+		if succeeded == 0 && failed == 0 {
+			return nil
+		}
+		list, _ := s.backend.Call(op("list_dictionaries"))
+		var msg string
+		switch {
+		case succeeded == 0:
+			msg = fmt.Sprintf("导入失败：共 %d 个文件未成功", failed)
+		case failed > 0:
+			msg = fmt.Sprintf("已导入 %d 个词库，共 %d 条；%d 个失败", succeeded, totalAdded, failed)
+		default:
+			msg = fmt.Sprintf("已导入 %d 个词库，共 %d 条", succeeded, totalAdded)
+		}
+		if totalSkipped > 0 {
+			msg += fmt.Sprintf("，跳过 %d 行", totalSkipped)
+		}
+		return func() {
+			s.dictionaryReport.message, s.dictionaryReport.errors = msg, allErrors
 			s.dicts = list.Dictionaries
 		}
 	})

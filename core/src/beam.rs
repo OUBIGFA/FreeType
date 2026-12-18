@@ -10,7 +10,7 @@
 //! 5. 按词典代价 + 二元 LM 分数累计，每个位置保留 beam_size 条状态。
 
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::graph::{Edge, GraphMode, SyllableGraph};
 use crate::lexicon::Lexicon;
@@ -51,6 +51,8 @@ pub struct BeamConfig {
     /// 末尾没打完的音节由补全处理（woxiangch -> 我想吃），补全按缺了几个字母扣分，
     /// 比这里更准；这里只在补全也凑不出来时兜底。
     pub tail_abbrev_cost: f64,
+    /// 同一末词、同一纠错数最多保留多少条不同历史（供句中异形留到神经重排）。
+    pub histories_per_word: usize,
     /// 也出 CJK 扩展 B 区及以后的单字（[`crate::lexicon::LexEntry::is_ext_char`]）。
     ///
     /// 默认关：常见的中文字体（Noto CJK、思源、苹方）都没有这些字，列出来只是一排方块。
@@ -73,6 +75,7 @@ impl Default for BeamConfig {
             swap_discount: 1.5,
             abbrev_cost: 2.0,
             tail_abbrev_cost: 4.0,
+            histories_per_word: 3,
             rare_ext_chars: false,
         }
     }
@@ -140,6 +143,19 @@ struct Node {
     typos: usize,
     completion: usize,
     jianpin: bool,
+    text_hash: u64,
+    seg_hash: u64,
+}
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
+fn extend_hash(mut hash: u64, text: &str) -> u64 {
+    for &b in text.as_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
 }
 
 /// 从某个位置出发的一个可选词（已知词或兜底音节）。
@@ -210,15 +226,21 @@ pub fn beam_search_with_words(
         typos: 0,
         completion: 0,
         jianpin: false,
+        text_hash: FNV_OFFSET,
+        seg_hash: FNV_OFFSET,
     });
 
+    let per_word = config.histories_per_word.max(1);
     for pos in 0..n {
         if buckets[pos].is_empty() {
             continue;
         }
-        let states = prune(std::mem::take(&mut buckets[pos]), beam_size, |node| {
-            node.word.map(|(f, i)| spans[f][i].word.text.as_str())
-        });
+        let states = prune(
+            std::mem::take(&mut buckets[pos]),
+            beam_size,
+            per_word,
+            |node| node.word.map(|(f, i)| spans[f][i].word.text.as_str()),
+        );
         spans[pos] = collect_spans(
             graph,
             lexicon,
@@ -241,11 +263,24 @@ pub fn beam_search_with_words(
                 }
                 let (lm_raw, covered) = if word.known {
                     (
-                        lm.score(prev_text.as_deref(), &word.text),
+                        lm.score_reading(prev_text.as_deref(), &word.text, &word.pinyin),
                         word.syllable_count,
                     )
                 } else {
                     (0.0, 0)
+                };
+                // 两个音节以上、够常用且非纠错/补全的整词：无上文时句首分只加不扣且封顶（0.5）。
+                let only_boost = state.word.is_none()
+                    && !lm.is_mid_sentence()
+                    && word.end == n
+                    && word.syllable_count >= 2
+                    && word.typos == 0
+                    && word.completion == 0
+                    && word.freq >= crate::EXACT_PROTECT_MIN_FREQ;
+                let lm_raw = if only_boost {
+                    lm_raw.clamp(0.0, crate::SENTENCE_START_BOOST_CAP)
+                } else {
+                    lm_raw
                 };
                 let typo_cost = (config.typo_cost * word.typos as f64
                     - config.swap_discount * word.swaps as f64)
@@ -262,6 +297,8 @@ pub fn beam_search_with_words(
                     typos: state.typos + word.typos,
                     completion: state.completion + word.completion,
                     jianpin: state.jianpin || word.jianpin,
+                    text_hash: extend_hash(state.text_hash, &word.text),
+                    seg_hash: extend_hash(extend_hash(state.seg_hash, &word.pinyin), " "),
                 };
                 buckets[word.end].push(next);
             }
@@ -541,6 +578,10 @@ fn collect_dfs(
             pinyin_of(keys)
         };
         for (lexical, entry) in entries {
+            // 频次不到 1 的词只用于单打/长尾展示，不参与组句（WowType #449）。
+            if !all && entry.freq < 1.0 {
+                continue;
+            }
             // 非标准模糊输入不能写入学习词库；选词后记住命中的规范读音。
             let reading = if keys.iter().any(|q| {
                 matches!(q, SyllableQuery::Full { id, .. }
@@ -600,8 +641,11 @@ fn collect_dfs(
     }
 }
 
-/// 全拼混简拼时省略韵母的惩罚（纯全拼、纯简拼的图不罚）。
+/// 全拼混简拼时省略韵母的惩罚；纯简拼里拆分了原本合法两字母音节（如 `yong` 的 `yo`）也扣分。
 fn abbrev_penalty(graph: &SyllableGraph, word: &BeamWord, config: &BeamConfig) -> f64 {
+    if graph.mode() == GraphMode::Jianpin {
+        return 9.0 * graph.split_syllables(word.start, word.end) as f64;
+    }
     if graph.mode() != GraphMode::Mixed || word.abbrev == 0 {
         return 0.0;
     }
@@ -660,21 +704,58 @@ fn pinyin_of(keys: &[SyllableQuery]) -> String {
         .join(" ")
 }
 
-/// 同一位置内剪枝：同一个末词只留最好的一条（二元模型下它们后续完全等价），再取前 beam_size。
-fn prune<'a, F>(mut states: Vec<Node>, beam_size: usize, last_word: F) -> Vec<Node>
+/// 纠错最少的状态在每个位置至少留这么多个，保证照着打的路径能走到底。
+const TYPED_RESERVE: usize = 4;
+/// 每个位置额外保留一种未出现在常规束中的精确音节切法（如 `qi e` vs `qie`）。
+const SEGMENTATION_RESERVE: usize = 1;
+
+/// 同一位置内剪枝：末词与纠错数相同最多留 `per_word` 条不同文字，再补留精确路径与异切法。
+fn prune<'a, F>(mut states: Vec<Node>, beam_size: usize, per_word: usize, last_word: F) -> Vec<Node>
 where
     F: Fn(&Node) -> Option<&'a str>,
 {
     states.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let mut seen: HashMap<&'a str, ()> = HashMap::new();
-    let mut out = Vec::with_capacity(beam_size);
+    let fewest = states.iter().map(|s| s.typos).min().unwrap_or(0);
+    let mut seen: HashMap<(&'a str, usize), usize> = HashMap::new();
+    let mut texts: HashSet<(u64, &'a str, usize)> = HashSet::new();
+    let mut out = Vec::with_capacity(beam_size + TYPED_RESERVE + SEGMENTATION_RESERVE);
+    let mut typed_kept = 0usize;
+    let mut segs: HashSet<u64> = HashSet::new();
+    let mut alt_segs = 0usize;
     for state in states {
         let key = last_word(&state).unwrap_or("");
-        if seen.insert(key, ()).is_some() {
-            continue;
-        }
-        out.push(state);
-        if out.len() >= beam_size {
+        let is_exact = state.typos == 0 && state.completion == 0 && !state.jianpin;
+        if out.len() < beam_size {
+            if !texts.insert((state.text_hash, key, state.typos)) {
+                continue;
+            }
+            let count = seen.entry((key, state.typos)).or_insert(0);
+            if *count >= per_word {
+                continue;
+            }
+            *count += 1;
+            if state.typos == fewest {
+                typed_kept += 1;
+            }
+            if is_exact {
+                segs.insert(state.seg_hash);
+            }
+            out.push(state);
+        } else if state.typos == fewest && typed_kept < TYPED_RESERVE {
+            if !texts.insert((state.text_hash, key, state.typos)) {
+                continue;
+            }
+            typed_kept += 1;
+            if is_exact {
+                segs.insert(state.seg_hash);
+            }
+            out.push(state);
+        } else if is_exact && alt_segs < SEGMENTATION_RESERVE && segs.insert(state.seg_hash) {
+            if texts.insert((state.text_hash, key, state.typos)) {
+                alt_segs += 1;
+                out.push(state);
+            }
+        } else if typed_kept >= TYPED_RESERVE && alt_segs >= SEGMENTATION_RESERVE {
             break;
         }
     }

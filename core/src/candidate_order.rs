@@ -81,7 +81,16 @@ pub(super) fn letters_to_bytes(raw: &str, letters: usize) -> usize {
 /// 整句是一个词时（shijie -> 世界）句首词放在最后；整句由多个词拼成时
 /// （长句）第二名往后的整句只是小改动，价值不如句首词，所以句首词紧跟第一名。
 /// 词频低于这个数的词不受「精确优先」保护（rime-ice 里约排在 20 万名以后，多是生僻或凑出来的条目）。
-pub(super) const EXACT_PROTECT_MIN_FREQ: f64 = 1000.0;
+pub(crate) const EXACT_PROTECT_MIN_FREQ: f64 = 1000.0;
+
+/// 无上文时，两个音节以上常用整词的句首分只加不扣且封顶（WowType #427/#428）。
+pub(crate) const SENTENCE_START_BOOST_CAP: f64 = 0.5;
+
+/// 字级模型词表外单字单独成词时的对数概率补偿（WowType #450，约 ln(1/5600)）。
+pub(super) const NNLM_UNKNOWN_CHAR: f64 = -8.6;
+
+/// 至少 5 个音节时对整句启用停顿概率打分（WowType #437）。
+pub(super) const NNLM_MIN_SYLLABLES: usize = 5;
 
 /// 神经语言模型特征最低到多少（自然对数），免得一条特别离谱的把分数拉得太开。
 pub(super) const NNLM_FLOOR: f64 = 20.0;
@@ -352,7 +361,13 @@ impl Engine {
     }
 
     pub(super) fn promote_custom(&self, candidates: &mut [Candidate]) {
-        let custom = |c: &Candidate| c.words.len() == 1 && self.lexicon.is_custom(&c.text);
+        // 纠错和末音节补全出来的自定义词不顶掉精确候选（WowType #269/#404）。
+        let custom = |c: &Candidate| {
+            c.words.len() == 1
+                && c.features.typo_count == 0.0
+                && c.features.prefix_completion == 0.0
+                && self.lexicon.is_custom(&c.text)
+        };
         if candidates.iter().any(custom) {
             // 稳定排序：自定义词之间、其余候选之间都保持原来的顺序
             candidates.sort_by_key(|c| !custom(c));

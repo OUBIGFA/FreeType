@@ -81,7 +81,10 @@ pub(super) fn entry_matches(entry: &LexEntry, query: &[SyllableQuery]) -> bool {
                     Some(initial) => {
                         Syllable::from_id(key.id).is_some_and(|s| s.initial == initial)
                     }
-                    None => entry.initials.get(i) == Some(letter),
+                    None => {
+                        entry.initials.get(i)
+                            == Some(&crate::syllable::jianpin_first_letter(*letter))
+                    }
                 }
             }
         })

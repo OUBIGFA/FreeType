@@ -207,15 +207,28 @@ func (a *app) openSettingsPage(page string) {
 		}
 		return paths[0]
 	}
+	dictFilters := []mygo.FileFilter{
+		{Name: "词库、短语或备份文件", Extensions: []string{"txt", "tsv", "scel", "yaml", "yml", "csv", "json", "zip", "ftbackup"}},
+		{Name: "所有文件", Extensions: []string{"*"}},
+	}
+	s.openFiles = func(title string) []string {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:   a.win,
+			Title:    title,
+			Multiple: true,
+			// Rime 词典是 *.dict.yaml；别的输入法导出的文件扩展名不固定，留一项「所有文件」
+			Filters: dictFilters,
+		})
+		if err != nil {
+			return nil
+		}
+		return paths
+	}
 	s.openFile = func(title string) string {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: a.win,
-			Title:  title,
-			// Rime 词典是 *.dict.yaml；别的输入法导出的文件扩展名不固定，留一项「所有文件」
-			Filters: []mygo.FileFilter{
-				{Name: "词库、短语或备份文件", Extensions: []string{"txt", "tsv", "scel", "yaml", "yml", "csv", "json", "zip", "ftbackup"}},
-				{Name: "所有文件", Extensions: []string{"*"}},
-			},
+			Parent:  a.win,
+			Title:   title,
+			Filters: dictFilters,
 		})
 		if err != nil || len(paths) == 0 {
 			return ""

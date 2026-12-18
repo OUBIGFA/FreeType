@@ -14,7 +14,8 @@ impl Engine {
     pub fn record_selection_with_pinyin(&self, word: &str, pinyin: Option<&str>) {
         let word = &self.lexicon_form(word);
         let at_ms = now_ms();
-        self.record_selection_at(word, at_ms);
+        let reading = pinyin.and_then(|p| learn::normalize_reading(word, p));
+        self.record_selection_at_with_reading(word, reading.as_deref(), at_ms);
         if !self.config.auto_learn || word.is_empty() {
             return;
         }
@@ -183,6 +184,7 @@ impl Engine {
     }
 
     pub fn record_code_choice_at(&self, input: &str, word: &str, at_ms: u64) {
+        self.bump_query_generation();
         let word = self.lexicon_form(word);
         if input.trim().is_empty() || word.is_empty() || word.contains(['\t', '\n', '\r']) {
             return;
@@ -234,15 +236,29 @@ impl Engine {
     ///
     /// 记两样：这个词的热度，和它跟前后词的搭配（见 [`learn`]）。
     pub fn record_selection_at(&self, word: &str, at_ms: u64) {
+        self.record_selection_at_with_reading(word, None, at_ms);
+    }
+
+    fn record_selection_at_with_reading(&self, word: &str, reading: Option<&str>, at_ms: u64) {
         if word.is_empty() {
             return;
         }
+        self.bump_query_generation();
         let word = &self.lexicon_form(word);
         if let Ok(mut history) = self.history.write() {
-            let before = history.get(word).copied();
-            let after = learn::bumped(before, at_ms);
-            history.insert(word.to_owned(), after);
-            self.note_learning(learn::Change::Word(word.to_owned(), before, after));
+            let mut bump_word = |key: &str| {
+                let before = history.get(key).copied();
+                let after = learn::bumped(before, at_ms);
+                history.insert(key.to_owned(), after);
+                self.note_learning(learn::Change::Word(key.to_owned(), before, after));
+            };
+            bump_word(word);
+            if let Some(reading) = reading {
+                let marker = learn::reading_marker(word);
+                let keyed = learn::reading_key(word, reading);
+                bump_word(&marker);
+                bump_word(&keyed);
+            }
         }
         // 这个候选是哪几个词拼的（整句「我发给你」= 我 | 发给 | 你）
         let words: Vec<String> = self
@@ -255,13 +271,19 @@ impl Engine {
         let start = self.start_word();
         let mut need_prune = false;
         if let Ok(mut pairs) = self.pairs.write() {
-            let mut bump = |prev, next| {
+            let mut bump = |prev: &str, next: &str| {
                 if let Some(change) = pairs.bump(prev, next, at_ms) {
                     self.note_learning(change);
                 }
             };
             if let Some(prev) = &start {
                 bump(prev, &words[0]);
+                if words.len() == 1 {
+                    if let Some(reading) = reading {
+                        bump(prev, &learn::reading_marker(&words[0]));
+                        bump(prev, &learn::reading_key(&words[0], reading));
+                    }
+                }
             }
             for pair in words.windows(2) {
                 bump(&pair[0], &pair[1]);
@@ -363,6 +385,7 @@ impl Engine {
         *self.code_choices.write().unwrap() = codes;
         let count = boundaries.len();
         *self.boundaries.write().unwrap() = boundaries;
+        self.bump_query_generation();
         Ok(n + count)
     }
 
@@ -407,7 +430,9 @@ impl Engine {
         let mut forgot = self.lexicon.remove(word) || before != boundaries.len();
         drop(boundaries);
         if let Ok(mut history) = self.history.write() {
-            forgot |= history.remove(word).is_some();
+            let before = history.len();
+            history.retain(|key, _| learn::base_word(key) != word);
+            forgot |= history.len() != before;
         }
         if let Ok(mut pairs) = self.pairs.write() {
             forgot |= pairs.remove_word(word) > 0;
@@ -425,6 +450,7 @@ impl Engine {
                 last.clear();
             }
         }
+        self.bump_query_generation();
         forgot
     }
 
@@ -448,6 +474,7 @@ impl Engine {
         if let Ok(mut last) = self.last_word.write() {
             last.clear();
         }
+        self.bump_query_generation();
     }
 
     pub fn user_words(&self) -> Vec<(String, String, f64)> {

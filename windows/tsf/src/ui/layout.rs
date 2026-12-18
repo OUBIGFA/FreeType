@@ -11,6 +11,15 @@ pub(super) fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT {
 }
 
 pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
+    layout_with_overflow(view, fonts, scale, None)
+}
+
+pub(super) fn layout_with_overflow(
+    view: &View,
+    fonts: &Fonts,
+    scale: f32,
+    overflow_start: Option<usize>,
+) -> Result<Layout> {
     let s = |v: f32| (v * scale).round() as i32;
     // 工具网格、独立编辑区和状态提示保留自己的尺寸；普通候选的绘制与命中共用间距。
     let spacing = if view.hint.is_some() || view.sentence.is_some() || view.tool_grid_rows > 0 {
@@ -381,8 +390,43 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
             } else {
                 cell.max(s(120.0))
             };
-            for i in 0..texts.len() {
-                let (row, col) = (i / columns, i % columns);
+            let vertical_list = view.panel != Panel::Grid && !fixed_grid;
+            let (start, end, page_size) =
+                if vertical_list && view.available_height > 0 && h > 0 && !texts.is_empty() {
+                    let base_reserve = pad_y
+                        + if sentence_footer_title.is_some() {
+                            s(24.0)
+                        } else {
+                            0
+                        };
+                    let fit_plain =
+                        ((view.available_height - y - base_reserve) / h).max(1) as usize;
+                    let visible = if !paging && texts.len() <= fit_plain {
+                        texts.len()
+                    } else {
+                        (((view.available_height - y - base_reserve - h) / h).max(1) as usize)
+                            .min(texts.len())
+                    };
+                    if visible < texts.len() {
+                        let s_idx = match overflow_start {
+                            Some(at) if at < texts.len() => (at / visible) * visible,
+                            _ => view.cursor.map_or(0, |c| (c / visible) * visible),
+                        };
+                        let e_idx = (s_idx + visible).min(texts.len());
+                        (s_idx, e_idx, visible)
+                    } else {
+                        (0, texts.len(), texts.len())
+                    }
+                } else {
+                    (0, texts.len(), texts.len())
+                };
+            out.item_offset = start;
+            out.overflow_page_size = page_size;
+            out.has_prev_overflow = start > 0;
+            out.has_next_overflow = end < texts.len();
+            for i in start..end {
+                let rel = i - start;
+                let (row, col) = (rel / columns, rel % columns);
                 place(
                     &mut out,
                     i,
@@ -391,19 +435,20 @@ pub(super) fn layout(view: &View, fonts: &Fonts, scale: f32) -> Result<Layout> {
                     cell,
                 );
             }
+            let shown_len = end - start;
             let rows = if fixed_grid {
                 view.tool_grid_rows
             } else {
-                texts.len().div_ceil(columns)
+                shown_len.div_ceil(columns)
             } as i32;
             let cols = if fixed_grid {
                 columns
             } else {
-                columns.min(texts.len().max(1))
+                columns.min(shown_len.max(1))
             } as i32;
             width = width.max(cols * (cell + s(2.0)) - s(2.0));
             y += rows * h;
-            if paging || fixed_grid {
+            if paging || fixed_grid || out.has_prev_overflow || out.has_next_overflow {
                 let ax = pad + width - 2 * arrow_w;
                 out.arrows.push((rect(ax, y, arrow_w, h), false, prev));
                 out.arrows

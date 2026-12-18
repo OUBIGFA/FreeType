@@ -17,6 +17,7 @@ impl EditorWindow {
             wheel_delta: 0,
             painted_revision: 0,
             anchor: None,
+            overflow_start: None,
         });
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as _);

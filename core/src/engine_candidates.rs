@@ -187,7 +187,17 @@ impl Engine {
                 head.consumed = leading + letters_to_bytes(display, head.consumed);
                 prefix.insert(0, head);
             }
-            compose_candidates(&mut result, prefix, self.config.max_candidates.max(1));
+            let chosen: Vec<String> = self
+                .code_choice_words(raw_display.unwrap_or(&normalized), at_ms)
+                .into_iter()
+                .map(|word| self.shown_text(&word))
+                .collect();
+            compose_candidates(
+                &mut result,
+                prefix,
+                &chosen,
+                self.config.max_candidates.max(1),
+            );
         }
         if self.config.more_candidates {
             self.append_more_candidates(raw, display, &normalized, completion, &mut result)?;
@@ -195,6 +205,15 @@ impl Engine {
         // 双拼每个音节两个键，没有 yuan / yu'an 这种切法歧义
         if raw_display.is_none() {
             promote_split_reading(&mut result, raw.len());
+            let tail = self.tail_initials(&normalized, &result, at_ms)?;
+            if !tail.is_empty() {
+                add_tail_initials(
+                    &mut result,
+                    tail,
+                    raw.len(),
+                    self.config.max_candidates.max(1),
+                );
+            }
         }
         self.demote_rare_words(at_ms, &mut result);
         if self.config.fuzzy {
@@ -342,7 +361,10 @@ impl Engine {
                 },
             )
             .has_path_without_erhua_or_typo();
-            abbrev_graph(&parsed, completion_explains).unwrap_or(full)
+            abbrev_graphs(&parsed, completion_explains)
+                .into_iter()
+                .last()
+                .unwrap_or(full)
         };
         let fuzzy_view;
         let lexicon: &dyn Lexicon = if self.config.fuzzy {
@@ -416,7 +438,10 @@ impl Engine {
             full.with_abbreviations()
         } else {
             let completion_explains = full.has_path_without_erhua_or_typo();
-            abbrev_graph(&parsed, completion_explains).unwrap_or(full)
+            abbrev_graphs(&parsed, completion_explains)
+                .into_iter()
+                .last()
+                .unwrap_or(full)
         };
         let fuzzy_view;
         let lexicon: &dyn Lexicon = if self.config.fuzzy {
@@ -570,15 +595,17 @@ impl Engine {
             Some(word) if display.bytes().all(|b| !b.is_ascii_uppercase()) => word.clone(),
             _ => display.to_string(),
         };
-        if candidates
+        let deliberate = deliberate_case(display, english.is_some());
+        if deliberate {
+            candidates.retain(|c| c.text != text);
+        } else if candidates
             .iter()
             .any(|c| c.text.eq_ignore_ascii_case(&text))
         {
             return;
         }
-        // 输入本身是不是一串完整的拼音（she、me、long），或者已经有不靠纠错和
+        // 不认识的串才用：输入本身是不是一串完整的拼音（nihao），或者已经有不靠纠错和
         // 补全的完整中文候选（双拼下只能看后者）
-        // 全拼混简拼（he l l o -> 合理了哦）是硬凑出来的，不算
         let exact = self.is_plain_pinyin(display)
             || candidates.iter().any(|c| {
                 c.features.coverage_score >= 1.0
@@ -587,14 +614,13 @@ impl Engine {
                     && !c.words.iter().any(|w| !w.known)
                     && !is_mixed_jianpin(c)
             });
-        // 第一个中文候选在中间就有只打了声母的音节（hello -> he l l o）：
-        // 不像是还在打拼音，英文排第一
-        let inner_abbrev = candidates
-            .first()
-            .is_some_and(|c| is_mixed_jianpin(c) && abbrev_before_last(c));
-        // 打了大写（Hello）却只能凑成混简拼（he l l o -> 合理了哦）：要的是原样上屏
+        // 打了大写（Hello、Verah）却只能凑成混简拼、靠纠错或未登录单字：要的是原样上屏
         let literal = display.bytes().any(|b| b.is_ascii_uppercase())
-            && candidates.first().is_some_and(is_mixed_jianpin);
+            && candidates.first().is_some_and(|c| {
+                is_mixed_jianpin(c)
+                    || c.features.typo_count > 0.0
+                    || !c.words.iter().any(|w| w.known)
+            });
         let top_typos = candidates
             .first()
             .map(|c| c.features.typo_count)
@@ -603,22 +629,13 @@ impl Engine {
             .first()
             .map(|c| c.words.iter().any(|w| w.known))
             .unwrap_or(false);
-        // 第一名是几个词凑的整句（ok -> 哦 | 可）：不是「一个词还没打完」
-        let top_sentence = candidates.first().is_some_and(is_sentence);
-        let position = if english.is_some() {
-            if exact {
-                // 本身就是拼音的英文词（fan、long、she）：前 5 个留给中文
-                Some(5)
-            } else if top_typos == 0.0 && has_known_word && !inner_abbrev && !top_sentence {
-                // 中文只是最后一个音节没打完（bug -> 不过、diy -> 第一），
-                // 用户多半还在打拼音，英文排第二
-                Some(1)
-            } else {
-                Some(0)
-            }
+        let usual = if english.is_some() {
+            Some(english_position(candidates, self.config.shuangpin))
         } else if exact {
-            // 拼音完整的中文，原始拼音串没必要出现
-            return;
+            if !deliberate {
+                return;
+            }
+            None
         } else if !has_known_word || literal {
             Some(0)
         } else if top_typos >= 2.0 {
@@ -626,6 +643,7 @@ impl Engine {
         } else {
             None
         };
+        let position = if deliberate { Some(0) } else { usual };
         let max = self.config.max_candidates.max(1);
         let at = position.unwrap_or(candidates.len()).min(candidates.len());
         // 分数夹在前后两个候选之间，后面无论怎么重新排序（繁体转换会重排）位置都不变
@@ -641,7 +659,11 @@ impl Engine {
         let raw = Candidate {
             long_completion: false,
             text,
-            pinyin: display.to_ascii_lowercase(),
+            pinyin: if usual == position {
+                display.to_ascii_lowercase()
+            } else {
+                String::new()
+            },
             score,
             features: Feature::default(),
             words: vec![CandidateWord {
@@ -663,4 +685,198 @@ impl Engine {
             candidates.remove(drop);
         }
     }
+
+    /// 补回被全拼吞掉末尾首字母的常用词（`xinxiaq` 信息安全、`shejifa` 设计方案、`shipaq` 食品安全）。
+    fn tail_initials(
+        &self,
+        normalized: &str,
+        found: &[Candidate],
+        at_ms: u64,
+    ) -> Result<TailInitials> {
+        if self.config.shuangpin || !self.config.jianpin_fallback {
+            return Ok(TailInitials::default());
+        }
+        let Ok(parsed) = parse(normalized) else {
+            return Ok(TailInitials::default());
+        };
+        let Some(graph) = SyllableGraph::tail_initials(&parsed) else {
+            return Ok(TailInitials::default());
+        };
+        let full = self.full_input_graph(&parsed, false, true);
+        if !(full.typed_in_full(false) || full.explained_by_pinyin(false)) {
+            return Ok(TailInitials::default());
+        }
+        let mut tail = self.query_graph(&graph, at_ms, self.config.fuzzy, false)?;
+        tail.retain(|c| {
+            c.words.len() == 1 && c.words[0].known && !found.iter().any(|f| f.text == c.text)
+        });
+        tail.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let top = |typed_only: bool| {
+            found
+                .iter()
+                .filter(|c| !is_raw_candidate(c) && (!typed_only || is_typed_reading(c)))
+                .max_by(|a, b| a.score.total_cmp(&b.score))
+        };
+        let best = top(true).or_else(|| top(false));
+        let best_score = best.map(|c| c.score);
+        let best_freq = best.and_then(word_freq);
+        let mut out = TailInitials::default();
+        for mut c in tail {
+            c.text = self.shown_text(&c.text);
+            let close = best_score.is_none_or(|b| b - c.score <= TAIL_NEAR_GAP);
+            let commoner = match (word_freq(&c), best_freq) {
+                (Some(tf), Some(bf)) => tf > bf,
+                (Some(tf), None) => tf >= EXACT_PROTECT_MIN_FREQ,
+                _ => false,
+            };
+            if close && commoner && out.near.len() < TAIL_NEAR_MAX {
+                out.near.push(c);
+            } else if out.far.len() < TAIL_FAR_MAX {
+                out.far.push(c);
+            }
+            if out.near.len() >= TAIL_NEAR_MAX && out.far.len() >= TAIL_FAR_MAX {
+                break;
+            }
+        }
+        out.far.sort_by(|a, b| {
+            word_freq(b)
+                .unwrap_or(0.0)
+                .total_cmp(&word_freq(a).unwrap_or(0.0))
+        });
+        Ok(out)
+    }
+}
+
+const BEHIND_CHINESE: usize = 5;
+const TAIL_NEAR_GAP: f64 = 6.5;
+const TAIL_NEAR_MAX: usize = 2;
+const TAIL_FAR_AT: usize = 9;
+const TAIL_FAR_MAX: usize = 3;
+
+#[derive(Default)]
+struct TailInitials {
+    near: Vec<Candidate>,
+    far: Vec<Candidate>,
+}
+
+impl TailInitials {
+    fn is_empty(&self) -> bool {
+        self.near.is_empty() && self.far.is_empty()
+    }
+}
+
+fn is_typed_reading(c: &Candidate) -> bool {
+    let f = &c.features;
+    f.coverage_score >= 1.0
+        && f.typo_count == 0.0
+        && f.prefix_completion == 0.0
+        && f.full_jianpin == 0.0
+}
+
+fn word_freq(c: &Candidate) -> Option<f64> {
+    (c.words.len() == 1 && c.words[0].known).then_some(c.words[0].freq)
+}
+
+fn add_tail_initials(
+    candidates: &mut Vec<Candidate>,
+    tail: TailInitials,
+    total: usize,
+    max: usize,
+) {
+    let fresh = |c: &Candidate, list: &[Candidate]| !list.iter().any(|r| r.text == c.text);
+    let first_typed = candidates
+        .iter()
+        .position(|c| c.consumed >= total && is_typed_reading(c));
+    let mut at = first_typed.map_or(1, |i| i + 1).min(candidates.len());
+    for mut c in tail.near {
+        if fresh(&c, candidates) {
+            c.consumed = total;
+            c.score = candidates
+                .get(at.wrapping_sub(1))
+                .map_or(c.score, |p| p.score);
+            candidates.insert(at, c);
+            at += 1;
+        }
+    }
+    let mut after = at.max(TAIL_FAR_AT);
+    for mut c in tail.far {
+        if !fresh(&c, candidates) {
+            continue;
+        }
+        let freq = word_freq(&c).unwrap_or(0.0);
+        let start = after.min(candidates.len());
+        let last_commoner = candidates[start..].iter().rposition(|x| {
+            x.consumed >= total
+                && !is_raw_candidate(x)
+                && x.features.typo_count == 0.0
+                && word_freq(x).unwrap_or(0.0) >= freq
+        });
+        let pos = last_commoner.map_or(start, |rel| start + rel + 1);
+        c.consumed = total;
+        c.score = candidates
+            .get(pos.wrapping_sub(1))
+            .map_or(c.score, |p| p.score);
+        candidates.insert(pos, c);
+        after = pos + 1;
+    }
+    for i in 1..candidates.len() {
+        if candidates[i].score >= candidates[i - 1].score {
+            candidates[i].score = candidates[i - 1].score - 1e-3;
+        }
+    }
+    while candidates.len() > max {
+        if let Some(i) = candidates.iter().rposition(|c| !is_raw_candidate(c)) {
+            candidates.remove(i);
+        } else {
+            break;
+        }
+    }
+}
+
+/// 照打全的一个词：用完整个输入，无纠错、无补全、非纯简拼。
+fn is_typed_word(c: &Candidate) -> bool {
+    let f = &c.features;
+    c.words.len() == 1
+        && c.words[0].known
+        && f.coverage_score >= 1.0
+        && f.typo_count == 0.0
+        && f.prefix_completion == 0.0
+        && f.full_jianpin == 0.0
+}
+
+/// 已知英文词放置位置（WowType #417）：不再排在硬凑或纠错中文后面。
+fn english_position(candidates: &[Candidate], shuangpin: bool) -> usize {
+    let Some(first) = candidates.first() else {
+        return 0;
+    };
+    let f = &first.features;
+    let jianpin = f.full_jianpin > 0.0 && !is_mixed_jianpin(first);
+    if candidates.iter().any(is_typed_word) {
+        BEHIND_CHINESE
+    } else if f.typo_count > 0.0
+        || !first.words.iter().any(|w| w.known)
+        || (is_mixed_jianpin(first) && abbrev_before_last(first))
+    {
+        0
+    } else if is_sentence(first) {
+        let typed_out = f.full_jianpin == 0.0 && f.prefix_completion == 0.0;
+        usize::from(shuangpin && typed_out)
+    } else if jianpin {
+        BEHIND_CHINESE
+    } else {
+        1
+    }
+}
+
+/// 特意打成大写的串（全大写如 `API`/`HTTP`/`PDF`，或词表内驼峰如 `MySQL`/`GitHub`）。
+/// 仅首字母大写（如 `Wo`/`Nihao`）不视为刻意大写，避免打完中文标点 Shift 未松误上屏。
+fn deliberate_case(display: &str, known_english: bool) -> bool {
+    let letters = || display.bytes().filter(u8::is_ascii_alphabetic);
+    if letters().all(|b| b.is_ascii_uppercase()) {
+        return letters().next().is_some();
+    }
+    known_english
+        && letters()
+            .skip_while(u8::is_ascii_uppercase)
+            .any(|b| b.is_ascii_uppercase())
 }

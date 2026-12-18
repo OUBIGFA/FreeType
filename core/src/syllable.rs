@@ -353,6 +353,12 @@ pub fn is_valid(text: &str) -> bool {
     bsearch(SYLLABLES, canonical(text)).is_some()
 }
 
+/// 音节里有没有元音。没有的只有 ng、hm、hng（嗯、噷、哼）：它们更多是几个声母连着打
+/// （`ng` 那个、`hm` 还没），不能因为它们「合法」就当成用户把拼音打全了。
+pub fn has_vowel(text: &str) -> bool {
+    text.bytes().any(|b| b"aeiouv".contains(&b))
+}
+
 /// 查音节 ID（lue、nue 这样的别的写法也认）。
 pub fn id_of(text: &str) -> Option<SyllableId> {
     bsearch(SYLLABLES, canonical(text)).map(|i| i as SyllableId)
@@ -488,6 +494,12 @@ pub const JIANPIN_ZH: u8 = b'Z';
 pub const JIANPIN_CH: u8 = b'C';
 pub const JIANPIN_SH: u8 = b'S';
 
+/// a、o、e 开头的音节（安 an、欧 ou、而 er）只打首字母时在查询、候选拼音里的写法：也用大写，
+/// 和打全了的音节 a、o、e（啊、哦、饿）区分开。
+pub fn jianpin_vowel(letter: u8) -> Option<u8> {
+    matches!(letter, b'a' | b'o' | b'e').then(|| letter.to_ascii_uppercase())
+}
+
 /// 两个字母（zh/ch/sh）对应的简拼写法；不是这三个返回 None。
 pub fn jianpin_digraph(first: u8, second: u8) -> Option<u8> {
     match (first, second) {
@@ -508,6 +520,9 @@ pub fn jianpin_text(letter: u8) -> &'static str {
         JIANPIN_ZH => "zh",
         JIANPIN_CH => "ch",
         JIANPIN_SH => "sh",
+        b'A' => "A",
+        b'O' => "O",
+        b'E' => "E",
         b'a'..=b'z' => SINGLE[(letter - b'a') as usize],
         _ => "?",
     }
@@ -523,9 +538,10 @@ pub fn jianpin_required_initial(letter: u8) -> Option<&'static str> {
     matches!(letter, JIANPIN_ZH | JIANPIN_CH | JIANPIN_SH).then(|| jianpin_text(letter))
 }
 
-/// 候选拼音里的一个音节是不是只打了声母（`z`、`zh`，不算 `zhi`）。
+/// 候选拼音里的一个音节是不是只打了首字母（`z`、`zh`、安的 `A`，不算 `zhi`、打全了的 `a`）。
 pub fn is_abbrev_syllable(text: &str) -> bool {
     match text.as_bytes() {
+        [b'A' | b'O' | b'E'] => true,
         [letter] => is_jianpin_letter(*letter),
         [a, b] => jianpin_digraph(*a, *b).is_some(),
         _ => false,

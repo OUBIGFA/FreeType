@@ -419,15 +419,26 @@ pub(super) unsafe extern "system" fn window_proc(
                 let Some(data) = data_of(hwnd) else {
                     return LRESULT(0);
                 };
-                if !data.view.candidate_wheel || !(data.view.has_prev || data.view.has_next) {
+                if !data.view.candidate_wheel
+                    || !(data.view.has_prev
+                        || data.view.has_next
+                        || data.layout.has_prev_overflow
+                        || data.layout.has_next_overflow)
+                {
                     return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
                 }
                 wheel_steps(&mut data.wheel_delta, delta)
             };
             // dispatch 会更新窗口数据，不能带着上面的借用调用。
             for _ in 0..steps.unsigned_abs() {
+                let next = steps < 0;
+                if let Some(data) = data_of(hwnd) {
+                    if step_overflow(hwnd, data, next) {
+                        continue;
+                    }
+                }
                 if !data_of(hwnd).is_some_and(|data| {
-                    if steps < 0 {
+                    if next {
                         data.view.has_next
                     } else {
                         data.view.has_prev
@@ -444,9 +455,9 @@ pub(super) unsafe extern "system" fn window_proc(
                                 .as_ref()
                                 .is_some_and(|v| v.cursor.is_some())
                             {
-                                CandidateAction::SentencePage { next: steps < 0 }
+                                CandidateAction::SentencePage { next }
                             } else {
-                                CandidateAction::Page { next: steps < 0 }
+                                CandidateAction::Page { next }
                             },
                         ),
                     );
@@ -518,20 +529,26 @@ pub(super) unsafe extern "system" fn window_proc(
                     Some(Hover::Letter(at)) if pressed == Some(Hover::Letter(at)) => {
                         Some(data.click(CandidateAction::SentenceCaret { at }))
                     }
-                    Some(Hover::Arrow(next)) => Some(
-                        data.click(
-                            if data
-                                .view
-                                .sentence
-                                .as_ref()
-                                .is_some_and(|v| v.cursor.is_some())
-                            {
-                                CandidateAction::SentencePage { next }
-                            } else {
-                                CandidateAction::Page { next }
-                            },
-                        ),
-                    ),
+                    Some(Hover::Arrow(next)) => {
+                        if step_overflow(hwnd, data, next) {
+                            None
+                        } else {
+                            Some(
+                                data.click(
+                                    if data
+                                        .view
+                                        .sentence
+                                        .as_ref()
+                                        .is_some_and(|v| v.cursor.is_some())
+                                    {
+                                        CandidateAction::SentencePage { next }
+                                    } else {
+                                        CandidateAction::Page { next }
+                                    },
+                                ),
+                            )
+                        }
+                    }
                     _ => None,
                 }
             });
@@ -789,6 +806,63 @@ pub(super) fn set_popup_owner(hwnd: HWND, owner: HWND) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 竖排候选超出屏幕可用高度时，点击翻页箭头或滚轮优先在当前页内翻看溢出子页。
+fn step_overflow(hwnd: HWND, data: &mut Data, next: bool) -> bool {
+    if data
+        .view
+        .sentence
+        .as_ref()
+        .is_some_and(|v| v.cursor.is_some())
+    {
+        return false;
+    }
+    let step = data.layout.overflow_page_size.max(1);
+    let target = if next && data.layout.has_next_overflow {
+        data.layout.item_offset + step
+    } else if !next && data.layout.has_prev_overflow {
+        data.layout.item_offset.saturating_sub(step)
+    } else {
+        return false;
+    };
+    let result = Fonts::styled(
+        data.view.font_size.max(12) as f32 * data.scale,
+        &data.view.font_family,
+        &data.view.font_face,
+        data.view.preedit_size as f32 * data.scale,
+        &data.view.font_fallbacks,
+        0.0,
+    )
+    .and_then(|fonts| layout_with_overflow(&data.view, &fonts, data.scale, Some(target)));
+    let Ok(new_layout) = result else {
+        return false;
+    };
+    let (w, h) = (new_layout.width, new_layout.height);
+    data.overflow_start = Some(new_layout.item_offset);
+    data.layout = new_layout;
+    data.hovered = None;
+    data.pressed = None;
+    unsafe {
+        let mut current = RECT::default();
+        if GetWindowRect(hwnd, &mut current).is_ok() {
+            let work = work_area(current.left, current.top);
+            let x = current.left.min(work.right - w).max(work.left);
+            let y = current.top.min(work.bottom - h).max(work.top);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+        let _ = InvalidateRect(Some(hwnd), None, false);
+        let _ = UpdateWindow(hwnd);
+    }
+    true
 }
 
 /// 屏幕上能放窗口的区域（光标所在显示器的工作区）。

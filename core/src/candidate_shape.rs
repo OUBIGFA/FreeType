@@ -96,31 +96,39 @@ pub(super) fn splits_into_syllables(letters: &str) -> bool {
 /// - 有韵母（kyi、yongzwen）：全拼混简拼，每个音节可以打全也可以只打声母。
 ///   全拼加补全已经能解释时（打到一半的 yanzhon）不用：结果一样，混简拼的路径却多得多，
 ///   长句逐键会从几毫秒涨到几十毫秒。`completion_explains` 是「全拼加补全、不靠纠错能走完」。
-pub(super) fn abbrev_graph(
+pub(super) fn abbrev_graphs(
     parsed: &crate::syllable::ParsedInput,
     completion_explains: bool,
-) -> Option<SyllableGraph> {
-    let all_initials = parsed
+) -> Vec<SyllableGraph> {
+    let consonants = parsed
         .letters
         .iter()
         .all(|&b| crate::syllable::is_jianpin_letter(b));
-    if !all_initials && completion_explains {
-        return None;
+    if completion_explains && !consonants {
+        return Vec::new();
     }
-    let graph = SyllableGraph::build(
-        parsed,
-        GraphOptions {
-            mode: if all_initials {
-                GraphMode::Jianpin
-            } else {
-                GraphMode::Mixed
+    let initials = parsed.letters.iter().all(|&b| {
+        crate::syllable::is_jianpin_letter(b) || crate::syllable::jianpin_vowel(b).is_some()
+    });
+    [
+        initials.then_some(GraphMode::Jianpin),
+        (!consonants).then_some(GraphMode::Mixed),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|mode| {
+        SyllableGraph::build(
+            parsed,
+            GraphOptions {
+                mode,
+                allow_erhua: false,
+                typo: false,
+                completion: false,
             },
-            allow_erhua: false,
-            typo: false,
-            completion: false,
-        },
-    );
-    graph.has_complete_path().then_some(graph)
+        )
+    })
+    .filter(SyllableGraph::has_complete_path)
+    .collect()
 }
 
 /// 全拼和只打声母的音节混着的候选（k yi -> 可以，yong z wen -> 用中文）。
@@ -237,7 +245,12 @@ pub(super) fn sentence_head(result: &[Candidate], normalized: &str) -> Option<Ca
 /// 照着微信输入法的做法：整句只留几个，而且只差最后一个字的整句不留；
 /// 然后是整个输入正好是一个词的候选（同音词），再是句首候选——长的在前、单字在后。
 /// 长输入（4 个音节以上）的第一个整句常常不全对，最好的句首候选放第二位。
-pub(super) fn compose_candidates(result: &mut Vec<Candidate>, prefix: Vec<Candidate>, max: usize) {
+pub(super) fn compose_candidates(
+    result: &mut Vec<Candidate>,
+    prefix: Vec<Candidate>,
+    chosen: &[String],
+    max: usize,
+) {
     let syllables = syllable_count(result);
     let cap = sentence_cap(syllables);
     // 原始串记下原来的位置，排完再插回去
@@ -254,27 +267,109 @@ pub(super) fn compose_candidates(result: &mut Vec<Candidate>, prefix: Vec<Candid
 
     let mut kept: Vec<Candidate> = Vec::new();
     let mut sentences = 0usize;
-    // 第一名是打全了的、词库里的整词（你好；纠错出来的也算：zhognguo -> 中国）时，比它差
-    // JUNK_SENTENCE_MARGIN 以上的整句（泥 | 好、点 | 脑、钟 | 国）是硬凑的，不占位置；用户选过的照留
+    let mut tails = 0usize;
+    let mut alt_segmentation_kept = false;
+    let mut blocked_tail: Option<Candidate> = None;
+    let long_input = syllables >= 4;
+    const CLOSE_SENTENCE_MARGIN: f64 = 3.0;
+    const CLOSE_SENTENCE_CAP: usize = 6;
+    const ALT_SEGMENTATION_MARGIN: f64 = 12.0;
+    const SENTENCE_FINAL_PARTICLES: &str = "吗嘛吧呢啊呀哦喔哈啦了么呗咯嘞噢哇";
+    let exact_cand = |c: &Candidate| {
+        c.features.typo_count == 0.0
+            && c.features.prefix_completion == 0.0
+            && c.features.full_jianpin == 0.0
+    };
     let top_word = whole
         .first()
         .filter(|c| c.words.len() == 1 && c.words[0].known && c.features.prefix_completion == 0.0)
         .map(|c| c.score);
+    let is_chosen = |c: &Candidate| chosen.iter().any(|w| w == &c.text);
     for c in whole {
         if is_sentence(&c) {
+            if is_chosen(&c) {
+                kept.push(c);
+                continue;
+            }
             let junk = top_word.is_some_and(|top| top - c.score > JUNK_SENTENCE_MARGIN);
             if junk && c.features.history_use_count == 0.0 {
                 continue;
             }
-            let first = kept.is_empty();
-            if !first
-                && (sentences >= cap || kept.iter().any(|k| differs_only_at_tail(&k.text, &c.text)))
-            {
+            let first = !kept.iter().any(|k| !is_chosen(k));
+            let best_sentence = kept.iter().find(|k| is_sentence(k) && !is_chosen(k));
+            let close =
+                best_sentence.is_some_and(|best| best.score - c.score <= CLOSE_SENTENCE_MARGIN);
+            // 补全出来的整句不能挤掉打全了的整句（WowType #438）：只与同为精确（或非补全）的比尾字。
+            let is_completion = c.features.prefix_completion > 0.0;
+            let tail_of_kept = kept.iter().any(|k| {
+                if is_chosen(k) || (!is_completion && k.features.prefix_completion > 0.0) {
+                    return false;
+                }
+                differs_only_at_tail(&k.text, &c.text)
+            });
+            let particle = c
+                .text
+                .chars()
+                .last()
+                .is_some_and(|ch| SENTENCE_FINAL_PARTICLES.contains(ch));
+            let allow_tail = long_input && tails == 0 && (close || particle);
+            let tail_blocked = tail_of_kept && !allow_tail;
+            let over_cap = if long_input && close {
+                sentences >= CLOSE_SENTENCE_CAP
+            } else {
+                sentences >= cap
+            };
+            // 4 个音节以上、留下的打全整句切法都一样时，多留一条另一种精确音节切法（WowType #442/#454）。
+            let mut typed_cuts = kept
+                .iter()
+                .filter(|k| is_sentence(k) && exact_cand(k))
+                .map(|k| &k.pinyin);
+            let typed_cut = typed_cuts.next();
+            let alt_segmentation = long_input
+                && !first
+                && !alt_segmentation_kept
+                && exact_cand(&c)
+                && typed_cut.is_some_and(|cut| *cut != c.pinyin && typed_cuts.all(|p| p == cut))
+                && best_sentence
+                    .is_some_and(|best| best.score - c.score <= ALT_SEGMENTATION_MARGIN);
+            if alt_segmentation && (over_cap || tail_blocked) {
+                alt_segmentation_kept = true;
+                kept.push(c);
                 continue;
+            }
+            if !first && (over_cap || tail_blocked) {
+                if tail_blocked && !over_cap && exact_cand(&c) && blocked_tail.is_none() {
+                    blocked_tail = Some(c);
+                }
+                continue;
+            }
+            if tail_of_kept {
+                tails += 1;
             }
             sentences += 1;
         }
         kept.push(c);
+    }
+    // 只差尾字被挡掉的精确整句若比某条开头不同的留下整句高出 CLOSE_SENTENCE_MARGIN，原地换掉它（WowType #443）。
+    if let Some(tail) = blocked_tail.filter(|_| tails == 0) {
+        let best_pinyin = kept
+            .iter()
+            .find(|k| is_sentence(k) && exact_cand(k))
+            .map(|k| k.pinyin.clone());
+        let replaceable = |i: usize| {
+            let k = &kept[i];
+            i > 0
+                && !is_chosen(k)
+                && is_sentence(k)
+                && tail.score - k.score > CLOSE_SENTENCE_MARGIN
+                && best_pinyin.as_deref() == Some(k.pinyin.as_str())
+                && !kept[..i]
+                    .iter()
+                    .any(|j| differs_only_at_tail(&j.text, &k.text))
+        };
+        if let Some(i) = (0..kept.len()).rev().find(|&i| replaceable(i)) {
+            kept[i] = tail;
+        }
     }
 
     let mut seen: HashMap<String, ()> = HashMap::new();

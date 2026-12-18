@@ -53,6 +53,10 @@ LangString FT_RESTORE_FAILED ${LANG_SIMPCHINESE} "输入法注销未确认，输
 LangString FT_RESTORE_FAILED ${LANG_TRADCHINESE} "輸入法取消註冊未確認，輸入法清單還原失敗；解除安裝已停止，程式、啟動項目和使用者資料已保留；請執行安裝程式修復後再解除安裝"
 LangString FT_RESTORE_FAILED ${LANG_ENGLISH} "Input method removal was not confirmed and the input method list could not be restored； uninstall stopped； the program, startup entry and user data are kept； run setup to repair FreeType before uninstalling"
 
+LangString FT_REMOVE_DATA_PROMPT ${LANG_SIMPCHINESE} "是否同时删除 FreeType 的设置、个人词库、学习记录、日志与缓存；选择「否」将保留这些数据，重装后可继续使用"
+LangString FT_REMOVE_DATA_PROMPT ${LANG_TRADCHINESE} "是否同時刪除 FreeType 的設定、個人詞庫、學習記錄、日誌與快取；選擇「否」將保留這些資料，重裝後可繼續使用"
+LangString FT_REMOVE_DATA_PROMPT ${LANG_ENGLISH} "Remove FreeType settings, custom dictionaries, learning data, logs, and cache； choose No to keep them for future reinstalls"
+
 ; 与已发布服务的 pipe::single_instance 使用同一个名字。保留一个句柄即可让
 ; 新旧服务的 CreateMutex 都看到 ERROR_ALREADY_EXISTS；不等待/占有互斥体，
 ; 避免等待仍在运行的服务退出。测试编译时覆盖名字，绝不占用用户的真实实例。
@@ -153,6 +157,9 @@ Function FreeTypeLaunchAfterInstall
     Quit
   ready:
   ; Recycle retired data only after the new service has loaded the standalone index.
+  IfFileExists "$PLUGINSDIR\third-party.json" run_cleanup 0
+  IfFileExists "$PLUGINSDIR\data.json" run_cleanup cleaned
+  run_cleanup:
   SetOutPath "$PLUGINSDIR"
   File /oname=cleanup-install.ps1 "${__FILEDIR__}\cleanup-install.ps1"
   System::Call 'Kernel32::SetEnvironmentVariable(t "FREETYPE_INSTALL_DIR", t "$INSTDIR")'
@@ -225,12 +232,14 @@ FunctionEnd
   unregistered:
   Delete "$PLUGINSDIR\freetype-unregister.ok"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "FreeType"
-  ; 卸载不留用户数据（和水杉输入法一样）：设置、导入的词库、学习记录、同步账号、日志和缓存。
-  ; 只在输入法已经停用并注销以后删；前面任何一步失败都会退出，数据原样保留。
+  ; 默认保留用户数据（交互弹窗默认选「否」，静默卸载 /S 同样保留）：设置、导入的词库、学习记录、同步账号、日志和缓存。
+  ; 只在输入法已经停用并注销以后询问；前面任何一步失败都会退出，数据原样保留。
   ; 覆盖安装和自动更新不经过卸载器，数据不受影响。
   ; 系统给不出用户目录时路径会变成盘符根下的 \FreeType，那种情况不删。
+  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "$(FT_REMOVE_DATA_PROMPT)" /SD IDNO IDNO keep_user_data
   StrCmp "$APPDATA" "" +2 0
     RMDir /r "${FREETYPE_USER_DATA}"
   StrCmp "$LOCALAPPDATA" "" +2 0
     RMDir /r "${FREETYPE_LOCAL_DATA}"
+  keep_user_data:
 !macroend

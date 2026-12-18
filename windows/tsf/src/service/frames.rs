@@ -239,6 +239,14 @@ pub(super) fn note_frame(state: &Rc<RefCell<State>>, frame: &Frame) {
     }
     s.busy = !s.predicting
         && (!frame.preedit.is_empty() || !frame.candidates.is_empty() || frame.title.is_some());
+    s.candidate_count = if s.predicting {
+        0
+    } else {
+        frame.candidates.len()
+    };
+    s.select_keys_shift = frame.select_keys_shift;
+    s.select_keys_ctrl = frame.select_keys_ctrl;
+    s.clear_composition_on_blur = frame.clear_composition_on_blur;
     drop(s);
     // The thread mouse hook exists only while the long-press trigger is enabled.
     if let Some(ms) = press {

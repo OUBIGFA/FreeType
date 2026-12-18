@@ -457,7 +457,9 @@ impl MemoryLexicon {
             let key: Vec<u8> = query
                 .iter()
                 .map(|q| match q {
-                    SyllableQuery::Jianpin { letter } => *letter,
+                    SyllableQuery::Jianpin { letter } => {
+                        crate::syllable::jianpin_first_letter(*letter)
+                    }
                     _ => unreachable!(),
                 })
                 .collect();

@@ -239,15 +239,27 @@ func (w *webdavStore) ensureDirs(parts []string) error {
 		if err != nil {
 			return fmt.Errorf("创建远端目录失败：%w", err)
 		}
-		// 201 建好了；405 已经有了
+		// 201 建好了；405 已经有了；部分服务端（如 nginx ngx_http_dav_module）对已存在目录返回 409，
+		// 用 PROPFIND Depth: 0 核实后再决定是否当作已存在，避免吞掉真正的上级目录缺失。
 		exists := resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusMethodNotAllowed ||
 			resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent
+		status := resp.StatusCode
 		// 同步根目录建不出来（有的服务端不让建，或上级目录不存在）先不报错：
 		// 它本来就在的话后面的请求照样能用，不在的话后面的请求会给出确切原因
-		if !exists && (i > 0 || resp.StatusCode == http.StatusUnauthorized) {
+		if !exists && (i > 0 || status == http.StatusUnauthorized) {
 			err = remoteError("创建远端目录", resp)
 		}
 		resp.Body.Close()
+		if !exists && i > 0 && status == http.StatusConflict {
+			probe, probeErr := w.do("PROPFIND", address, nil, 0, map[string]string{"Depth": "0"})
+			if probeErr == nil {
+				if probe.StatusCode == http.StatusOK || probe.StatusCode == http.StatusMultiStatus {
+					exists = true
+					err = nil
+				}
+				probe.Body.Close()
+			}
+		}
 		if err != nil {
 			return err
 		}

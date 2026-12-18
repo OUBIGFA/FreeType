@@ -37,15 +37,18 @@ type Config struct {
 	FontFace           string `json:"font_face"`
 	PreviousFontFace   string `json:"previous_font_face"`
 	// CandidateStyle 是选中候选的样式：pink blue green sogou custom。
-	CandidateStyle   string           `json:"candidate_style"`
-	CandidateSkin    CandidateSkin    `json:"candidate_skin"`
-	CandidateSpacing CandidateSpacing `json:"candidate_spacing"`
+	CandidateStyle     string           `json:"candidate_style"`
+	CandidateSkin      CandidateSkin    `json:"candidate_skin"`
+	FirstCandidateText string           `json:"first_candidate_text"`
+	FirstCandidateBg   string           `json:"first_candidate_bg"`
+	CandidateSpacing   CandidateSpacing `json:"candidate_spacing"`
 	// 品牌图标更新窗口、托盘和系统输入指示器；自定义 PNG 随设置保存。
 	BrandIcon              string `json:"brand_icon"`
 	CustomBrandIcon        string `json:"custom_brand_icon,omitempty"`
 	CandidateWheel         bool   `json:"candidate_wheel"`
 	InlinePreedit          string `json:"inline_preedit"`
 	CandidatePreedit       bool   `json:"candidate_preedit"`
+	ClearCompositionOnBlur bool   `json:"clear_composition_on_blur"`
 	SentenceEditor         bool   `json:"sentence_editor"`
 	SentenceEditorPosition string `json:"sentence_editor_position"`
 	PreeditSize            int    `json:"preedit_size"`
@@ -66,13 +69,15 @@ type Config struct {
 	RareChars         bool   `json:"rare_chars"`
 	Lexicon           string `json:"lexicon"`
 
-	ShiftToggle  string `json:"shift_toggle"`
-	PageKeys     int    `json:"page_keys"`
-	SelectKeys   string `json:"select_keys"`
-	PickChar     bool   `json:"pick_char"`
-	ArrowKeys    string `json:"arrow_keys"`
-	NumpadDot    bool   `json:"numpad_dot"`
-	NumpadDigits bool   `json:"numpad_digits"`
+	ShiftToggle     string `json:"shift_toggle"`
+	PageKeys        int    `json:"page_keys"`
+	SelectKeys      string `json:"select_keys"`
+	SelectKeysShift bool   `json:"select_keys_shift"`
+	SelectKeysCtrl  bool   `json:"select_keys_ctrl"`
+	PickChar        bool   `json:"pick_char"`
+	ArrowKeys       string `json:"arrow_keys"`
+	NumpadDot       bool   `json:"numpad_dot"`
+	NumpadDigits    bool   `json:"numpad_digits"`
 
 	FullwidthPunct       bool        `json:"fullwidth_punct"`
 	DigitHalfwidthPunct  bool        `json:"digit_halfwidth_punct"`

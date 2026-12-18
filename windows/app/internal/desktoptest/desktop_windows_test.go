@@ -66,3 +66,20 @@ func TestTemporaryDataWaitsForFileReleaseAndReportsTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestIsDescendantStopsOnParentCycles(t *testing.T) {
+	parents := map[uint32]uint32{
+		10: 20,
+		20: 30,
+		30: 10,
+		40: 40,
+		50: 100,
+		51: 50,
+	}
+	if isDescendant(parents, 10, 100) || isDescendant(parents, 40, 100) {
+		t.Fatal("cycles must not loop forever or match an unrelated root")
+	}
+	if !isDescendant(parents, 100, 100) || !isDescendant(parents, 51, 100) {
+		t.Fatal("root and its descendants must still match")
+	}
+}

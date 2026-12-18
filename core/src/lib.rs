@@ -239,10 +239,24 @@ pub struct Engine {
     learned_index: std::sync::Mutex<learned_recall::LearnedIndex>,
     /// 最近建过的完整音节图，见 [`Engine::full_input_graph`]。
     graph_memo: std::sync::Mutex<Vec<(GraphKey, SyllableGraph)>>,
+    /// 学习记录或上下文变化时递增，使退格前缀缓存立即失效。
+    query_generation: std::sync::atomic::AtomicU64,
+    /// 同组字周期内最近 64 个全拼输入的结果缓存（60 秒内退格直接命中，WowType #459）。
+    query_cache: std::sync::Mutex<Vec<QueryCacheEntry>>,
 }
 
 /// 决定一张完整音节图的全部输入：字母、纠错和补全开关、纠错种类、模糊音分组（关着时是 0）。
 type GraphKey = (crate::syllable::ParsedInput, bool, bool, u8, u32);
+
+struct QueryCacheEntry {
+    raw: String,
+    fingerprint: u64,
+    at_ms: u64,
+    candidates: Vec<Candidate>,
+}
+
+const QUERY_CACHE_CAP: usize = 64;
+const QUERY_CACHE_TTL_MS: u64 = 60_000;
 
 impl Engine {
     pub fn new(lexicon: Arc<dyn Lexicon>, lm: Arc<dyn LanguageModel>) -> Self {
@@ -278,7 +292,61 @@ impl Engine {
             lookup_memo: lexicon::LookupMemo::default(),
             learned_index: Default::default(),
             graph_memo: Default::default(),
+            query_generation: std::sync::atomic::AtomicU64::new(0),
+            query_cache: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    pub(crate) fn bump_query_generation(&self) {
+        self.query_generation
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn query_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let c = &self.config;
+        self.lexicon.generation().hash(&mut h);
+        self.query_generation
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .hash(&mut h);
+        c.max_candidates.hash(&mut h);
+        c.jianpin_fallback.hash(&mut h);
+        c.fuzzy.hash(&mut h);
+        c.fuzzy_groups.hash(&mut h);
+        c.fuzzy_penalty.to_bits().hash(&mut h);
+        c.fuzzy_fallback.hash(&mut h);
+        c.english_candidate.hash(&mut h);
+        c.traditional.hash(&mut h);
+        c.typo_correction.hash(&mut h);
+        c.typo_kinds.hash(&mut h);
+        c.prefix_candidates.hash(&mut h);
+        c.more_candidates.hash(&mut h);
+        c.long_word_completion.hash(&mut h);
+        c.nnlm_rerank.hash(&mut h);
+        c.mixed_english.hash(&mut h);
+        c.beam.beam_size.hash(&mut h);
+        c.beam.max_word_syllables.hash(&mut h);
+        c.beam.max_expansions_per_state.hash(&mut h);
+        c.beam.rare_ext_chars.hash(&mut h);
+        c.beam.histories_per_word.hash(&mut h);
+        (Arc::as_ptr(&self.ranker) as *const () as usize).hash(&mut h);
+        if let Ok(ctx) = self.context.read() {
+            ctx.hash(&mut h);
+        }
+        if let Ok(nnlm) = self.nnlm.read() {
+            nnlm.as_ref().map(|m| Arc::as_ptr(m) as usize).hash(&mut h);
+        }
+        if let Ok(conv) = self.converter.read() {
+            (Arc::as_ptr(&conv) as usize).hash(&mut h);
+        }
+        if let Ok(eng) = self.english.read() {
+            (Arc::as_ptr(&eng) as usize).hash(&mut h);
+        }
+        if let Ok(lat) = self.latin.read() {
+            (Arc::as_ptr(&lat) as usize).hash(&mut h);
+        }
+        h.finish()
     }
 
     /// 束搜索用的带缓存视图。缓存键含词库代数和视图参数（模糊音分组、惩罚），
@@ -381,6 +449,25 @@ impl Engine {
     pub fn try_input_at(&self, raw: &str, at_ms: u64) -> Result<Vec<Candidate>> {
         // 数字只在外壳开了「小键盘数字当正文」时才会进输入串
         let digits = raw.bytes().any(|b| b.is_ascii_digit());
+        let cacheable = !digits && !self.config.shuangpin && !raw.is_empty();
+        let fingerprint = if cacheable {
+            let fp = self.query_fingerprint();
+            if let Ok(cache) = self.query_cache.lock() {
+                if let Some(hit) = cache.iter().rev().find(|e| {
+                    e.raw == raw
+                        && e.fingerprint == fp
+                        && at_ms.abs_diff(e.at_ms) <= QUERY_CACHE_TTL_MS
+                }) {
+                    let result = hit.candidates.clone();
+                    drop(cache);
+                    self.record_last_words(&result);
+                    return Ok(result);
+                }
+            }
+            fp
+        } else {
+            0
+        };
         let mut result = if digits {
             self.digit_candidates(raw, at_ms)?
         } else if self.config.shuangpin {
@@ -398,9 +485,35 @@ impl Engine {
             self.add_english_prefix(raw, at_ms, &mut result);
         }
         self.promote_code_choices(raw, at_ms, &mut result);
+        self.record_last_words(&result);
+        // 自定义词里的 \n、\t 到这里才换成真的换行、制表符（词库是一行一条的 TSV）
+        for c in &mut result {
+            if c.text.contains('\\') {
+                c.text = unescape_custom(&c.text);
+            }
+        }
+        if cacheable {
+            if let Ok(mut cache) = self.query_cache.lock() {
+                if cache.last().is_some_and(|e| e.fingerprint != fingerprint) {
+                    cache.clear();
+                } else if cache.len() >= QUERY_CACHE_CAP {
+                    cache.remove(0);
+                }
+                cache.push(QueryCacheEntry {
+                    raw: raw.to_owned(),
+                    fingerprint,
+                    at_ms,
+                    candidates: result.clone(),
+                });
+            }
+        }
+        Ok(result)
+    }
+
+    fn record_last_words(&self, result: &[Candidate]) {
         if let Ok(mut last) = self.last_words.write() {
             last.clear();
-            for c in &result {
+            for c in result {
                 if !is_raw_candidate(c) {
                     let words: Vec<String> = c.words.iter().map(|w| w.text.clone()).collect();
                     if self.config.traditional {
@@ -410,13 +523,6 @@ impl Engine {
                 }
             }
         }
-        // 自定义词里的 \n、\t 到这里才换成真的换行、制表符（词库是一行一条的 TSV）
-        for c in &mut result {
-            if c.text.contains('\\') {
-                c.text = unescape_custom(&c.text);
-            }
-        }
-        Ok(result)
     }
 }
 

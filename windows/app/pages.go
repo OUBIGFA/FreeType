@@ -481,7 +481,7 @@ func (s *settings) candidatesPage(c *ui.Context) {
 		s.settingRow(c, "candidates/字号", func() {
 			size := float64(s.config.FontSize)
 			ui.Column(c).Children(func() {
-				if settingNumber(c, &size, 12, 36, 1).Label("字号").Width(120).Changed() {
+				if settingNumber(c, &size, 12, 72, 1).Label("字号").Width(120).Changed() {
 					s.config.FontSize = int(size)
 					changed = true
 				}
@@ -597,6 +597,49 @@ func (s *settings) candidatesPage(c *ui.Context) {
 				})
 			})
 		})
+		s.settingRow(c, "candidates/首候选颜色", func() {
+			p := colors(c)
+			ct := resolveCandidateTheme(s.config, c.Theme().Dark)
+			fallbackBg := ct.background
+			if ct.block {
+				fallbackBg = ct.accent
+			}
+			ui.Row(c).Wrap().AlignItems(ui.Center).Gap(space4).Children(func() {
+				for _, item := range []struct {
+					label    string
+					fallback ui.Color
+					field    *string
+				}{
+					{"文字", ct.accentText, &s.config.FirstCandidateText},
+					{"背景", fallbackBg, &s.config.FirstCandidateBg},
+				} {
+					col, custom := parseHexRGB(*item.field)
+					if !custom {
+						col = item.fallback
+					}
+					status := "跟随主题"
+					if custom {
+						status = strings.ToUpper(formatHexRGB(col))
+					}
+					ui.Row(c).AlignItems(ui.Center).Gap(space2).Children(func() {
+						ui.Column(c).Gap(0).Children(func() {
+							ui.Text(c, item.label).SingleLine()
+							ui.Text(c, status).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum").SingleLine()
+						})
+						if ui.ColorWell(c, &col).Label("首候选" + item.label).Changed() {
+							col.A = 255
+							*item.field = formatHexRGB(col)
+							colorChanged = true
+						}
+					})
+				}
+				if actionButton(c, "恢复默认").Disabled(s.config.FirstCandidateText == "" && s.config.FirstCandidateBg == "").Clicked() {
+					s.config.FirstCandidateText = ""
+					s.config.FirstCandidateBg = ""
+					changed = true
+				}
+			})
+		})
 		s.settingRow(c, "candidates/每页候选个数", func() {
 			size := fmt.Sprint(s.config.PageSize)
 			if settingSelect(c, &size, pageSizes).Label("每页候选个数").Width(120).Changed() {
@@ -624,6 +667,7 @@ func (s *settings) candidatesPage(c *ui.Context) {
 			changed = choose(c, "行内预编辑", []choice{{"segmented", "拼音分词"}, {"spaces", "空格分音节"}, {"raw", "原始按键"}, {"off", "不显示"}}, &s.config.InlinePreedit, 160) || changed
 		})
 		changed = s.settingSwitch(c, "candidates/候选窗预编辑", false, &s.config.CandidatePreedit) || changed
+		changed = s.settingSwitch(c, "candidates/失焦时清除未选词拼音", false, &s.config.ClearCompositionOnBlur) || changed
 		settingGroup(c, func() {
 			changed = s.settingSwitch(c, "candidates/整句编辑区", false, &s.config.SentenceEditor) || changed
 		}, s.config.SentenceEditor || s.showSetting("candidates/整句编辑区位置"), func() {
@@ -919,80 +963,95 @@ func (s *settings) candidatePreview(c *ui.Context) {
 				if s.config.CandidateFollow && s.previewCaretMoved {
 					ui.Column(c).Width(72).Shrink(0)
 				}
-				ui.ScrollHorizontal(c).MinWidth(0).Shrink(1).Padding(2, 2, scrollGutter, 2).Children(func() {
-					ui.Column(c).Gap(6).MaxWidthPercent(100).Children(func() {
-						if s.config.SentenceEditor && s.config.SentenceEditorPosition == "above" {
-							s.sentencePreview(c, family, face.Weight, size, ct)
-						}
-						popup := ui.Column(c).Padding(float32(spacing.WindowY), float32(spacing.WindowX)).Radius(previewWindowRadius).Background(popupBg).Border(1, popupBorder).
-							Label("候选预览窗口").AlignSelf(ui.Start).Shrink(0).Gap(4)
-						if s.config.Horizontal && !s.config.CandidateSingleLine {
-							popup.MaxWidth(460).Shrink(1)
-						}
-						if !c.Preferences().HighContrast {
-							alpha := float32(0.06)
-							if t.Dark {
-								alpha = 0.28
+				renderPreview := func() {
+					ui.ScrollHorizontal(c).MinWidth(0).Shrink(1).Padding(2, 2, scrollGutter, 2).Children(func() {
+						ui.Column(c).Gap(6).MaxWidthPercent(100).Children(func() {
+							if s.config.SentenceEditor && s.config.SentenceEditorPosition == "above" {
+								s.sentencePreview(c, family, face.Weight, size, ct)
 							}
-							popup.Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, alpha))
-						}
-						popup.Children(func() {
-							if s.config.CandidatePreedit {
-								preedit := "ni hao"
-								if s.config.Shuangpin && s.shuangpinExample != "" {
-									preedit = s.shuangpinExample
+							popup := ui.Column(c).Padding(float32(spacing.WindowY), float32(spacing.WindowX)).Radius(previewWindowRadius).Background(popupBg).Border(1, popupBorder).
+								Label("候选预览窗口").AlignSelf(ui.Start).Shrink(0).Gap(4)
+							if s.config.Horizontal && !s.config.CandidateSingleLine {
+								popup.MaxWidth(460).Shrink(1)
+							}
+							if !c.Preferences().HighContrast {
+								alpha := float32(0.06)
+								if t.Dark {
+									alpha = 0.28
 								}
-								preeditSize := size * 0.78
-								if s.config.PreeditSize > 0 {
-									preeditSize = textSize(c, float32(s.config.PreeditSize))
-								}
-								ui.Text(c, preedit).Font(family).FontWeight(face.Weight).FontSize(preeditSize).TextColor(mutedText).Padding(0, 4)
+								popup.Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, alpha))
 							}
-							list := ui.Row(c).Gap(2)
-							if !s.config.Horizontal {
-								list = ui.Column(c).Gap(0)
-							} else if !s.config.CandidateSingleLine {
-								list.Wrap().MaxWidth(440)
-							}
-							list.Children(func() {
-								defer func() {
-									// 和真的候选窗一样，最后是翻页箭头
-									ui.Row(c).Gap(4).Padding(float32(spacing.ItemY), float32(max(2, spacing.ItemX))).Children(func() {
-										ui.Text(c, "‹").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(mutedText)
-										ui.Text(c, "›").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(normalText)
-									})
-								}()
-								for i, w := range words {
-									item := ui.Row(c).Gap(4).Padding(float32(spacing.ItemY), float32(spacing.ItemX)).Radius(previewItemRadius).AlignItems(ui.Center).Shrink(0)
-									label, text := mutedText, normalText
-									if i == 0 {
-										if ct.block {
-											item.Background(ct.accent)
-										}
-										label, text = ct.accentText, ct.accentText
+							popup.Children(func() {
+								if s.config.CandidatePreedit {
+									preedit := "ni hao"
+									if s.config.Shuangpin && s.shuangpinExample != "" {
+										preedit = s.shuangpinExample
 									}
-									item.Children(func() {
-										ui.Text(c, fmt.Sprint((i+1)%10)).Font(family).FontWeight(face.Weight).FontSize(size * 0.78).TextColor(label)
-										ui.Text(c, w).Font(family).FontWeight(face.Weight).FontSize(size).TextColor(text)
-										if i == 0 && s.config.PinBadge != "off" {
-											switch s.config.PinBadge {
-											case "pushpin":
-												ui.Icon(c, pinBadgeIcon).FontSize(max(11, size*0.72)).TextColor(text).Label("固定排位图钉")
-											case "paperclip":
-												ui.Icon(c, paperclipBadgeIcon).FontSize(max(11, size*0.72)).TextColor(text).Label("固定排位回形针")
-											case "dot":
-												ui.Text(c, "•").FontSize(size * 0.65).TextColor(label)
+									preeditSize := size * 0.78
+									if s.config.PreeditSize > 0 {
+										preeditSize = textSize(c, float32(s.config.PreeditSize))
+									}
+									ui.Text(c, preedit).Font(family).FontWeight(face.Weight).FontSize(preeditSize).TextColor(mutedText).Padding(0, 4)
+								}
+								list := ui.Row(c).Gap(2)
+								if !s.config.Horizontal {
+									list = ui.Column(c).Gap(0)
+								} else if !s.config.CandidateSingleLine {
+									list.Wrap().MaxWidth(440)
+								}
+								list.Children(func() {
+									defer func() {
+										// 和真的候选窗一样，最后是翻页箭头
+										ui.Row(c).Gap(4).Padding(float32(spacing.ItemY), float32(max(2, spacing.ItemX))).Children(func() {
+											ui.Text(c, "‹").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(mutedText)
+											ui.Text(c, "›").Font(family).FontWeight(face.Weight).FontSize(size).TextColor(normalText)
+										})
+									}()
+									for i, w := range words {
+										item := ui.Row(c).Gap(4).Padding(float32(spacing.ItemY), float32(spacing.ItemX)).Radius(previewItemRadius).AlignItems(ui.Center).Shrink(0)
+										label, text := mutedText, normalText
+										if i == 0 {
+											if bg, ok := parseHexRGB(s.config.FirstCandidateBg); ok && !c.Preferences().HighContrast {
+												item.Background(bg)
+											} else if ct.block {
+												item.Background(ct.accent)
+											}
+											if fg, ok := parseHexRGB(s.config.FirstCandidateText); ok && !c.Preferences().HighContrast {
+												label, text = fg, fg
+											} else {
+												label, text = ct.accentText, ct.accentText
 											}
 										}
-									})
-								}
+										item.Children(func() {
+											ui.Text(c, fmt.Sprint((i+1)%10)).Font(family).FontWeight(face.Weight).FontSize(size * 0.78).TextColor(label)
+											ui.Text(c, w).Font(family).FontWeight(face.Weight).FontSize(size).TextColor(text)
+											if i == 0 && s.config.PinBadge != "off" {
+												switch s.config.PinBadge {
+												case "pushpin":
+													ui.Icon(c, pinBadgeIcon).FontSize(max(11, size*0.72)).TextColor(text).Label("固定排位图钉")
+												case "paperclip":
+													ui.Icon(c, paperclipBadgeIcon).FontSize(max(11, size*0.72)).TextColor(text).Label("固定排位回形针")
+												case "dot":
+													ui.Text(c, "•").FontSize(size * 0.65).TextColor(label)
+												}
+											}
+										})
+									}
+								})
 							})
+							if s.config.SentenceEditor && s.config.SentenceEditorPosition != "above" {
+								s.sentencePreview(c, family, face.Weight, size, ct)
+							}
 						})
-						if s.config.SentenceEditor && s.config.SentenceEditorPosition != "above" {
-							s.sentencePreview(c, family, face.Weight, size, ct)
-						}
 					})
-				})
+				}
+				if s.config.FontSize > 36 || (!s.config.Horizontal && s.config.FontSize*s.config.PageSize > 220) {
+					ui.Scroll(c).FillWidth().MaxHeight(mascotPreviewHeight).Padding(0, scrollGutter, 0, scrollGutter).Children(func() {
+						ui.Row(c).FillWidth().Justify(ui.Center).Children(renderPreview)
+					})
+				} else {
+					renderPreview()
+				}
 			})
 		})
 	})
@@ -1127,6 +1186,16 @@ func (s *settings) typingPage(c *ui.Context) {
 		})
 		s.settingRow(c, "typing/分号、引号选词", func() {
 			changed = choose(c, "分号、引号选词", selectKeys, &s.config.SelectKeys, 220) || changed
+		})
+		s.settingRow(c, "typing/Shift 或 Ctrl 选词", func() {
+			ui.Row(c).Wrap().Gap(space4).Children(func() {
+				if checkbox(c, &s.config.SelectKeysShift, "左右 Shift").Changed() {
+					changed = true
+				}
+				if checkbox(c, &s.config.SelectKeysCtrl, "左右 Ctrl").Changed() {
+					changed = true
+				}
+			})
 		})
 		s.settingRow(c, "typing/左右方向键", func() {
 			changed = choose(c, "左右方向键", arrowKeys, &s.config.ArrowKeys, 200) || changed

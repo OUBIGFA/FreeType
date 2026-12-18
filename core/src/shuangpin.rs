@@ -436,6 +436,10 @@ pub fn encode(scheme: Scheme, syllable: &str) -> Vec<[u8; 2]> {
     let Some((initial, final_)) = split(syllable) else {
         return out;
     };
+    // 小鹤的「嗯」照打 ng，与 neng 重码。
+    if scheme == Scheme::Xiaohe && (initial, final_) == ("", "ng") {
+        return vec![*b"ng"];
+    }
     let layout = scheme.layout();
     let keys = final_keys(layout, final_);
     let f = final_.as_bytes();

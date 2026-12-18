@@ -777,3 +777,77 @@ fn shift_click_keeps_the_emoji_panel_open_without_switching_mode() {
         assert!(text().starts_with(&chosen));
     });
 }
+
+#[test]
+fn shift_and_ctrl_select_second_and_third_candidates() {
+    for (vk, lparam, label) in [
+        (0x10usize, 0x2aisize << 16, "left shift"),
+        (0x11usize, 0isize, "left ctrl"),
+        (0x11usize, 1isize << 24, "right ctrl"),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            use_test_host(&state);
+            let mut config = state
+                .borrow_mut()
+                .client
+                .call(&Request::GetConfig)
+                .unwrap()
+                .config
+                .unwrap();
+            config.select_keys_shift = true;
+            config.select_keys_ctrl = true;
+            assert!(
+                state
+                    .borrow_mut()
+                    .client
+                    .call(&Request::SetConfig { config })
+                    .unwrap()
+                    .ok
+            );
+            let _keyboard = TestKeyboard::with_state([0; 256]);
+            for &ch in b"NI" {
+                let key = WPARAM(usize::from(ch));
+                assert!(keys
+                    .OnTestKeyDown(&editor.context, key, LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                assert!(keys
+                    .OnKeyDown(&editor.context, key, LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+            }
+            let start_mode = state.borrow().mode;
+            let count = state.borrow().candidate_count;
+            let target = if (vk == 0x11 && (lparam >> 24) & 1 != 0)
+                || (vk == 0x10 && ((lparam >> 16) & 0xff) == 0x36)
+            {
+                2
+            } else {
+                1
+            };
+            let _ = keys.OnTestKeyDown(&editor.context, WPARAM(vk), LPARAM(lparam));
+            let _ = keys.OnKeyDown(&editor.context, WPARAM(vk), LPARAM(lparam));
+            let _ = keys.OnTestKeyUp(&editor.context, WPARAM(vk), LPARAM(lparam));
+            let _ = keys.OnKeyUp(&editor.context, WPARAM(vk), LPARAM(lparam));
+            super::super::richedit_tests::pump();
+            assert_eq!(
+                state.borrow().mode,
+                start_mode,
+                "{label} must not toggle mode while composing"
+            );
+            if count > target {
+                assert!(
+                    !state.borrow().busy,
+                    "{label} should commit candidate {target}"
+                );
+                assert!(!editor.store.text.borrow().is_empty());
+            } else {
+                assert!(
+                    state.borrow().busy,
+                    "{label} should stay composing when index out of range"
+                );
+            }
+            apply(&state, Some(&editor.context), Frame::default(), true);
+        });
+    }
+}

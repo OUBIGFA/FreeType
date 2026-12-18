@@ -185,6 +185,7 @@ impl Engine {
 
     pub(crate) fn note_learning(&self, change: Change) {
         self.learning_journal.lock().unwrap().push(change);
+        self.bump_query_generation();
     }
 
     pub(crate) fn clear_learning_journal(&self) {
@@ -196,6 +197,7 @@ impl Engine {
             if *slot != word {
                 let before = std::mem::replace(&mut *slot, word.to_owned());
                 self.note_learning(Change::Last(before, word.to_owned()));
+                self.bump_query_generation();
             }
         }
     }
@@ -204,6 +206,7 @@ impl Engine {
     pub(crate) fn undo_learning(&self, start: u64, end: u64) -> bool {
         let changes = self.learning_journal.lock().unwrap().take(start, end);
         let mut changed = false;
+        self.bump_query_generation();
         for change in changes {
             changed |= match change {
                 Change::Boundary(key, before, after) => {
@@ -493,12 +496,24 @@ impl UserPairs {
         }
     }
 
+    /// `cur` 按 `pinyin` 输入时的搭配加分；只算同读音或尚未分读音的旧记录。
+    pub fn bonus_for(&self, prev: &str, cur: &str, pinyin: &str, at_ms: u64) -> f64 {
+        let Some(next) = self.map.get(prev) else {
+            return 0.0;
+        };
+        match entry_for_reading(next, cur, Some(pinyin)) {
+            Some(entry) => (PAIR_WEIGHT * (1.0 + decayed(entry, at_ms)).ln()).min(PAIR_BONUS_CAP),
+            None => 0.0,
+        }
+    }
+
     /// prev 后面学过的词（上屏联想按它们的热度加分）。
     pub fn after(&self, prev: &str) -> impl Iterator<Item = (&str, HistoryEntry)> {
-        self.map
-            .get(prev)
-            .into_iter()
-            .flat_map(|next| next.iter().map(|(cur, entry)| (cur.as_str(), *entry)))
+        self.map.get(prev).into_iter().flat_map(|next| {
+            next.iter()
+                .filter(|(cur, _)| !is_reading_key(cur))
+                .map(|(cur, entry)| (cur.as_str(), *entry))
+        })
     }
 
     /// 只去掉以 word 为后一项的记录（输入码 -> 词），返回去掉了几条。
@@ -515,7 +530,9 @@ impl UserPairs {
     pub fn remove_word(&mut self, word: &str) -> usize {
         let mut removed = self.map.remove(word).map_or(0, |next| next.len());
         for next in self.map.values_mut() {
-            removed += usize::from(next.remove(word).is_some());
+            let before = next.len();
+            next.retain(|cur, _| base_word(cur) != word);
+            removed += before - next.len();
         }
         self.map.retain(|_, next| !next.is_empty());
         removed
@@ -541,6 +558,65 @@ impl UserPairs {
     }
 }
 
+/// 若 `word` 为纯汉字（1–4 字）且 `pinyin` 为等长的完整小写全拼音节，返回规范读音串。
+pub(crate) fn normalize_reading(word: &str, pinyin: &str) -> Option<String> {
+    let char_count = word.chars().count();
+    if char_count == 0
+        || char_count > 4
+        || word.contains('|')
+        || !word.chars().all(crate::autospace::is_han)
+    {
+        return None;
+    }
+    let parts: Vec<&str> = pinyin
+        .split(|c: char| c.is_ascii_whitespace() || c == '\'')
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.len() != char_count
+        || parts.iter().any(|s| {
+            crate::syllable::is_abbrev_syllable(s) || !s.bytes().all(|b| b.is_ascii_lowercase())
+        })
+    {
+        return None;
+    }
+    Some(parts.join(" "))
+}
+
+pub(crate) fn reading_marker(word: &str) -> String {
+    format!("{word}|")
+}
+
+pub(crate) fn reading_key(word: &str, reading: &str) -> String {
+    format!("{word}|{reading}")
+}
+
+/// 判断是否为内部按读音隔离的键（`和|` 或 `和|he`）。
+pub(crate) fn is_reading_key(key: &str) -> bool {
+    key.contains('|')
+}
+
+/// 剥离按读音隔离的后缀，忘词时连带清理所有读音记录。
+pub(crate) fn base_word(key: &str) -> &str {
+    match key.split_once('|') {
+        Some((word, _)) => word,
+        None => key,
+    }
+}
+
+/// 按读音查询词或搭配的历史热度；若该词已存在读音标记，则只返回匹配读音的记录，避免多音字串位。
+pub(crate) fn entry_for_reading(
+    map: &HashMap<String, HistoryEntry>,
+    word: &str,
+    pinyin: Option<&str>,
+) -> Option<HistoryEntry> {
+    if let Some(reading) = pinyin.and_then(|p| normalize_reading(word, p)) {
+        if map.contains_key(&reading_marker(word)) {
+            return map.get(&reading_key(word, &reading)).copied();
+        }
+    }
+    map.get(word).copied()
+}
+
 /// 基础语言模型 + 用户学到的搭配。束搜索用它打分。
 ///
 /// `start` 是光标前最后一个词（上一次上屏的），句首的第一个词用它查搭配。
@@ -564,6 +640,22 @@ impl LanguageModel for LearnedLm<'_> {
             Some(prev) => base + self.pairs.bonus(prev, cur, self.at_ms),
             None => base,
         }
+    }
+
+    fn score_reading(&self, prev: Option<&str>, cur: &str, pinyin: &str) -> f64 {
+        let base = if prev.is_none() && self.mid_sentence {
+            0.0
+        } else {
+            self.base.score_reading(prev, cur, pinyin)
+        };
+        match prev.or(self.start) {
+            Some(prev) => base + self.pairs.bonus_for(prev, cur, pinyin, self.at_ms),
+            None => base,
+        }
+    }
+
+    fn is_mid_sentence(&self) -> bool {
+        self.mid_sentence || self.start.is_some()
     }
 
     fn has_bigram(&self, prev: &str, cur: &str) -> bool {

@@ -1720,6 +1720,7 @@ fn rendered_with_hover(view: View, scale: f32, hovered: Option<Hover>) -> (Layou
             wheel_delta: 0,
             painted_revision: 0,
             anchor: None,
+            overflow_start: None,
         };
         draw(dc, &data).unwrap();
         assert!(GdiFlush().as_bool());
@@ -2972,4 +2973,166 @@ fn voice_meter_hint_keeps_its_width_while_the_level_moves() {
         sizes[2].2 > sizes[0].2,
         "louder bars must be taller: {sizes:?}"
     );
+}
+
+#[test]
+fn vertical_overflow_caps_height_and_first_candidate_colors_override() {
+    let _desktop = PrivateDesktop::new();
+    let view = View {
+        preedit: "ni hao".into(),
+        candidates: (1..=8).map(|i| format!("词{i}")).collect(),
+        cursor: Some(0),
+        vertical: true,
+        font_size: 72,
+        font_family: "Microsoft YaHei".into(),
+        available_width: 1200,
+        available_height: 480,
+        first_candidate_bg: "#123456".into(),
+        first_candidate_text: "#fefefe".into(),
+        candidate_spacing: freetype_protocol::CandidateSpacing::default(),
+        ..View::default()
+    };
+    let (layout, pixels) = rendered(view.clone(), 1.0);
+    assert!(
+        layout.height <= 480,
+        "vertical overflow must stay inside available_height, got {}",
+        layout.height
+    );
+    assert!(layout.items.len() < 8);
+    assert!(layout.has_next_overflow);
+    let item0 = layout.items[0];
+    // DIB pixels are BGR: #123456 -> [0x56, 0x34, 0x12].
+    let actual = pixel_at(&layout, &pixels, item0.left + 4, item0.top + 4);
+    for (a, e) in actual.iter().zip([0x56, 0x34, 0x12].iter()) {
+        assert!(
+            (a - e).abs() <= 2,
+            "first candidate custom bg override: actual={actual:?} expected=[86, 52, 18]"
+        );
+    }
+    // Moving cursor onto a later candidate flips to its sub-page and hit-tests cleanly.
+    let target = layout.items.len();
+    let (paged, _) = rendered(
+        View {
+            cursor: Some(target),
+            ..view
+        },
+        1.0,
+    );
+    assert_eq!(paged.item_offset, target);
+    assert!(paged.has_prev_overflow);
+    assert!(paged.item_rect(target).is_some());
+
+    // Real private-desktop window: clicking › / ‹ flips local overflow sub-pages before
+    // requesting server paging, and clicking a sub-page candidate reports its global index.
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+    let instance = unsafe { GetModuleHandleW(None).unwrap().into() };
+    let window = CandidateWindow::new(instance).expect("create candidate window");
+    let clicks: Rc<RefCell<Vec<Click>>> = Rc::default();
+    let sink = clicks.clone();
+    set_click_handler(Some(Box::new(move |click| sink.borrow_mut().push(click))));
+    let frame = Frame {
+        preedit: "ni hao".into(),
+        candidates: (1..=10).map(|i| format!("词{i}")).collect(),
+        cursor: Some(0),
+        vertical: true,
+        font_size: 72,
+        font_family: "Microsoft YaHei".into(),
+        has_next: true,
+        candidate_wheel: true,
+        page_revision: 1,
+        first_candidate_bg: "#123456".into(),
+        first_candidate_text: "#fefefe".into(),
+        ..Frame::default()
+    };
+    window.update(&frame, Some(rect(120, 120, 2, 24)));
+    let data = data_of(window.hwnd).unwrap();
+    // Force a tight available_height so overflow triggers even on tall monitors.
+    data.view.available_height = 420;
+    let fonts = Fonts::styled(72.0 * data.scale, "Microsoft YaHei", "", 0.0, "", 0.0).unwrap();
+    data.layout = layout_with_overflow(&data.view, &fonts, data.scale, None).unwrap();
+    data.painted_revision = 1;
+    assert_eq!(data.layout.item_offset, 0);
+    assert!(data.layout.has_next_overflow);
+    let page_step = data.layout.overflow_page_size;
+    assert!(page_step > 0 && page_step < 10);
+
+    let click_rect = |r: RECT| {
+        let pt = LPARAM((((r.top + r.bottom) / 2) << 16 | ((r.left + r.right) / 2)) as isize);
+        unsafe {
+            SendMessageW(window.hwnd, WM_LBUTTONDOWN, Some(WPARAM(0)), Some(pt));
+            SendMessageW(window.hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(pt));
+        }
+    };
+
+    let next_arrow = data
+        .layout
+        .arrows
+        .iter()
+        .find(|(_, is_next, _)| *is_next)
+        .unwrap()
+        .0;
+    click_rect(next_arrow);
+    assert!(
+        clicks.borrow().is_empty(),
+        "clicking › during overflow must flip local sub-page without dispatching server Page"
+    );
+    let data = data_of(window.hwnd).unwrap();
+    assert_eq!(data.layout.item_offset, page_step);
+    assert!(data.layout.has_prev_overflow);
+
+    // Clicking the first visible row on sub-page 2 must select global index `page_step`.
+    click_rect(data.layout.items[0]);
+    assert!(matches!(
+        clicks.borrow_mut().pop(),
+        Some(Click::Candidate {
+            action: CandidateAction::Select { index },
+            ..
+        }) if index == page_step
+    ));
+
+    // Clicking ‹ returns to sub-page 0 locally without dispatching server Page.
+    let prev_arrow = data_of(window.hwnd)
+        .unwrap()
+        .layout
+        .arrows
+        .iter()
+        .find(|(_, is_next, _)| !*is_next)
+        .unwrap()
+        .0;
+    click_rect(prev_arrow);
+    assert!(clicks.borrow().is_empty());
+    assert_eq!(data_of(window.hwnd).unwrap().layout.item_offset, 0);
+
+    // Stepping past the last overflow sub-page finally dispatches server Page { next: true }.
+    while data_of(window.hwnd).unwrap().layout.has_next_overflow {
+        let arrow = data_of(window.hwnd)
+            .unwrap()
+            .layout
+            .arrows
+            .iter()
+            .find(|(_, is_next, _)| *is_next)
+            .unwrap()
+            .0;
+        click_rect(arrow);
+    }
+    assert!(clicks.borrow().is_empty());
+    let final_next = data_of(window.hwnd)
+        .unwrap()
+        .layout
+        .arrows
+        .iter()
+        .find(|(_, is_next, _)| *is_next)
+        .unwrap()
+        .0;
+    click_rect(final_next);
+    assert!(matches!(
+        clicks.borrow_mut().pop(),
+        Some(Click::Candidate {
+            action: CandidateAction::Page { next: true },
+            ..
+        })
+    ));
+
+    set_click_handler(None);
 }

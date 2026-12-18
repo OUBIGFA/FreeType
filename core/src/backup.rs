@@ -200,6 +200,7 @@ impl Engine {
         }
         if changed > 0 {
             self.clear_learning_journal();
+            self.bump_query_generation();
         }
         Ok(changed)
     }

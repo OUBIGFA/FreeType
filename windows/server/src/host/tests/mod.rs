@@ -60,6 +60,23 @@ fn press(host: &mut Host, sym: u32) -> Frame {
     key_with(host, 1, sym, 0)
 }
 
+fn press_with_before(host: &mut Host, sym: u32, before: &str) -> Frame {
+    let key = Key {
+        keysym: sym,
+        modifiers: 0,
+        test: false,
+    };
+    host.handle(
+        1,
+        Request::Key {
+            key,
+            before: Some(before.to_string()),
+        },
+    )
+    .frame
+    .unwrap()
+}
+
 fn typing(host: &mut Host, text: &str) -> Frame {
     let mut frame = Frame::default();
     for c in text.chars() {

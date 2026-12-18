@@ -98,25 +98,31 @@ impl Engine {
                     && !c.words.is_empty()
                     && c.words.iter().all(|w| w.known)
             });
-            if !self.config.jianpin_fallback || (any_known && full.has_unambiguous_exact_path()) {
+            if !self.config.jianpin_fallback
+                || (any_known && full.has_unambiguous_exact_path() && full.typed_in_full(false))
+            {
                 return Ok(full_found);
             }
         }
-        // 否则简拼（zg、jzm）、全拼混简拼（kyi、yongzwen）与全拼补全/纠错都试，按分数合并
+        // 否则简拼（zg、jzm、aq）、全拼混简拼（kyi、yongzwen）与全拼补全/纠错都试，按分数合并
         let mut merged: Vec<Candidate> = Vec::new();
         if self.config.jianpin_fallback {
-            // 图上能用“未知儿化 + 补全”走通，不等于词库能解释输入。仅当完整候选确有
-            // 不靠纠错的已知词时省掉混简拼查询，否则 shurf 会永远失去 shu+r+f 这条路。
+            // 图上能用“未知儿化 + 补全”或末尾两个单首字母（aq -> a'q）走通，不等于词库能解释输入。
             let completion_explains = full.has_path_without_erhua_or_typo()
+                && full.explained_by_pinyin(false)
                 && full_found.iter().any(|c| {
                     c.features.typo_count == 0.0
                         && !c.words.is_empty()
                         && c.words.iter().all(|w| w.known)
                 });
-            if let Some(jianpin) = abbrev_graph(&parsed, completion_explains) {
+            let consonants = parsed
+                .letters
+                .iter()
+                .all(|&b| crate::syllable::is_jianpin_letter(b));
+            for jianpin in abbrev_graphs(&parsed, completion_explains) {
                 let mut found = self.query_once(&jianpin, at_ms, fuzzy)?;
-                if jianpin.mode() == GraphMode::Mixed {
-                    // 混简拼里拿声母、单个字母兜底凑出来的（h e l l o -> "hello"）没有意义
+                if jianpin.mode() == GraphMode::Mixed || !consonants {
+                    // 混简拼或含元音首字母的简拼里拿未登录兜底凑出来的（h e l l o）没有意义
                     found.retain(|c| c.words.iter().all(|w| w.known));
                 }
                 merged.extend(found);
@@ -285,6 +291,16 @@ impl Engine {
         at_ms: u64,
         fuzzy: bool,
     ) -> Result<Vec<Candidate>> {
+        self.query_graph(graph, at_ms, fuzzy, true)
+    }
+
+    pub(super) fn query_graph(
+        &self,
+        graph: &SyllableGraph,
+        at_ms: u64,
+        fuzzy: bool,
+        use_nnlm: bool,
+    ) -> Result<Vec<Candidate>> {
         let mut paths = self.search_paths(graph, at_ms, fuzzy, &[])?;
         if paths.is_empty() {
             return Ok(Vec::new());
@@ -303,7 +319,11 @@ impl Engine {
             .map(|p| p.score)
             .fold(f64::NEG_INFINITY, f64::max);
 
-        let nnlm = self.nnlm_scores(&paths);
+        let nnlm = if use_nnlm {
+            self.nnlm_scores(&paths)
+        } else {
+            vec![0.0f32; paths.len()]
+        };
         let candidates: Vec<Candidate> = paths
             .into_iter()
             .zip(nnlm)
@@ -383,28 +403,45 @@ impl Engine {
         let mut order: Vec<usize> = (0..paths.len()).collect();
         order.sort_by(|&a, &b| paths[b].score.total_cmp(&paths[a].score));
         let preceding = self.context();
+        let syllables = paths
+            .first()
+            .map_or(0, |path| path.words.iter().map(|w| w.syllable_count).sum());
         // 无上文的短词保留词频排序，避免逐键跑神经模型。
-        if preceding.trim().is_empty()
-            && paths.first().is_none_or(|path| {
-                path.words
-                    .iter()
-                    .map(|word| word.syllable_count)
-                    .sum::<usize>()
-                    < 5
-            })
-        {
+        if preceding.trim().is_empty() && syllables < NNLM_MIN_SYLLABLES {
             return out;
         }
         let context = model.context_tokens(&preceding);
-        // 一个未收录的字只有共享的 <unk> 概率。它不提供这个字的上下文证据。
-        let scored: Vec<(usize, f64)> = order
-            .iter()
-            .take(limit)
-            .filter(|&&i| {
-                let mut chars = paths[i].text.chars();
-                !matches!((chars.next(), chars.next()), (Some(ch), None) if !model.knows(ch))
+        let picked: Vec<usize> = order.into_iter().take(limit).collect();
+        let texts: Vec<&str> = picked.iter().map(|&i| paths[i].text.as_str()).collect();
+        // 5 个音节以上的整句叠加「在这儿停下」概率（WowType #437）。
+        let model_scores: Vec<f64> = if syllables >= NNLM_MIN_SYLLABLES {
+            model
+                .score_many_end(&context, &texts)
+                .into_iter()
+                .map(|(s, stop)| s + stop)
+                .collect()
+        } else {
+            model.score_many(&context, &texts)
+        };
+        // 词表外单字单独成词时按未登录字份额补偿，避免冷僻字独占 <unk> 概率（WowType #450）。
+        let unknown_single_chars = |path: &BeamPath| -> usize {
+            path.words
+                .iter()
+                .filter(|w| {
+                    let mut chars = w.text.chars();
+                    matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_whitespace() && !model.knows(c))
+                })
+                .count()
+        };
+        let scored: Vec<(usize, f64)> = picked
+            .into_iter()
+            .zip(model_scores)
+            .map(|(i, s)| {
+                (
+                    i,
+                    s + NNLM_UNKNOWN_CHAR * unknown_single_chars(&paths[i]) as f64,
+                )
             })
-            .map(|&i| (i, model.score(&context, &paths[i].text)))
             .collect();
         if scored.is_empty() {
             return out;
@@ -461,7 +498,10 @@ impl Engine {
         let mid_sentence = !self.context().trim().is_empty();
         let score = if single_word && !mid_sentence {
             let start = self.lm.score(None, &path.words[0].text);
-            path.score - self.config.beam.lm_weight * start + rank_score
+            // 拆开重算避免总分先加再减留下浮点尾数误差（WowType #446）。
+            let lm_weight = self.config.beam.lm_weight;
+            let penalty = lm_weight * path.lm_score - path.lexical_cost - path.score;
+            lm_weight * (path.lm_score - start) - path.lexical_cost - penalty + rank_score
         } else {
             path.score + rank_score
         };
@@ -496,16 +536,15 @@ impl Engine {
             .read()
             .ok()
             .map(|history| {
-                let exact = history
-                    .get(&path.text)
-                    .map(|e| crate::learn::decayed(*e, at_ms))
+                let exact = learn::entry_for_reading(&history, &path.text, Some(&path.pinyin))
+                    .map(|e| crate::learn::decayed(e, at_ms))
                     .unwrap_or(0.0);
                 let tail = path
                     .words
                     .last()
                     .filter(|w| path.words.len() >= 2 && w.text.chars().count() >= 2)
-                    .and_then(|w| history.get(&w.text))
-                    .map(|e| crate::learn::decayed(*e, at_ms))
+                    .and_then(|w| learn::entry_for_reading(&history, &w.text, Some(&w.pinyin)))
+                    .map(|e| crate::learn::decayed(e, at_ms))
                     .unwrap_or(0.0);
                 ((1.0 + exact + 0.5 * tail).ln() as f32, exact as f32)
             })
@@ -516,12 +555,11 @@ impl Engine {
             .read()
             .ok()
             .map(|history| {
-                let exact = history.get(&path.text).copied();
+                let exact = learn::entry_for_reading(&history, &path.text, Some(&path.pinyin));
                 let tail = path
                     .words
                     .last()
-                    .and_then(|w| history.get(&w.text))
-                    .copied();
+                    .and_then(|w| learn::entry_for_reading(&history, &w.text, Some(&w.pinyin)));
                 let merged = match (exact, tail) {
                     (Some(a), Some(b)) if b.count > a.count => b,
                     (Some(a), _) => a,

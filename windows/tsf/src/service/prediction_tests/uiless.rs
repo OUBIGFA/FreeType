@@ -512,3 +512,40 @@ fn comless_uiless_host_activates_and_types_without_com_initialization() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn uiless_page_change_clears_pending_action() {
+    with_candidate_host(false, true, |editor, state, keys, host| {
+        type_keys(editor, &keys, b"CESHI");
+        let element = host.element.borrow().clone().unwrap();
+        let behavior: ITfCandidateListUIElementBehavior = element.cast().unwrap();
+        let first_rev = shown_revision(&state);
+        assert_ne!(first_rev, 0);
+        // Queue a pending action on the first revision without pumping messages yet.
+        unsafe {
+            behavior.SetSelection(0).unwrap();
+            behavior.Finalize().unwrap();
+        }
+        // Advancing the page revision must drop the stale pending action so a new
+        // action on the updated page does not fail with E_FAIL.
+        show_window(
+            &state,
+            &Frame {
+                preedit: "ce shi".into(),
+                candidates: vec!["测试".into(), "侧室".into()],
+                page_revision: first_rev + 1,
+                host_candidate_ui: true,
+                ..Frame::default()
+            },
+        );
+        let result = unsafe {
+            behavior.SetSelection(0).unwrap();
+            behavior.Finalize()
+        };
+        assert!(
+            result.is_ok(),
+            "new page action must not be blocked by stale pending: {result:?}"
+        );
+        super::super::richedit_tests::pump();
+    });
+}

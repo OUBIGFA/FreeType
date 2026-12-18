@@ -658,3 +658,52 @@ fn password_scope_survives_read_lock_failure_but_not_a_different_editor() {
         });
     }
 }
+
+#[test]
+fn clear_composition_on_blur_only_when_enabled() {
+    for enabled in [false, true] {
+        in_editor(|editor, state, sink| unsafe {
+            use_test_host(&state);
+            let mut config = state
+                .borrow_mut()
+                .client
+                .call(&Request::GetConfig)
+                .unwrap()
+                .config
+                .unwrap();
+            config.clear_composition_on_blur = enabled;
+            assert!(
+                state
+                    .borrow_mut()
+                    .client
+                    .call(&Request::SetConfig { config })
+                    .unwrap()
+                    .ok
+            );
+            let _keyboard = TestKeyboard::with_state([0; 256]);
+            for &ch in b"NI" {
+                let vk = WPARAM(usize::from(ch));
+                assert!(sink
+                    .OnTestKeyDown(&editor.context, vk, LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                assert!(sink
+                    .OnKeyDown(&editor.context, vk, LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+            }
+            assert!(state.borrow().composition.is_some());
+            assert!(!editor.store.text.borrow().is_empty());
+            on_focus(&state, None);
+            super::super::richedit_tests::pump();
+            if enabled {
+                assert!(state.borrow().composition.is_none());
+                assert!(!state.borrow().busy);
+                assert!(editor.store.text.borrow().is_empty());
+            } else {
+                assert!(state.borrow().composition.is_some());
+                assert!(!editor.store.text.borrow().is_empty());
+            }
+        });
+    }
+}

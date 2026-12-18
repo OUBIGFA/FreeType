@@ -131,6 +131,11 @@ impl ITfThreadFocusSink_Impl for TextService_Impl {
             service.focus_notice.system_panel |= panel;
             service.focus_notice.cancel();
             service.pairs.clear();
+            service.shift.cancel();
+            service.ctrl.cancel();
+        }
+        if !panel {
+            clear_composition_if_configured(&self.state);
         }
         candidate_ui::end(&self.state);
         with_window(&self.state, |window| window.hide());

@@ -85,6 +85,8 @@ impl Host {
         frame.theme_mode = self.config.theme_mode.clone();
         frame.candidate_skin =
             (self.config.candidate_style == "custom").then(|| self.config.candidate_skin.clone());
+        frame.first_candidate_text = self.config.first_candidate_text.clone();
+        frame.first_candidate_bg = self.config.first_candidate_bg.clone();
         frame.candidate_wheel = self.config.candidate_wheel;
         frame.hide_candidate_preedit = !self.config.candidate_preedit;
         frame.sentence_editor_above = self.config.sentence_editor_position == "above";
@@ -97,6 +99,9 @@ impl Host {
         frame.vertical = !frame.annotations.is_empty() || !self.config.horizontal;
         frame.hint_position = self.config.hint_position.clone();
         frame.want_before = self.config.autospace;
+        frame.select_keys_shift = self.config.select_keys_shift;
+        frame.select_keys_ctrl = self.config.select_keys_ctrl;
+        frame.clear_composition_on_blur = self.config.clear_composition_on_blur;
         // The TSF client installs its thread mouse hook only while this is set.
         frame.voice_press_ms = if self.config.voice_enabled && self.config.voice_mouse_hold {
             self.config.voice_mouse_hold_ms

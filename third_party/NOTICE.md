@@ -47,6 +47,8 @@ FreeType 复用其 Rust 引擎、C ABI 和行为测试，并增加 Windows 服�
 
 输入统计另外直接移植 WowType 修订 `bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5` 的 `settings/wowtype-config`：指标计算、六项概览、六行实体键盘、相对热度、趋势、类型与候选分类页面。FreeType 改用 Go/mygo 原生控件和图表、Windows 扫描码及现有日统计数据；保留今日时段、年度记录和明细，不展示尚未采集的模式与方案分布。该修订同样提供 MIT 或 Apache-2.0，选择 Apache-2.0；`third-party/ui/wowtype-keyboard@<修订>/` 保留许可全文、原始 README 和修改声明；未修改源码节选放入独立来源包。
 
+2026-12-18 另外择要移植 WowType `pre-release` 修订 `5e9eb28f0a1129503b1f97c4e7f5dbf5e9798c7b` 的核心排序、多音字读音隔离学习、简拼尾声母与元音首字、大写英文排序、小鹤 `ng`、数字标点退格重打、WTNN v2 半精度 NNLM 与查询缓存改进（`MIT OR Apache-2.0`，选择 Apache-2.0），并保留 FreeType 既有输入边界与文件校验；其余 Windows 交互项（WebDAV `MKCOL` 409 探测、TSF 无界面候选竞态修复、左右 Shift/Ctrl 选词、卸载默认保留数据、失焦清除未选词拼音、词库多选导入、候选字号上限 72 与首候选颜色）均独立实现，未复制任何 GPL-3.0 代码或数据。
+
 ### Rust 与 Go 模块
 
 - Rust 包由 `Cargo.lock` 固定；许可原文位于 `third-party/rust/<包名>@<版本>/`。包含 `windows` 系列绑定、Serde 和 Unicode 相关组件等。MIT、Apache、Unicode 等声明分别保留，不统一改写成一种许可。

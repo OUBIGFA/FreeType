@@ -837,3 +837,18 @@ func TestImportsKeepIndependentPageResults(t *testing.T) {
 		}
 	}
 }
+
+func TestImportDictionaryMultipleFiles(t *testing.T) {
+	s, b := newTestSettings()
+	s.openFiles = func(string) []string { return []string{"alpha.txt", "beta.dict.yaml"} }
+	s.importDictionary()
+	if len(b.dicts) != 2 || b.dicts[0].Name != "alpha" || b.dicts[1].Name != "beta" {
+		t.Fatalf("应依次导入两个词库：%+v", b.dicts)
+	}
+	if !strings.Contains(s.dictionaryReport.message, "2 个词库") || !strings.Contains(s.dictionaryReport.message, "4 条") {
+		t.Fatalf("汇总文案不对：%q", s.dictionaryReport.message)
+	}
+	if len(s.dictionaryReport.errors) != 2 {
+		t.Fatalf("应汇总两个文件的行错误：%v", s.dictionaryReport.errors)
+	}
+}

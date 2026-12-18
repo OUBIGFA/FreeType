@@ -5,8 +5,8 @@
 //! 会禁止跨过该位置的边；儿化边会消耗掉尾部的 r，并把音节标记为儿化。
 
 use crate::syllable::{
-    is_jianpin_letter, jianpin_digraph, parse, ParsedInput, Syllable, SyllableQuery,
-    MAX_SYLLABLE_LEN,
+    has_vowel, is_jianpin_letter, jianpin_digraph, jianpin_vowel, parse, ParsedInput, Syllable,
+    SyllableQuery, MAX_SYLLABLE_LEN, SYLLABLES,
 };
 
 /// 建图模式。
@@ -113,7 +113,7 @@ impl Edge {
         matches!(self.kind, EdgeKind::Jianpin { .. })
     }
 
-    /// 供日志/未知词兜底使用的文本。
+    /// 供日志/未知词兜底使用的文本：打的字母（只打了首字母的 a、o、e 在查询里是大写，这里照样小写）。
     pub fn display(&self) -> String {
         let mut queries = Vec::with_capacity(2);
         self.push_queries(&mut queries);
@@ -122,6 +122,7 @@ impl Edge {
             .map(SyllableQuery::display)
             .collect::<Vec<_>>()
             .join("")
+            .to_ascii_lowercase()
     }
 
     pub fn syllable_count(&self) -> usize {
@@ -170,7 +171,8 @@ impl SyllableGraph {
             build_full_edges(input, options.allow_erhua, &mut edges);
         }
         if matches!(options.mode, GraphMode::Jianpin | GraphMode::Mixed) {
-            build_jianpin_edges(input, &mut edges);
+            let mixed = options.mode == GraphMode::Mixed;
+            build_jianpin_edges(input, mixed, &mut edges);
         }
         if options.typo && kinds != 0 && matches!(options.mode, GraphMode::Full | GraphMode::Mixed)
         {
@@ -248,10 +250,133 @@ impl SyllableGraph {
         self.has_path(|e| !e.typo && e.completion == 0 && !e.conflicts_with_abbreviation())
     }
 
+    /// 前面照着全拼打全、末尾几个字母各当一个字的首字母的那张图（`GraphMode::Mixed`）。
+    ///
+    /// 用于补回被全拼吞掉末尾首字母的常用词（`xinxiaq` 信息安全、`shejifa` 设计方案、`shipaq` 食品安全）。
+    pub fn tail_initials(input: &ParsedInput) -> Option<Self> {
+        const TAIL_WORD_MAX_SYLLABLES: usize = 8;
+        let n = input.len();
+        if n < 3 {
+            return None;
+        }
+        let letters = &input.letters;
+        let initial = |b: u8| is_jianpin_letter(b) || jianpin_vowel(b).is_some();
+        let tail = letters
+            .iter()
+            .rposition(|&b| !initial(b))
+            .map_or(1, |i| i + 1);
+        let head = n - 2;
+        if tail > head {
+            return None;
+        }
+        let mut edges = vec![Vec::new(); n + 1];
+        build_full_edges(input, false, &mut edges);
+        for from in &mut edges {
+            from.retain(|e| {
+                e.end <= head
+                    && matches!(e.kind, EdgeKind::Full { syllable, .. } if has_vowel(syllable.text))
+            });
+        }
+        for (pos, &letter) in letters.iter().enumerate().skip(tail) {
+            let code = jianpin_vowel(letter).unwrap_or(letter);
+            add_edge(
+                &mut edges,
+                Edge {
+                    start: pos,
+                    end: pos + 1,
+                    kind: EdgeKind::Jianpin { letter: code },
+                    typo: false,
+                    swap: false,
+                    completion: 0,
+                },
+            );
+        }
+        let mut fewest = vec![usize::MAX; n + 1];
+        fewest[0] = 0;
+        for pos in 0..n {
+            if fewest[pos] < usize::MAX {
+                for e in &edges[pos] {
+                    fewest[e.end] = fewest[e.end].min(fewest[pos] + 1);
+                }
+            }
+        }
+        if fewest[n] > TAIL_WORD_MAX_SYLLABLES {
+            return None;
+        }
+        Some(Self {
+            input: input.clone(),
+            edges,
+            mode: GraphMode::Mixed,
+        })
+    }
+
+    /// `[start, end)` 全当首字母时，有几处 a、o、e 与前一个字母本来能拼成合法两字母音节（如 `zmeb` 的 `me`）。
+    pub fn split_syllables(&self, start: usize, end: usize) -> usize {
+        let letters = &self.input.letters;
+        (start.max(1)..end)
+            .filter(|&p| jianpin_vowel(letters[p]).is_some())
+            .filter(|&p| !self.input.forced_between(p - 1, p + 1))
+            .filter(|&p| syllable_of(&letters[p - 1..=p]).is_some())
+            .count()
+    }
+
+    /// 整串是照着全拼打全了的，不用再试简拼：不靠纠错、补全走得完，且不全是单字母音节（`oe` 可为「偶尔」）。
+    pub fn typed_in_full(&self, medial_erhua: bool) -> bool {
+        self.readings(true, medial_erhua) & 0b111_011 != 0
+    }
+
+    /// 全拼加上最后一个没打完的音节（补全）说得通，且末尾不是两个以上单独的首字母（`aq` 可为「安全」）。
+    pub fn explained_by_pinyin(&self, medial_erhua: bool) -> bool {
+        self.readings(false, medial_erhua) & 0b011_011 != 0
+    }
+
+    /// 不靠纠错边从头走到尾的读法位掩码 `tail + 3 * solid`。
+    fn readings(&self, exact: bool, medial_erhua: bool) -> u8 {
+        let n = self.input.len();
+        let letters = &self.input.letters;
+        let plausible = |e: &Edge| match e.kind {
+            EdgeKind::Full { syllable, erhua } => {
+                let typed_r = erhua && letters.get(e.end - 1) == Some(&b'r');
+                has_vowel(syllable.text)
+                    && !(typed_r && e.end - e.start == 2)
+                    && (medial_erhua || !typed_r || e.end == n)
+            }
+            _ => true,
+        };
+        let one_initial = |e: &Edge| match letters[e.start..e.end] {
+            [_] => true,
+            [a, b] => jianpin_digraph(a, b).is_some(),
+            _ => false,
+        };
+        let mut seen = vec![0u8; n + 1];
+        seen[0] = 1;
+        for pos in 0..n {
+            let here = seen[pos];
+            if here == 0 {
+                continue;
+            }
+            for e in &self.edges[pos] {
+                if e.typo || (exact && e.completion > 0) || !plausible(e) {
+                    continue;
+                }
+                for kind in (0..6u8).filter(|k| here & (1 << k) != 0) {
+                    let (tail, solid) = (kind % 3, kind / 3);
+                    let next = if one_initial(e) {
+                        (tail + 1).min(2) + 3 * solid
+                    } else {
+                        3
+                    };
+                    seen[e.end] |= 1 << next;
+                }
+            }
+        }
+        seen[n]
+    }
+
     /// Prefix and later-page queries need both readings too: replacing the full
     /// graph would lose exact entries that were outside the first search beam.
     pub(crate) fn with_abbreviations(mut self) -> Self {
-        build_jianpin_edges(&self.input, &mut self.edges);
+        build_jianpin_edges(&self.input, true, &mut self.edges);
         self.mode = GraphMode::Mixed;
         self
     }
@@ -355,12 +480,23 @@ fn build_completion_edges(input: &ParsedInput, edges: &mut [Vec<Edge>]) {
             continue;
         }
         let tail = &input.letters[start..n];
+        // 只打了声母（`shic` 的 c、`yiy` 的 y）时，补全最多按缺 2 个字母扣分。
+        let initial_only = match tail {
+            [b] => is_jianpin_letter(*b),
+            [a, b] => jianpin_digraph(*a, *b).is_some(),
+            _ => false,
+        };
         for text in crate::syllable::SYLLABLES {
             let bytes = text.as_bytes();
             if bytes.len() > tail.len() && bytes.starts_with(tail) {
                 if let Some(syllable) = Syllable::from_text(text) {
                     let mut edge = full_edge(start, n, syllable, false);
-                    edge.completion = (bytes.len() - tail.len()) as u8;
+                    let missing = bytes.len() - tail.len();
+                    edge.completion = if initial_only {
+                        missing.min(2)
+                    } else {
+                        missing
+                    } as u8;
                     add_edge(edges, edge);
                 }
             }
@@ -579,7 +715,7 @@ fn build_full_edges(input: &ParsedInput, allow_erhua: bool, edges: &mut [Vec<Edg
     }
 }
 
-fn build_jianpin_edges(input: &ParsedInput, edges: &mut [Vec<Edge>]) {
+fn build_jianpin_edges(input: &ParsedInput, mixed: bool, edges: &mut [Vec<Edge>]) {
     for (pos, &letter) in input.letters.iter().enumerate() {
         // zh/ch/sh 也可以只打声母：zhch -> 支持（z h 拆开的那条路照样保留）
         if let Some(&next) = input.letters.get(pos + 1) {
@@ -599,7 +735,10 @@ fn build_jianpin_edges(input: &ParsedInput, edges: &mut [Vec<Edge>]) {
                 }
             }
         }
-        if is_jianpin_letter(letter) {
+        let vowel =
+            jianpin_vowel(letter).filter(|_| !mixed || vowel_starts_syllable(input, edges, pos));
+        let consonant = is_jianpin_letter(letter).then_some(letter);
+        if let Some(letter) = vowel.or(consonant) {
             add_edge(
                 edges,
                 Edge {
@@ -613,6 +752,21 @@ fn build_jianpin_edges(input: &ParsedInput, edges: &mut [Vec<Edge>]) {
             );
         }
     }
+}
+
+/// 全拼混简拼里，`pos` 上的 a、o、e 能不能是下一个字的首字母：在开头、隔音符后、
+/// 和前一个字母拼不成音节，或前一个音节正好打全。
+fn vowel_starts_syllable(input: &ParsedInput, edges: &[Vec<Edge>], pos: usize) -> bool {
+    let Some(before) = pos.checked_sub(1) else {
+        return true;
+    };
+    let pair = [input.letters[before], input.letters[pos]];
+    input.forced_between(before, pos + 1)
+        || !SYLLABLES.iter().any(|s| s.as_bytes().starts_with(&pair))
+        || edges[pos.saturating_sub(MAX_SYLLABLE_LEN + 1)..pos]
+            .iter()
+            .flatten()
+            .any(|e| e.end == pos && matches!(e.kind, EdgeKind::Full { .. }))
 }
 
 #[cfg(test)]
@@ -695,8 +849,11 @@ mod tests {
 
     #[test]
     fn jianpin_rejects_non_initial() {
-        let g = graph("za", GraphMode::Jianpin);
-        assert!(!g.has_complete_path(), "a 不能作简拼首字母");
+        for bad in ["zi", "zu", "zv"] {
+            let g = graph(bad, GraphMode::Jianpin);
+            assert!(!g.has_complete_path(), "{bad} 不应作为纯简拼");
+        }
+        assert!(graph("aq", GraphMode::Jianpin).has_complete_path());
     }
 
     #[test]

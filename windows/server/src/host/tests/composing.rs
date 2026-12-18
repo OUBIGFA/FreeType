@@ -300,6 +300,32 @@ fn digit_punctuation_options_and_exceptions() {
 }
 
 #[test]
+fn numeric_halfwidth_punct_retyped_after_backspace_becomes_fullwidth() {
+    let mut host = host("punct-retype");
+    press(&mut host, '1' as u32);
+    assert_eq!(press(&mut host, ',' as u32).commit.as_deref(), Some(","));
+    press_with_before(&mut host, freetype_protocol::keysym::BACKSPACE, "1,");
+    assert_eq!(
+        press_with_before(&mut host, ',' as u32, "1")
+            .commit
+            .as_deref(),
+        Some("，"),
+        "紧接退格后重打同一标点应输出中文全角"
+    );
+    // 换成别的标点或中间按了其他键不触发
+    press(&mut host, '2' as u32);
+    assert_eq!(press(&mut host, '.' as u32).commit.as_deref(), Some("."));
+    press_with_before(&mut host, freetype_protocol::keysym::BACKSPACE, "2.");
+    assert_eq!(
+        press_with_before(&mut host, ',' as u32, "2")
+            .commit
+            .as_deref(),
+        Some(",")
+    );
+    cleanup(&host);
+}
+
+#[test]
 fn corner_quotes_replace_curved_double_quotes() {
     let mut host = host("corner-quotes");
     configure(&mut host, |c| c.corner_quotes = true);

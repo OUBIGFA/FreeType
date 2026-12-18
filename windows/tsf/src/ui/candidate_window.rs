@@ -45,9 +45,12 @@ impl CandidateWindow {
             wrap: frame.wrap_candidates,
             wrap_width: 0,
             available_width: 0,
+            available_height: 0,
             candidate_style: frame.candidate_style.clone(),
             theme_mode: frame.theme_mode.clone(),
             candidate_skin: frame.candidate_skin.clone(),
+            first_candidate_text: frame.first_candidate_text.clone(),
+            first_candidate_bg: frame.first_candidate_bg.clone(),
             candidate_spacing: frame.candidate_spacing,
             vertical: frame.vertical,
             panel: frame.panel,
@@ -160,9 +163,13 @@ impl CandidateWindow {
             let scale = dpi as f32 / 96.0;
             let work = work_area(caret.left, caret.bottom);
             view.available_width = work.right - work.left;
+            view.available_height = work.bottom - work.top;
             if view.wrap {
                 view.wrap_width = work.right - work.left;
             }
+            let existing_overflow = data_of(self.hwnd)
+                .filter(|data| visible && data.view == view)
+                .and_then(|data| data.overflow_start);
             let result = Fonts::styled(
                 view.font_size.max(12) as f32 * scale,
                 &view.font_family,
@@ -171,7 +178,7 @@ impl CandidateWindow {
                 &view.font_fallbacks,
                 0.0,
             )
-            .and_then(|fonts| layout(&view, &fonts, scale));
+            .and_then(|fonts| layout_with_overflow(&view, &fonts, scale, existing_overflow));
             let layout = match result {
                 Ok(layout) => layout,
                 Err(error) => {
@@ -215,6 +222,9 @@ impl CandidateWindow {
                     if data.view.revision != view.revision {
                         data.pressed = None;
                         data.painted_revision = 0;
+                    }
+                    if data.view != view {
+                        data.overflow_start = None;
                     }
                     data.view = view;
                     data.layout = layout;

@@ -16,6 +16,16 @@ pub trait LanguageModel: Send + Sync {
     /// 返回 ln P(cur | prev)。prev 为 None 表示句首。
     fn score(&self, prev: Option<&str>, cur: &str) -> f64;
 
+    /// 同 [`LanguageModel::score`]，但附带 `cur` 的读音（音节以空格隔开），供按读音隔离的学到搭配使用。
+    fn score_reading(&self, prev: Option<&str>, cur: &str, _pinyin: &str) -> f64 {
+        self.score(prev, cur)
+    }
+
+    /// 是否处于有上文（非句首）或带学到起始搭配的上下文中。
+    fn is_mid_sentence(&self) -> bool {
+        false
+    }
+
     /// 是否存在「显式」的二元组。上下文打分只认这个，
     /// 避免回退到一元概率时用错分布（例如从二元计数反推的一元）。
     fn has_bigram(&self, _prev: &str, _cur: &str) -> bool {

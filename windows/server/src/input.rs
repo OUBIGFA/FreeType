@@ -109,6 +109,10 @@ pub struct ClientState {
     pub tool: Option<Tool>,
     pub raw: Option<Raw>,
     pending_symbol: Option<(u32, Instant)>,
+    /// 刚因数字后规则而按半角上屏的 ASCII 标点（立即退格并重打时改出中文全角）。
+    numeric_halfwidth: Option<char>,
+    /// 刚刚被退格删掉的数字后半角标点；下一次紧接重打同一个标点时输出全角。
+    halfwidth_undone: Option<char>,
     pub lookup: Option<LookupMode>,
     /// 上屏联想：刚上屏的词后面常接的词，候选窗正显示着。
     ///
@@ -244,6 +248,8 @@ impl ClientState {
             tool: None,
             raw: None,
             pending_symbol: None,
+            numeric_halfwidth: None,
+            halfwidth_undone: None,
             lookup: None,
             predict: None,
             predict_cursor: 0,
@@ -445,6 +451,8 @@ impl ClientState {
     /// 关掉面板和邮箱补全，清空编辑区。
     pub fn clear(&mut self) {
         self.pending_symbol = None;
+        self.numeric_halfwidth = None;
+        self.halfwidth_undone = None;
         self.lookup = None;
         self.committed_from = None;
         self.predict = None;
@@ -699,6 +707,8 @@ impl ClientState {
     }
 
     pub fn key(&mut self, key: &Key, env: &Env) -> Out {
+        let kept_halfwidth = self.numeric_halfwidth.take();
+        let undone_halfwidth = self.halfwidth_undone.take();
         // 每个其他按键都会打断连按；长按产生的重复键不算第二次按下。
         // Host 在克隆会话中预判，只有接受正式按键时才保存此状态。
         let double_symbol = self.pending_symbol.take().is_some_and(|(symbol, at)| {
@@ -757,13 +767,27 @@ impl ClientState {
             }
             // 没在组字：中文标点
             if let Some(c) = punct_char(key) {
-                let (text, back) = self.punct_commit(c, env, prev);
+                let force_full = undone_halfwidth == Some(c);
+                let punct_prev = if force_full { None } else { prev };
+                let (text, back) = self.punct_commit(c, env, punct_prev);
+                if !force_full
+                    && env.config.fullwidth_punct
+                    && prev.is_some_and(|p| p.is_ascii_digit())
+                    && !env.config.allows_fullwidth_after_digit(c)
+                    && (matches!(c, '"' | '\'') || symbols::fullwidth_punct(c).is_some())
+                {
+                    self.numeric_halfwidth = Some(c);
+                }
                 let mut out = self.core_frame(core, env);
                 out.frame.handled = true;
                 out.frame.commit = Some(self.emit(&text, env));
                 out.frame.caret_back = back;
                 out.frame.pair_wrap_selection = back != 0 && env.config.auto_pair_wrap_selection;
                 return out;
+            }
+            if key.keysym == keysym::BACKSPACE && plain && key.modifiers & modifier::REPEAT == 0 {
+                self.halfwidth_undone =
+                    kept_halfwidth.filter(|&c| prev.is_none() || prev == Some(c));
             }
             return self.pass_or_space(key, env);
         }
@@ -777,6 +801,13 @@ impl ClientState {
         let (head, emoji) = self.finish_for_punctuation(env);
         let prev = head.chars().last().or(prev);
         let (mark, back) = self.punct_commit(c, env, prev);
+        if env.config.fullwidth_punct
+            && prev.is_some_and(|p| p.is_ascii_digit())
+            && !env.config.allows_fullwidth_after_digit(c)
+            && (matches!(c, '"' | '\'') || symbols::fullwidth_punct(c).is_some())
+        {
+            self.numeric_halfwidth = Some(c);
+        }
         self.remember(&mark);
         let mut out = self.current(true, env);
         out.frame.commit = Some(head + &mark);
@@ -1150,6 +1181,8 @@ impl ClientState {
     /// 输入框没了焦点、应用要结束组字：`commit` 时原样上屏。
     pub fn reset(&mut self, commit: bool, env: &Env) -> Out {
         self.pending_symbol = None;
+        self.numeric_halfwidth = None;
+        self.halfwidth_undone = None;
         if let Some(lookup) = self.lookup.take() {
             let mut out = self.current(true, env);
             if commit && !lookup.query.is_empty() {

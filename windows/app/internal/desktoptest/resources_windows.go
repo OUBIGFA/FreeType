@@ -19,6 +19,19 @@ func Resources(t *testing.T) Usage {
 	return ProcessResources(t, uint32(os.Getpid()))
 }
 
+func isDescendant(parents map[uint32]uint32, pid, root uint32) bool {
+	current := pid
+	// Windows can reuse a parent PID across live processes, forming a cycle in the snapshot.
+	for steps := 0; current != root && current != 0 && steps <= len(parents); steps++ {
+		parent, ok := parents[current]
+		if !ok || parent == current {
+			return false
+		}
+		current = parent
+	}
+	return current == root
+}
+
 func ProcessResources(t *testing.T, root uint32) Usage {
 	t.Helper()
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
@@ -33,15 +46,7 @@ func ProcessResources(t *testing.T, root uint32) Usage {
 	}
 	var usage Usage
 	for pid := range parents {
-		current := pid
-		for current != root && current != 0 {
-			parent := parents[current]
-			if parent == current {
-				break
-			}
-			current = parent
-		}
-		if current != root {
+		if !isDescendant(parents, pid, root) {
 			continue
 		}
 		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ, false, pid)

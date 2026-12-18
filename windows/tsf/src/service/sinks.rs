@@ -58,6 +58,8 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         s.sensitive_context = None;
         s.key_preview = None;
         s.ctrl_space_toggled = None;
+        s.shift.cancel();
+        s.ctrl.cancel();
         s.busy = false;
         s.predicting = false;
         s.prediction_caret = None;
@@ -164,9 +166,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             pair::finish(&self.state, false);
             self.state.borrow_mut().pairs.clear();
             dismiss_prediction(&self.state);
-            self.state.borrow_mut().key_preview = None;
-            self.state.borrow_mut().prediction_escape = PredictionEscape::Free;
-            self.state.borrow_mut().ctrl_space_toggled = None;
+            {
+                let mut s = self.state.borrow_mut();
+                s.key_preview = None;
+                s.prediction_escape = PredictionEscape::Free;
+                s.ctrl_space_toggled = None;
+                s.shift.cancel();
+                s.ctrl.cancel();
+            }
+            clear_composition_if_configured(&self.state);
             candidate_ui::end(&self.state);
             with_window(&self.state, |window| window.hide());
         }

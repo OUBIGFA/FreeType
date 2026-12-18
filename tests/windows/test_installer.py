@@ -396,7 +396,7 @@ class InstallerPreparationTests(unittest.TestCase):
     def test_registration_failure_keeps_pending_update_and_does_not_enable_or_start(self):
         self.run_install(3, ["--register-tsf"], environment={"FREETYPE_TEST_REGISTER_EXIT": "23"})
 
-    def run_uninstall(self, expected_code, expected_calls, *, cancelled=False, stale_marker=False, environment=None):
+    def run_uninstall(self, expected_code, expected_calls, *, cancelled=False, stale_marker=False, remove_data=False, environment=None):
         import winreg
 
         server = self.target / "bin" / "FreeTypeServer.exe"
@@ -429,6 +429,10 @@ class InstallerPreparationTests(unittest.TestCase):
         content = re.sub(r'^(\s*)ExecShellWait "runas" ("[^"]+") ([\'\"])(.*?)\3 SW_HIDE$',
                          without_elevation, content, flags=re.M)
         self.assertNotRegex(content, r'ExecShellWait[^\n]*--unregister-tsf')
+        self.assertIn("MB_DEFBUTTON2", content)
+        self.assertIn("/SD IDNO IDNO keep_user_data", content)
+        if remove_data:
+            content = content.replace("/SD IDNO IDNO keep_user_data", "/SD IDYES IDNO keep_user_data", 1)
         include.write_text(content, encoding="utf-8-sig")
         shutil.copyfile(INCLUDE.with_name("prepare-install.ps1"), include.with_name("prepare-install.ps1"))
         shutil.copyfile(INCLUDE.with_name("cleanup-install.ps1"), include.with_name("cleanup-install.ps1"))
@@ -463,13 +467,13 @@ class InstallerPreparationTests(unittest.TestCase):
             self.assertEqual((server.parent / "setup-calls.txt").read_text().splitlines(), expected_calls)
             self.assertEqual(server.exists(), expected_code != 0, "Failure must keep the program for repair")
             self.assertEqual((self.target / "uninstalled.txt").exists(), expected_code == 0)
-            if expected_code == 0:
-                self.assertFalse(self.user_data.exists(), "Uninstall must remove settings and learned data")
-                self.assertFalse(self.local_data.exists(), "Uninstall must remove logs and caches")
+            if expected_code == 0 and remove_data:
+                self.assertFalse(self.user_data.exists(), "Confirmed uninstall must remove settings and learned data")
+                self.assertFalse(self.local_data.exists(), "Confirmed uninstall must remove logs and caches")
             else:
                 for file in user_files:
                     self.assertEqual(file.read_text(encoding="utf-8"), "retained",
-                                     "A failed uninstall must keep user data for repair")
+                                     "Default or failed uninstall must keep user data")
             self.assertEqual(neighbour.read_text(encoding="utf-8"), "other")
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry, 0,
                                 winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as key:
@@ -498,8 +502,11 @@ class InstallerPreparationTests(unittest.TestCase):
     def test_uninstall_ignores_stale_success_marker(self):
         self.run_uninstall(6, ["--disable", "--enable"], cancelled=True, stale_marker=True)
 
-    def test_uninstall_success_allows_cleanup(self):
+    def test_uninstall_success_keeps_user_data_by_default(self):
         self.run_uninstall(0, ["--disable", "--unregister-tsf"])
+
+    def test_uninstall_removes_user_data_when_confirmed(self):
+        self.run_uninstall(0, ["--disable", "--unregister-tsf"], remove_data=True)
 
 
 if __name__ == "__main__":

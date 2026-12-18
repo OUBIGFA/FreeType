@@ -173,12 +173,12 @@ fn long_input_keeps_few_sentences_then_words_and_chars() {
         .filter(|c| c.words.len() >= 2 && c.consumed == 18)
         .count();
     assert!(sentences <= 3, "整句最多 3 个：{texts:?}");
-    // 只差最后一个字的整句不重复出现
+    // 4 个音节以上允许额外保留最多 1 条分数接近的尾字变体（WowType #439/#441）
     let tail_variants = texts
         .iter()
         .filter(|t| t.starts_with("横向候选") && t.chars().count() == 5)
         .count();
-    assert_eq!(tail_variants, 1, "{texts:?}");
+    assert!((1..=2).contains(&tail_variants), "{texts:?}");
     assert!(texts.contains(&"横向"), "{texts:?}");
     assert!(texts.contains(&"横"), "后面要有单字：{texts:?}");
     let word = texts.iter().position(|t| *t == "横向").unwrap();
@@ -509,6 +509,49 @@ fn full_pinyin_does_not_add_raw_candidate() {
 }
 
 #[test]
+fn polyphone_learning_is_isolated_by_reading() {
+    let e = engine("he\t和\t90000\nhuo\t或\t80000\nhuo\t活\t70000\nhuo\t和\t1000\n");
+    let before: Vec<String> = e.input("huo").into_iter().map(|c| c.text).collect();
+    for _ in 0..4 {
+        e.record_selection_with_pinyin("和", Some("he"));
+    }
+    let after: Vec<String> = e.input("huo").into_iter().map(|c| c.text).collect();
+    assert_eq!(
+        after.iter().position(|t| t == "和"),
+        before.iter().position(|t| t == "和"),
+        "{before:?} -> {after:?}"
+    );
+    let he_after: Vec<String> = e.input("he").into_iter().map(|c| c.text).collect();
+    assert_eq!(he_after[0], "和");
+}
+
+#[test]
+fn deliberate_uppercase_and_tail_initials_and_xiaohe_ng() {
+    let mut e = engine(concat!(
+        "a\t啊\t500000\npi\t屁\t1000\nwo\t我\t900000\n",
+        "an quan\t安全\t600000\nxin xi an quan\t信息安全\t200000\n",
+        "xin\t新\t3000000\nxia qu\t下去\t40000\n",
+        "neng\t能\t90000\nng\t嗯\t20000\n",
+        "zhong di\t种地\t25000\nzhong dian\t重点\t500000\n",
+    ));
+    assert_eq!(e.input("API")[0].text, "API");
+    assert_eq!(e.input("Wo")[0].text, "我");
+    assert!(e.input("aq").iter().any(|c| c.text == "安全"));
+    assert!(e.input("xinxiaq").iter().any(|c| c.text == "信息安全"));
+    // 自定义词不应通过末音节补全顶掉精确词
+    e.lexicon().set_custom_tsv("zhong dian\t重点\t500000\n");
+    assert_eq!(e.input("zhongdi")[0].text, "种地");
+    // 小鹤双拼 ng 同时保留「能」与「嗯」
+    e.set_shuangpin(true);
+    e.set_shuangpin_scheme(crate::shuangpin::Scheme::Xiaohe);
+    let ng: Vec<String> = e.input("ng").into_iter().map(|c| c.text).collect();
+    assert!(
+        ng.contains(&"能".to_string()) && ng.contains(&"嗯".to_string()),
+        "{ng:?}"
+    );
+}
+
+#[test]
 fn traditional_candidates() {
     let lexicon: Arc<dyn Lexicon> =
         Arc::new(MemoryLexicon::from_tsv_str("zhong guo\t中国\t8000\n").unwrap());
@@ -597,14 +640,19 @@ fn sentence_head_is_second_only_for_inputs_of_four_syllables_or_more() {
         shaped(&[("的", "de"), ("见", "jian")], -1.0),
         shaped(&[("得见", "de jian")], -2.0),
     ];
-    compose_candidates(&mut short, vec![shaped(&[("的", "de")], -3.0)], 10);
+    compose_candidates(&mut short, vec![shaped(&[("的", "de")], -3.0)], &[], 10);
     assert_eq!(texts(&short), ["的见", "得见", "的"]);
 
     let mut long = vec![
         shaped(&[("我们", "wo men"), ("明天", "ming tian")], -1.0),
         shaped(&[("卧门明天", "wo men ming tian")], -2.0),
     ];
-    compose_candidates(&mut long, vec![shaped(&[("我们", "wo men")], -3.0)], 10);
+    compose_candidates(
+        &mut long,
+        vec![shaped(&[("我们", "wo men")], -3.0)],
+        &[],
+        10,
+    );
     assert_eq!(texts(&long), ["我们明天", "我们", "卧门明天"]);
 }
 
