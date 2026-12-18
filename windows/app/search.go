@@ -113,7 +113,7 @@ var settingsItems = []settingItem{
 	{"features/Supernova 增强模型", "Supernova 增强模型", "适合中英技术语境；权重限个人与非商业研究使用", "智能输入", "Llama 模型 下载 更新"},
 	{"features/长词前缀补全", "词语前缀补全", "默认开启；中文输入两个完整音节可补全；英文输入三个字母可补全，常用词两个字母也可出现；越常选越靠前", "智能输入", "长词 完整词 拼音 前缀 GitHub 学习"},
 	{"features/邮箱、网址补全", "邮箱、网址补全", "输入 @ 显示 @qq.com、@gmail.com 等后缀；输入 gmail. 或 www.xxx. 显示 .com 等结尾", "智能输入", ""},
-	{"features/日期时间", "日期时间", "输入 riqi、shijian、xingqi 获取日期、时间和星期；也可使用 rq、sj", "智能输入", ""},
+	{"features/日期时间", "日期时间", "输入 rq 查日期，sj 查时间，rqsj 同时显示日期和时间；输入 xingqi 查星期，nongli 查农历", "智能输入", "riqi shijian riqishijian date time datetime day"},
 	{"features/日期格式", "日期格式", "输入 rq 使用；选用次数多的格式靠前，次数相同时按列表顺序", "智能输入", "自定义 年月日"},
 	{"features/显示的候选", "显示的候选", "勾选日期和时间的写法；默认全部选中", "智能输入", "日期时间 格式 自定义 勾选"},
 	{"features/符号候选", "符号候选", "选择积分、括号等词触发的多种符号写法；默认全部选中", "智能输入", "积分 括号 自定义 勾选"},

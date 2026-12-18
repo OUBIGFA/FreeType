@@ -35,6 +35,8 @@ impl Engine {
 
     pub fn with_config(mut self, config: EngineConfig) -> Self {
         self.config = config;
+        // 整份替换也会改变逐项设置无法修改的解码权重。
+        self.bump_query_generation();
         self
     }
 

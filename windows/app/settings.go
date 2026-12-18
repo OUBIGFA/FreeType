@@ -543,10 +543,24 @@ func (s *settings) importDictionary() {
 				s.dicts = list.Dictionaries
 			}
 		}
+		// 服务按词库名写入同一个 .txt。先检查整批，避免选择顺序决定哪份文件被覆盖。
+		destination := func(path string) string {
+			name := strings.TrimRight(strings.TrimSpace(dictionaryName(path)), ". ")
+			return strings.ToUpper(name)
+		}
+		counts := make(map[string]int, len(paths))
+		for _, path := range paths {
+			counts[destination(path)]++
+		}
 		var totalAdded, totalSkipped, succeeded, failed int
 		var allErrors []string
 		for _, path := range paths {
 			if path == "" {
+				continue
+			}
+			if counts[destination(path)] > 1 {
+				failed++
+				allErrors = append(allErrors, "「"+filepath.Base(path)+"」与本次选择的其他词库同名；请改名后重新导入")
 				continue
 			}
 			name := dictionaryName(path)

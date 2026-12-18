@@ -294,12 +294,18 @@ class InputPerformanceTests(ServerFixture, unittest.TestCase):
         self.type_word(connection)
         deadline = time.monotonic() + 32
         history = self.data / "history.tsv"
-        # Status polling and typing must not restart the 30-second save timer.
-        while time.monotonic() < deadline and not history.exists():
+        # Windows can expose the new name before the atomic rename releases its handle.
+        # Keep polling status until the first readable snapshot, within the same deadline.
+        while True:
             self.call(connection, "status")
+            try:
+                saved = history.read_text(encoding="utf-8")
+                break
+            except (FileNotFoundError, PermissionError):
+                if time.monotonic() >= deadline:
+                    raise
             time.sleep(0.05)
-        self.assertTrue(history.exists(), "Continuous requests starved the periodic learning save")
-        self.assertIn("你好", history.read_text(encoding="utf-8"))
+        self.assertIn("你好", saved)
 
     def test_shutdown_keeps_unsaved_learning_available_for_retry(self):
         server, connection = self.ready()

@@ -103,6 +103,7 @@ pub struct RawCandidate {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Raw {
     pub text: String,
+    pub complete_addresses: bool,
     /// 仅连接串保存进入前的拼音；删回此处时恢复中文选词，不改变邮箱/网址规则。
     pub pinyin: Option<String>,
     /// 光标（全部候选里的序号）。
@@ -113,6 +114,7 @@ impl Raw {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            complete_addresses: true,
             pinyin: None,
             cursor: 0,
         }
@@ -130,14 +132,18 @@ impl Raw {
         !self.text.is_empty()
     }
 
-    /// 当前输入是否匹配到了补全后缀。
-    pub fn has_completions(&self) -> bool {
-        !suggestions(&self.text).is_empty()
+    /// 关闭补全时，连接串里的点号和 @ 也只是正文。
+    pub fn completions(&self) -> Vec<RawCandidate> {
+        if self.complete_addresses {
+            suggestions(&self.text)
+        } else {
+            Vec::new()
+        }
     }
 
     /// 候选：有补全时仅列补全后缀；没有匹配补全时退回原样输入。
     pub fn candidates(&self) -> Vec<RawCandidate> {
-        let items = suggestions(&self.text);
+        let items = self.completions();
         if !items.is_empty() {
             return items;
         }
@@ -221,7 +227,7 @@ mod tests {
     fn at_lists_mail_domains_and_filters() {
         let raw = Raw::new("@");
         let all = raw.candidates();
-        assert!(raw.has_completions());
+        assert!(!raw.completions().is_empty());
         assert_eq!(all[0].display, "@qq.com");
         assert_eq!(all[0].commit, "@qq.com");
         assert!(all
@@ -231,12 +237,12 @@ mod tests {
 
         let raw = Raw::new("abc@g");
         let all = raw.candidates();
-        assert!(raw.has_completions());
+        assert!(!raw.completions().is_empty());
         assert_eq!(displays(&all), vec!["@gmail.com"]);
         assert_eq!(commits(&all), vec!["abc@gmail.com"]);
 
         let done = Raw::new("abc@qq.com");
-        assert!(!done.has_completions(), "写完了就不补");
+        assert!(done.completions().is_empty(), "写完了就不补");
         assert_eq!(displays(&done.candidates()), vec!["abc@qq.com"]);
         assert_eq!(commits(&done.candidates()), vec!["abc@qq.com"]);
     }
@@ -245,7 +251,7 @@ mod tests {
     fn dot_completes_tld() {
         let raw = Raw::new("gmail.");
         let all = raw.candidates();
-        assert!(raw.has_completions());
+        assert!(!raw.completions().is_empty());
         assert_eq!(all[0].display, ".com");
         assert_eq!(all[0].commit, "gmail.com");
 
@@ -266,7 +272,7 @@ mod tests {
         assert_eq!(all[0].commit, "a@company.com");
 
         let dot = Raw::new(".");
-        assert!(!dot.has_completions());
+        assert!(dot.completions().is_empty());
         assert_eq!(displays(&dot.candidates()), vec!["."]);
         assert_eq!(commits(&dot.candidates()), vec!["."]);
     }

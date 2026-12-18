@@ -967,7 +967,10 @@ impl ClientState {
         if self.session.composing() {
             self.session.reset(false);
         }
-        self.raw = Some(Raw::new(text));
+        self.raw = Some(Raw {
+            complete_addresses: env.config.email_completion,
+            ..Raw::new(text)
+        });
         self.current(true, env)
     }
 
@@ -1006,8 +1009,8 @@ impl ClientState {
         if key.modifiers & !(modifier::CAPS | modifier::NUMLOCK) == 0
             && (0x30..=0x39).contains(&key.keysym)
         {
-            if raw.has_completions() {
-                let all = raw.candidates();
+            let all = raw.completions();
+            if !all.is_empty() {
                 let page = env.config.page_size.max(1) as usize;
                 let index = (key.keysym - 0x30 + 9) as usize % 10;
                 if index < page {
@@ -1232,8 +1235,8 @@ fn tool_frame(tool: &Tool, handled: bool) -> Frame {
 }
 
 fn raw_frame(raw: &Raw, handled: bool, config: &Config) -> Frame {
-    let has_completions = raw.has_completions();
     let all = raw.candidates();
+    let has_completions = all[0].commit != raw.text;
     let page = config.page_size.max(1) as usize;
     let cursor = raw.cursor.min(all.len() - 1);
     let start = cursor / page * page;

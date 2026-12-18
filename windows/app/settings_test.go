@@ -852,3 +852,22 @@ func TestImportDictionaryMultipleFiles(t *testing.T) {
 		t.Fatalf("应汇总两个文件的行错误：%v", s.dictionaryReport.errors)
 	}
 }
+
+func TestImportDictionaryBatchRejectsConflictingDestinations(t *testing.T) {
+	s, b := newTestSettings()
+	paths := []string{"Alpha.txt", "alpha.dict.yaml", "常用 .tsv", "常用.scel", "other.txt"}
+	s.openFiles = func(string) []string { return paths }
+	s.importDictionary()
+	if len(b.dicts) != 1 || b.dicts[0].Name != "other" {
+		t.Fatalf("同批重名文件不能写入同一词库：%+v", b.dicts)
+	}
+	if !strings.Contains(s.dictionaryReport.message, "4 个失败") {
+		t.Fatalf("应统计重名文件：%q", s.dictionaryReport.message)
+	}
+	feedback := strings.Join(s.dictionaryReport.errors, "\n")
+	for _, file := range paths[:4] {
+		if !strings.Contains(feedback, file) {
+			t.Errorf("未指出冲突文件 %s：%s", file, feedback)
+		}
+	}
+}

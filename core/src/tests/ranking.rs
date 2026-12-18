@@ -368,6 +368,24 @@ fn single_syllable_ranking_ignores_lm_weight() {
 }
 
 #[test]
+fn reconfiguring_beam_costs_invalidates_cached_candidates() {
+    let mut config = EngineConfig::default();
+    let e = default_engine();
+    let score = |e: &Engine| {
+        e.input("zhonggu")
+            .into_iter()
+            .find(|c| c.text == "中国")
+            .unwrap()
+            .score
+    };
+    let original = score(&e);
+    config.beam.completion_cost += 4.0;
+    let expected = score(&default_engine().with_config(config.clone()));
+    assert_ne!(original, expected);
+    assert_eq!(score(&e.with_config(config)), expected);
+}
+
+#[test]
 fn complete_syllable_is_not_made_longer() {
     // 「想」字频高得多，但 xian 已经打全了：不把它接长成 xiang 的字（没开模糊音时那是读音不符的候选）；
     // 切成 xi'an 的整词「西安」分数差得不多，抬到第五个

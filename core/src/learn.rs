@@ -511,7 +511,7 @@ impl UserPairs {
     pub fn after(&self, prev: &str) -> impl Iterator<Item = (&str, HistoryEntry)> {
         self.map.get(prev).into_iter().flat_map(|next| {
             next.iter()
-                .filter(|(cur, _)| !is_reading_key(cur))
+                .filter(|(cur, _)| base_word(cur) == cur.as_str())
                 .map(|(cur, entry)| (cur.as_str(), *entry))
         })
     }
@@ -590,16 +590,18 @@ pub(crate) fn reading_key(word: &str, reading: &str) -> String {
     format!("{word}|{reading}")
 }
 
-/// 判断是否为内部按读音隔离的键（`和|` 或 `和|he`）。
-pub(crate) fn is_reading_key(key: &str) -> bool {
-    key.contains('|')
-}
-
-/// 剥离按读音隔离的后缀，忘词时连带清理所有读音记录。
+/// 只识别读音记录生成的标记和规范全拼。普通词条本身也可能含有竖线。
 pub(crate) fn base_word(key: &str) -> &str {
-    match key.split_once('|') {
-        Some((word, _)) => word,
-        None => key,
+    let Some((word, reading)) = key.split_once('|') else {
+        return key;
+    };
+    let marker = reading.is_empty()
+        && (1..=4).contains(&word.chars().count())
+        && word.chars().all(crate::autospace::is_han);
+    if marker || normalize_reading(word, reading).as_deref() == Some(reading) {
+        word
+    } else {
+        key
     }
 }
 

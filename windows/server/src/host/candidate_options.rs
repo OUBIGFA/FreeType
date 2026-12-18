@@ -2,7 +2,7 @@
 use freetype_protocol::{CandidateOption, Response};
 
 pub(super) fn catalog(formats: &[String]) -> Response {
-    use wowtype_core::datetime::{format_date, TIME_FORMATS};
+    use wowtype_core::datetime::{format_date, DATETIME_FORMATS, TIME_FORMATS};
     let Some(now) = wowtype_core::session::system_time() else {
         return Response::error("无法读取本地时间");
     };
@@ -11,6 +11,7 @@ pub(super) fn catalog(formats: &[String]) -> Response {
     for (kind, group, patterns) in [
         ("date", "日期", dates.as_slice()),
         ("time", "时间", TIME_FORMATS),
+        ("datetime", "日期和时间", DATETIME_FORMATS),
     ] {
         for pattern in patterns {
             let text = match format_date(pattern, &now) {

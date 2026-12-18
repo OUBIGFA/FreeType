@@ -12,6 +12,11 @@ fn candidate_options_only_list_crowded_trigger_groups() {
     let rows = result.candidate_options.unwrap();
     assert!(rows.iter().any(|r| r.id == "date:%d/%m/%Y"));
     assert_eq!(rows.iter().filter(|r| r.group == "时间").count(), 6);
+    for pattern in wowtype_core::datetime::DATETIME_FORMATS {
+        assert!(rows
+            .iter()
+            .any(|r| r.id == format!("datetime:{pattern}") && r.group == "日期和时间"));
+    }
     assert_eq!(rows.iter().filter(|r| r.group == "积分").count(), 6);
     assert_eq!(rows.iter().filter(|r| r.group == "括号").count(), 5);
     assert!(!rows
@@ -65,7 +70,7 @@ fn date_time_candidate_selection_survives_save_and_keeps_trigger_words() {
     host.install_engine(Ok(Engine::new(
         std::sync::Arc::new(
             wowtype_core::MemoryLexicon::from_tsv_str(
-                "ri qi\t日期\t1000\nshi jian\t时间\t1000\nxing qi\t星期\t1000\n",
+                "ri qi\t日期\t1000\nshi jian\t时间\t1000\nxing qi\t星期\t1000\nri qi shi jian\t日期时间\t1000\n",
             )
             .unwrap(),
         ),
@@ -82,6 +87,7 @@ fn date_time_candidate_selection_survives_save_and_keeps_trigger_words() {
         "time:%Y-%m-%d %H:%M:%S",
         "time:%-H时%-M分",
         "time:%Y年%-m月%-d日 %H:%M",
+        "datetime:%Y/%m/%d %H:%M",
         "date:%Y.%m.%d"
     ]);
     let config: Config = serde_json::from_value(value.clone()).unwrap();
@@ -109,6 +115,22 @@ fn date_time_candidate_selection_survives_save_and_keeps_trigger_words() {
         .candidates
         .contains(&wowtype_core::datetime::format_date("%Y-%m-%d %H:%M", &now).unwrap()));
     press(&mut host, keysym::ESCAPE);
+    for input in ["rqsj", "riqishijian", "datetime"] {
+        let combined = typing(&mut host, input);
+        assert!(
+            combined
+                .candidates
+                .iter()
+                .any(|s| s.contains('年') && s.contains(':')),
+            "{input}: {:?}",
+            combined.candidates
+        );
+        assert!(!combined
+            .candidates
+            .iter()
+            .any(|s| s.contains('/') && s.contains(':')));
+        press(&mut host, keysym::ESCAPE);
+    }
     let week = typing(&mut host, "xingqi");
     assert_eq!(week.candidates[0], "星期");
     assert!(week

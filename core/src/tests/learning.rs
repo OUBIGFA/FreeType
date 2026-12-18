@@ -388,3 +388,16 @@ fn context_uses_last_character() {
         "多字上下文应当用最后一个字查二元组"
     );
 }
+
+#[test]
+fn forgetting_a_word_preserves_unrelated_text_with_a_pipe() {
+    let e = default_engine();
+    e.record_selection_with_pinyin("西", Some("xi"));
+    e.record_selection("西|东");
+    e.record_selection("A|B");
+    assert!(e.forget_word("西"));
+    assert_eq!(e.history_count("西|xi"), 0);
+    assert_eq!(e.history_count("西|东"), 1);
+    assert!(e.forget_word("A|B"));
+    assert_eq!(e.history_count("A|B"), 0);
+}

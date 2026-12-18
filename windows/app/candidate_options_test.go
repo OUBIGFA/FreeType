@@ -15,6 +15,7 @@ func (b candidateOptionsBackend) Call(r Request) (Response, error) {
 			{ID: "date:%Y-%m-%d", Group: "日期", Text: "2026-12-08"},
 			{ID: "time:%H:%M", Group: "时间", Text: "09:05"},
 			{ID: "time:%H:%M:%S", Group: "时间", Text: "09:05:07"},
+			{ID: "datetime:%Y/%m/%d %H:%M", Group: "日期和时间", Text: "2026/12/08 09:05"},
 			{ID: "symbol:积分:∫", Group: "积分", Text: "∫"},
 			{ID: "symbol:积分:∰", Group: "积分", Text: "∰"},
 			{ID: "symbol:括号:（）", Group: "括号", Text: "（）"},
@@ -47,6 +48,12 @@ func TestCandidateOptionsInlineSaveAndRestore(t *testing.T) {
 	if slices.Contains(b.config.HiddenCandidateOptions, "time:%H:%M:%S") {
 		t.Fatal("重新勾选未自动保存")
 	}
+	if err := view.Click("候选 日期和时间 2026/12/08 09:05"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(b.config.HiddenCandidateOptions, "datetime:%Y/%m/%d %H:%M") {
+		t.Fatal("日期和时间组合格式未自动保存")
+	}
 	if err := view.Click("候选 积分 ∰"); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +76,7 @@ func TestCandidateOptionsInlineWrapAndParentSwitch(t *testing.T) {
 			view.SetPreferences(ui.Preferences{TextScale: scale})
 			view.Frame()
 			saveUIFrame(t, fmt.Sprintf("inline-candidates-%g-%t", scale, dark), view)
-			for _, label := range []string{"候选 日期 2026-12-08", "候选 时间 09:05", "候选 时间 09:05:07"} {
+			for _, label := range []string{"候选 日期 2026-12-08", "候选 时间 09:05", "候选 时间 09:05:07", "候选 日期和时间 2026/12/08 09:05"} {
 				r, ok := view.Find(label)
 				if !ok || r.X < 0 || r.Y < 0 || r.X+r.W > 480 || r.Y+r.H > 620 {
 					t.Errorf("%s 超出窗口 %+v", label, r)

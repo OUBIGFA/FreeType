@@ -824,7 +824,16 @@ fn symbol_strings_keep_case_digits_and_symbols_until_commit() {
             c.email_completion = false;
             c.mixed_english = false;
         });
-        for text in ["GPT-4", "gpt-4", "Gpt_4", "foo_bar", "xzq-7_A", "nihao_"] {
+        for text in [
+            "GPT-4",
+            "gpt-4",
+            "Gpt_4",
+            "foo_bar",
+            "xzq-7_A",
+            "nihao_",
+            "GPT-4.1",
+            "foo_bar@1",
+        ] {
             let mut typed = String::new();
             for ch in text.chars() {
                 typed.push(ch);

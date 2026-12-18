@@ -673,12 +673,18 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
         config.autospace = false;
         config.symbol_input = true;
         config.symbol_input_double_press = double;
-        host.handle(1, Request::SetConfig { config });
-        for (sample, text) in ["GPT-4", "gpt-4", "foo_bar", "nihao-4"]
+        for (sample, text) in ["GPT-4", "gpt-4", "foo_bar", "nihao-4", "GPT-4.1"]
             .into_iter()
             .enumerate()
         {
             host.handle(1, Request::Reset { commit: false });
+            config.email_completion = !text.contains('.');
+            host.handle(
+                1,
+                Request::SetConfig {
+                    config: config.clone(),
+                },
+            );
             window.hide();
             let mut first_item = None;
             let mut first_origin = None;
@@ -748,6 +754,7 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
                     pinyin_items = data.layout.items.clone();
                     continue;
                 }
+                assert_eq!(frame.candidates, [typed.as_str()]);
                 let before = first_item.unwrap();
                 assert_eq!(
                     (bounds.left, bounds.top),
