@@ -25,6 +25,89 @@ pub fn needs_space(prev: char, next: char, flags: u32) -> bool {
     (is_han(prev) && is_ascii_kind(next, flags)) || (is_ascii_kind(prev, flags) && is_han(next))
 }
 
+/// 空白分隔的单个片段是否属于网址、邮箱或文件路径；此类片段内及紧邻续写时不插入中英空格。
+pub fn is_url_or_path_token(token: &str) -> bool {
+    let trimmed = token.trim_start_matches(|c: char| {
+        matches!(
+            c,
+            '(' | '[' | '{' | '<' | '"' | '\'' | '（' | '【' | '《' | '「' | '“'
+        )
+    });
+    if trimmed.len() < 2 {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("://")
+        || lower.starts_with("mailto:")
+        || (lower.starts_with("www.") && lower.len() > 4)
+    {
+        return true;
+    }
+    let bytes = trimmed.as_bytes();
+    // Windows 盘符路径（C:\...、D:/...）或 UNC 路径（\\server\...）
+    if (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || trimmed.starts_with(r"\\")
+    {
+        return true;
+    }
+    // 相对路径或 POSIX 路径（./、../、~/、.\、..\、/usr/...）
+    if trimmed.starts_with("./")
+        || trimmed.starts_with("../")
+        || trimmed.starts_with("~/")
+        || trimmed.starts_with(r".\")
+        || trimmed.starts_with(r"..\")
+        || (trimmed.starts_with('/') && bytes.len() >= 2 && bytes[1] != b'/')
+    {
+        return true;
+    }
+    // 邮箱（local@domain）
+    if let Some((local, domain)) = trimmed.split_once('@') {
+        if !local.is_empty()
+            && !domain.is_empty()
+            && local
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'))
+            && domain
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+        {
+            return true;
+        }
+    }
+    // 带路径的域名（如 github.com/oubigfa/FreeType）
+    if let Some((host, rest)) = trimmed.split_once('/') {
+        if !rest.is_empty()
+            && host.contains('.')
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
+            && host
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// 光标前文最后一个非空白片段是否正处于网址、邮箱或文件路径中。
+pub fn ends_with_url_or_path(before: &str) -> bool {
+    if before.is_empty() || before.chars().last().is_some_and(char::is_whitespace) {
+        return false;
+    }
+    let token = before
+        .rsplit(|c: char| c.is_whitespace())
+        .next()
+        .unwrap_or("");
+    is_url_or_path_token(token)
+}
+
 /// 按指定字母/数字开关处理整段文字；显示和上屏共用，不重复或替换已有空白。
 pub fn format_text(text: &str, before: Option<char>, flags: u32) -> String {
     let mut out = String::new();
@@ -34,6 +117,42 @@ pub fn format_text(text: &str, before: Option<char>, flags: u32) -> String {
             out.push(' ');
         }
         out.push(next);
+        previous = Some(next);
+    }
+    out
+}
+
+/// 带光标前文上下文的中英自动加空格：处于网址、邮箱或文件路径片段内时不插入空格。
+pub fn format_text_with_context(text: &str, before: &str, flags: u32) -> String {
+    if flags == 0 || text.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut token = if before.is_empty() || before.chars().last().is_some_and(char::is_whitespace) {
+        String::new()
+    } else {
+        before
+            .rsplit(|c: char| c.is_whitespace())
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    let mut previous = before.chars().last();
+    for next in text.chars() {
+        if next.is_whitespace() {
+            token.clear();
+            out.push(next);
+            previous = Some(next);
+            continue;
+        }
+        let in_protected = is_url_or_path_token(&token);
+        if !in_protected && previous.is_some_and(|prev| needs_space(prev, next, flags)) {
+            // 仅在紧邻非保护片段时补空格，同时开启新词段。
+            out.push(' ');
+            token.clear();
+        }
+        out.push(next);
+        token.push(next);
         previous = Some(next);
     }
     out
@@ -93,5 +212,35 @@ mod tests {
         assert!(!needs_space('(', '你', BOTH));
         assert!(!needs_space('あ', 'a', BOTH), "假名不算汉字");
         assert!(!needs_space('好', 'ａ', BOTH), "全角字母不算");
+    }
+
+    #[test]
+    fn protects_urls_emails_and_paths() {
+        assert!(ends_with_url_or_path("https://example.com/v1"));
+        assert!(ends_with_url_or_path("访问 https://example.com/v1"));
+        assert!(ends_with_url_or_path(r"C:\Projects\demo"));
+        assert!(ends_with_url_or_path(r"\\server\share\doc2"));
+        assert!(ends_with_url_or_path("/usr/local/bin"));
+        assert!(ends_with_url_or_path("user@example.com"));
+        assert!(!ends_with_url_or_path("https://example.com/v1 "));
+        assert!(!ends_with_url_or_path("你好"));
+
+        assert_eq!(
+            format_text_with_context("文档", "https://example.com/v1", BOTH),
+            "文档"
+        );
+        assert_eq!(
+            format_text_with_context("报告", r"C:\docs\q1", BOTH),
+            "报告"
+        );
+        assert_eq!(
+            format_text_with_context("版本2", r"C:\docs\测试", BOTH),
+            "版本2"
+        );
+        assert_eq!(
+            format_text_with_context("https://example.com/v1文档", "打开", BOTH),
+            " https://example.com/v1文档"
+        );
+        assert_eq!(format_text_with_context("Linux", "你好", BOTH), " Linux");
     }
 }

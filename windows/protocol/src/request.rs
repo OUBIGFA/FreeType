@@ -271,6 +271,26 @@ pub enum Request {
     PrepareVoice,
     /// 文本光标处长按鼠标左键：为本输入连接开始语音，松开由 [`Request::ReleaseVoice`] 报告。
     StartVoice,
+    /// 带当前选中文字开始语音改写：口述内容将作为对该选区的编辑指令。
+    StartVoiceSelection {
+        selection: String,
+        #[serde(default)]
+        key: u32,
+    },
+    /// 直接用当前 AI 预设处理选中文字（由 `hotkey_ai_edit` 触发），结果通过 [`Request::PollVoice`] 轮询。
+    StartAiSelection {
+        selection: String,
+    },
+    /// 读取与保存语音个人词典及替换规则。
+    GetVoiceVocabulary,
+    SetVoiceVocabulary {
+        vocabulary: VoiceVocabulary,
+    },
+    /// 查询与保存本机 DPAPI 加密的 AI API Key（空串表示清除；从不返回明文）。
+    GetVoiceAiKeyStatus,
+    SetVoiceAiKey {
+        api_key: String,
+    },
     /// 松开语音快捷键；不触发其他按键处理。
     ReleaseVoice {
         token: u64,

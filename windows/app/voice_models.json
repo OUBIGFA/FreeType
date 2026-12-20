@@ -72,6 +72,19 @@
       "bytes": 841730611, "sha256": "eb43d7ccc2e86b243f6a03b7df361033dda66db9523d1a92bf6aca2b50c9476b",
       "root": "sherpa-onnx-funasr-nano-int8-2025-12-30",
       "files": ["encoder_adaptor.int8.onnx", "llm.int8.onnx", "embedding.int8.onnx", "Qwen3-0.6B/vocab.json", "Qwen3-0.6B/merges.txt", "Qwen3-0.6B/tokenizer.json"]
+    },
+    {
+      "id": "qwen3-asr-0.6b", "title": "Qwen3-ASR 0.6B", "kind": "qwen3",
+      "description": "多语高精度整句；自动标点，建议内存 8 GB 以上",
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/QwenLM/Qwen3-ASR",
+      "version": "2026-03-25",
+      "assetPrefix": "sherpa-onnx-qwen3-asr-0.6B-int8-",
+      "name": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+      "bytes": 878702423, "sha256": "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96",
+      "root": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+      "files": ["conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx", "tokenizer/vocab.json", "tokenizer/merges.txt", "tokenizer/tokenizer_config.json"]
     }
   ]
 }

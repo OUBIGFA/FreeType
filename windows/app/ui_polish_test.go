@@ -369,7 +369,7 @@ func TestSettingsNarrowActionsStayInsideThePage(test *testing.T) {
 		page, target string
 		controls     []string
 	}{
-		{"features", "features/指定软件规则", []string{"切入时", "添加 / 更新", "刷新打开的窗口"}},
+		{"features", "features/指定软件规则", []string{"切入时", "添加 / 更新", "刷新程序列表"}},
 		{"features", "features/Vim 程序", []string{"Vim 程序名", "添加 Vim 程序", "移除 Vim 程序 code.exe"}},
 		{"dicts", "dicts/词库词条", []string{"保存名称与说明", "搜索词库词条", "词库上一页", "词库下一页", "删除选中词库词条"}},
 		{"about", "about/检查更新", []string{"检查软件更新", "立即更新"}},

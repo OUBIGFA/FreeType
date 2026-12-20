@@ -514,8 +514,29 @@ pub fn window_app(hwnd: HWND) -> Option<String> {
     }
 }
 
-/// 现在开着窗口的程序：任务栏上看得到的那些窗口（看得见、有标题、不是工具窗口和别的窗口的附属窗口、
-/// 没被系统藏起来），一个程序只列一次，按程序名排序。
+/// 读取当前前台窗口的标题（仅在用户开启语音 AI 且允许发送窗口标题时按需调用）。
+pub fn foreground_window_title() -> Option<String> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_invalid() {
+            return None;
+        }
+        let mut buf = [0u16; 256];
+        let n = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
+        if n == 0 {
+            return None;
+        }
+        let title = String::from_utf16_lossy(&buf[..n]);
+        let trimmed = title.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+}
+
+/// W02: 扫描可选择的程序——依次合并：
+/// 1) 当前可见窗口（`window`）；
+/// 2) 同会话运行中进程（`running`，过滤常见系统后台宿主）；
+/// 3) 开始菜单已安装程序快捷方式（`start_menu`，递归深度 ≤ 4）。
+/// 按小写 `.exe` 去重，优先保留更靠前的来源，并尽量解析友好名称与完整路径。
 pub fn open_apps() -> Vec<AppWindow> {
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         unsafe {
@@ -533,9 +554,18 @@ pub fn open_apps() -> Vec<AppWindow> {
             if listed {
                 if let Some(app) = window_app(hwnd).filter(|app| !app.is_empty()) {
                     if apps.iter().all(|a| a.app != app) {
+                        let mut pid = 0u32;
+                        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                        let path = if pid != 0 {
+                            process_path(pid).unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
                         apps.push(AppWindow {
                             app,
                             title: String::from_utf16_lossy(&title[..n]),
+                            source: "window".into(),
+                            path,
                         });
                     }
                 }
@@ -550,8 +580,265 @@ pub fn open_apps() -> Vec<AppWindow> {
             LPARAM(&mut apps as *mut Vec<AppWindow> as isize),
         );
     }
-    apps.sort_by(|a, b| a.app.cmp(&b.app));
+    let mut seen: std::collections::HashSet<String> = apps.iter().map(|a| a.app.clone()).collect();
+    collect_running_processes(&mut apps, &mut seen);
+    collect_start_menu_apps(&mut apps, &mut seen);
+    apps.sort_by(|a, b| {
+        source_rank(&a.source)
+            .cmp(&source_rank(&b.source))
+            .then_with(|| a.app.cmp(&b.app))
+    });
     apps
+}
+
+fn source_rank(source: &str) -> u8 {
+    match source {
+        "window" => 0,
+        "running" => 1,
+        "start_menu" => 2,
+        _ => 3,
+    }
+}
+
+fn is_ignored_background_exe(exe: &str) -> bool {
+    matches!(
+        exe,
+        "svchost.exe"
+            | "conhost.exe"
+            | "csrss.exe"
+            | "smss.exe"
+            | "wininit.exe"
+            | "winlogon.exe"
+            | "services.exe"
+            | "lsass.exe"
+            | "dwm.exe"
+            | "fontdrvhost.exe"
+            | "sihost.exe"
+            | "taskhostw.exe"
+            | "ctfmon.exe"
+            | "runtimebroker.exe"
+            | "searchindexer.exe"
+            | "searchhost.exe"
+            | "startmenuexperiencehost.exe"
+            | "shellexperiencehost.exe"
+            | "textinputhost.exe"
+            | "dllhost.exe"
+            | "audiodg.exe"
+            | "spoolsv.exe"
+            | "wudfhost.exe"
+            | "securityhealthservice.exe"
+            | "msmpeng.exe"
+            | "freetypeserver.exe"
+            | "freetype.exe"
+    )
+}
+
+fn collect_running_processes(
+    apps: &mut Vec<AppWindow>,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let self_pid = unsafe { GetCurrentProcessId() };
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return;
+    };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut ok = unsafe { Process32FirstW(snap, &mut entry).is_ok() };
+    while ok {
+        let pid = entry.th32ProcessID;
+        if pid != 0 && pid != self_pid {
+            let nul = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let exe = String::from_utf16_lossy(&entry.szExeFile[..nul]).to_lowercase();
+            if exe.ends_with(".exe") && !is_ignored_background_exe(&exe) && !seen.contains(&exe) {
+                if let Some(path) = process_path(pid) {
+                    let friendly = exe_friendly_name(&path)
+                        .unwrap_or_else(|| exe.trim_end_matches(".exe").to_string());
+                    seen.insert(exe.clone());
+                    apps.push(AppWindow {
+                        app: exe,
+                        title: friendly,
+                        source: "running".into(),
+                        path,
+                    });
+                }
+            }
+        }
+        ok = unsafe { Process32NextW(snap, &mut entry).is_ok() };
+    }
+    let _ = unsafe { CloseHandle(snap) };
+}
+
+fn collect_start_menu_apps(
+    apps: &mut Vec<AppWindow>,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    let mut roots = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        roots.push(
+            PathBuf::from(appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    if let Some(program_data) = std::env::var_os("PROGRAMDATA") {
+        roots.push(
+            PathBuf::from(program_data)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+    for root in roots {
+        scan_lnk_dir(&root, 0, apps, seen);
+    }
+    if com_ok {
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn scan_lnk_dir(
+    dir: &std::path::Path,
+    depth: usize,
+    apps: &mut Vec<AppWindow>,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    if depth > 4 || apps.len() >= 400 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            scan_lnk_dir(&path, depth + 1, apps, seen);
+            continue;
+        }
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            continue;
+        }
+        let Some(target) = resolve_lnk_target(&path) else {
+            continue;
+        };
+        let target_path = std::path::Path::new(&target);
+        let Some(file_name) = target_path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let exe = file_name.to_lowercase();
+        if !exe.ends_with(".exe")
+            || is_ignored_background_exe(&exe)
+            || exe.contains("unins")
+            || exe.contains("uninstall")
+            || seen.contains(&exe)
+        {
+            continue;
+        }
+        let title = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| exe_friendly_name(&target))
+            .unwrap_or_else(|| exe.trim_end_matches(".exe").to_string());
+        seen.insert(exe.clone());
+        apps.push(AppWindow {
+            app: exe,
+            title,
+            source: "start_menu".into(),
+            path: target,
+        });
+    }
+}
+
+fn resolve_lnk_target(lnk: &std::path::Path) -> Option<String> {
+    use windows::core::Interface;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let persist: IPersistFile = link.cast().ok()?;
+        persist
+            .Load(&HSTRING::from(lnk.as_os_str()), STGM_READ)
+            .ok()?;
+        let mut target = [0u16; 1024];
+        link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+            .ok()?;
+        let nul = target.iter().position(|&c| c == 0).unwrap_or(target.len());
+        let resolved = String::from_utf16_lossy(&target[..nul]);
+        (!resolved.trim().is_empty() && std::path::Path::new(&resolved).is_file())
+            .then_some(resolved)
+    }
+}
+
+fn exe_friendly_name(exe_path: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+    let wide_path = HSTRING::from(exe_path);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&wide_path, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&wide_path, None, size, data.as_mut_ptr().cast()).ok()?;
+        let mut trans_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+        let mut trans_len = 0u32;
+        let lang_codepage = if VerQueryValueW(
+            data.as_ptr().cast(),
+            w!(r"\VarFileInfo\Translation"),
+            &mut trans_ptr,
+            &mut trans_len,
+        )
+        .as_bool()
+            && !trans_ptr.is_null()
+            && trans_len >= 4
+        {
+            let pair = std::slice::from_raw_parts(trans_ptr as *const u16, 2);
+            format!("{:04x}{:04x}", pair[0], pair[1])
+        } else {
+            "040904b0".to_string()
+        };
+        for field in ["FileDescription", "ProductName"] {
+            let query = HSTRING::from(format!(r"\StringFileInfo\{lang_codepage}\{field}"));
+            let mut value_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+            let mut value_len = 0u32;
+            if VerQueryValueW(data.as_ptr().cast(), &query, &mut value_ptr, &mut value_len)
+                .as_bool()
+                && !value_ptr.is_null()
+                && value_len > 1
+            {
+                let slice =
+                    std::slice::from_raw_parts(value_ptr as *const u16, value_len as usize - 1);
+                let text = String::from_utf16_lossy(slice);
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+        None
+    }
 }
 
 // —— 状态栏 ——

@@ -127,4 +127,8 @@ FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://
 
 ### 可选离线语音输入（sherpa-onnx）
 
-FreeType 的可选离线语音功能默认关闭。独立语音子进程通过 `windows/server/src/voice/ffi/` 中的 Apache-2.0 C ABI 布局动态加载 [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `v1.13.8`（固定修订 `11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf`）运行库。运行库 DLL、Silero VAD 与各离线语音模型均由用户在设置中按需下载或从本地文件导入，不随 FreeType 安装器或来源包分发；各模型来源、校验值与发布方许可在 `windows/app/voice_models.json` 中逐项标明。
+FreeType 的可选离线语音功能默认关闭。独立语音子进程通过 `windows/server/src/voice/ffi/` 中的 Apache-2.0 C ABI 布局动态加载 [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `v1.13.8`（固定修订 `11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf`）运行库。运行库 DLL、Silero VAD 与各离线语音模型（含 Apache-2.0 许可的 Qwen3-ASR 0.6B）均由用户在设置中按需下载或从本地文件导入，不随 FreeType 安装器或来源包分发；各模型来源、校验值与发布方许可在 `windows/app/voice_models.json` 中逐项标明。
+
+### 可选语音 AI 润色、翻译与选区改写（async-openai / voltip v0.0.20 / Handy / Mozc / uiautomation）
+
+FreeType 的可选语音 AI 润色、翻译与选区改写功能默认关闭（默认完全离线，不含内置密钥）。HTTP 与 OpenAI 兼容协议使用 Rust 社区依赖 `async-openai` 0.43.0 / `async-openai-macros` 0.3.0（MIT，随仓库根许可固定留存）与 `reqwest` 0.13（MIT OR Apache-2.0），其传递依赖 `eventsource-stream` 0.2.3 在上游 `Cargo.toml` 与 `README.md` 声明 `MIT OR Apache-2.0` 但未放独立 `LICENSE` 文件，本次分发选用 Apache-2.0 并随包附带 SPDX Apache-2.0 全文与上游声明文件；语音预设、防提示词注入输出契约、选区 nonce 隔离与答案清洗复用 [sunerpy/voltip](https://github.com/sunerpy/voltip) 最后 Apache-2.0 版本 `v0.0.20`（固定修订 `25f3006a661c2cfd22ade80588e411292a4073db`，Apache-2.0）；推理模型自动降速与按端点 4xx 拒绝回退缓存参考复用 [cjpais/Handy](https://github.com/cjpais/Handy)（固定修订 `da0efb5e43273ce8bd5901362079726b9843d62d`，MIT）。TSF/IMM32 选区读取与原地替换复用 [google/mozc](https://github.com/google/mozc)（固定修订 `849994351a2f420191d147ae61ddd97b573c6c0b`，BSD-3-Clause）方案，非 TSF 宿主兜底读取使用 Rust 依赖 `uiautomation` 0.25.3 / `uiautomation_derive` 0.7.11（Apache-2.0，随仓库根许可固定留存）。

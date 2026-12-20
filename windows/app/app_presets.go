@@ -9,6 +9,54 @@ import (
 
 var presetModes = []choice{{"english", "英文"}, {"chinese", "中文"}}
 
+func appSourceLabel(source string) string {
+	switch source {
+	case "window":
+		return "窗口"
+	case "running":
+		return "运行中"
+	case "start_menu":
+		return "开始菜单"
+	default:
+		return ""
+	}
+}
+
+func appOptionLabel(app AppWindow, configured bool) string {
+	var tags []string
+	if configured {
+		tags = append(tags, "已设置")
+	}
+	if src := appSourceLabel(app.Source); src != "" {
+		tags = append(tags, src)
+	}
+	prefix := ""
+	if len(tags) > 0 {
+		prefix = "[" + strings.Join(tags, "/") + "] "
+	}
+	if app.Title != "" && !strings.EqualFold(app.Title, app.App) {
+		return prefix + app.App + " — " + app.Title
+	}
+	return prefix + app.App
+}
+
+// filterDiscoveredApps 按名称、文件名或完整路径即时过滤发现的程序列表（W02）。
+func filterDiscoveredApps(apps []AppWindow, query string) []AppWindow {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return apps
+	}
+	out := make([]AppWindow, 0, len(apps))
+	for _, app := range apps {
+		if strings.Contains(strings.ToLower(app.App), q) ||
+			strings.Contains(strings.ToLower(app.Title), q) ||
+			strings.Contains(strings.ToLower(app.Path), q) {
+			out = append(out, app)
+		}
+	}
+	return out
+}
+
 // Vim 规则与切入程序时的语言预设独立；不要求用户启用切入自动切换。
 func (s *settings) vimSection(c *ui.Context) {
 	addVimApp := func() {
@@ -28,12 +76,22 @@ func (s *settings) vimSection(c *ui.Context) {
 	}
 	section(c, "Vim 模式", func() {
 		s.settingBlock(c, "features/Vim 程序", func() {
-			ui.Row(c).FillWidth().Padding(space3, 0).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-				settingInput(c, &s.newVimApp).Label("Vim 程序名").Placeholder("输入程序名，例如 code.exe 或 gvim.exe").
-					Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1).OnSubmit(addVimApp)
-				if actionButton(c, "添加程序").Label("添加 Vim 程序").Clicked() {
-					addVimApp()
-				}
+			subContent(c, func() {
+				s.appPickerBar(c, &s.newVimApp, func(app string) bool {
+					for _, existing := range s.config.VimModeApps {
+						if existing == app {
+							return true
+						}
+					}
+					return false
+				}, nil)
+				ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
+					settingInput(c, &s.newVimApp).Label("Vim 程序名").Placeholder("输入程序名，例如 code.exe 或 gvim.exe").
+						Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1).OnSubmit(addVimApp)
+					if actionButton(c, "添加程序").Label("添加 Vim 程序").Clicked() {
+						addVimApp()
+					}
+				})
 			})
 		})
 		remove := -1
@@ -76,11 +134,45 @@ func (s *settings) refreshApps() {
 		response, err := s.backend.Call(op("list_apps"))
 		return func() {
 			if err != nil {
-				s.notice = "读取打开的窗口失败：" + err.Error()
+				s.notice = "扫描程序列表失败：" + err.Error()
 				return
 			}
 			s.apps = response.Apps
-			s.notice = fmt.Sprintf("已找到 %d 个打开的程序", len(s.apps))
+			s.notice = fmt.Sprintf("已扫描 %d 个程序（窗口、运行中与开始菜单）", len(s.apps))
+		}
+	})
+}
+
+// appPickerBar 渲染 W02 统一程序选择器：支持按名称/EXE/路径即时搜索与标注来源。
+func (s *settings) appPickerBar(c *ui.Context, target *string, isConfigured func(string) bool, onPick func()) {
+	ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
+		if len(s.apps) > 0 {
+			settingInput(c, &s.appSearch).Label("搜索程序").Placeholder("按名称、EXE 或路径筛选").
+				Width(180).MaxWidthPercent(100).Shrink(1)
+			filtered := filterDiscoveredApps(s.apps, s.appSearch)
+			options := []string{"从列表挑选"}
+			selected := "从列表挑选"
+			for i, app := range filtered {
+				configured := isConfigured != nil && isConfigured(app.App)
+				options = append(options, appOptionLabel(app, configured))
+				if normalized, valid := normalizePresetApp(*target); valid && normalized == app.App {
+					selected = options[i+1]
+				}
+			}
+			if settingSelect(c, &selected, options).Label("发现的程序").Width(280).MaxWidthPercent(100).Shrink(1).Changed() && selected != "从列表挑选" {
+				for i, app := range filtered {
+					if options[i+1] == selected {
+						*target = app.App
+						if onPick != nil {
+							onPick()
+						}
+						break
+					}
+				}
+			}
+		}
+		if actionButton(c, "刷新程序列表").Clicked() {
+			s.refreshApps()
 		}
 	})
 }
@@ -128,30 +220,14 @@ func (s *settings) appPresetSection(c *ui.Context) {
 			s.settingBlock(c, "features/指定软件规则", func() {
 				subContent(c, func() {
 					caption(c, "其他程序和全局状态不受影响；重启后保留规则")
-					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-						if len(s.apps) > 0 {
-							options := []string{"手动输入"}
-							selected := "手动输入"
-							for i, app := range s.apps {
-								options = append(options, app.App+" — "+app.Title)
-								if normalized, valid := normalizePresetApp(s.newPresetApp); valid && normalized == app.App {
-									selected = options[i+1]
-								}
-							}
-							if settingSelect(c, &selected, options).Label("打开的窗口").Width(280).MaxWidthPercent(100).Shrink(1).Changed() && selected != "手动输入" {
-								for i, app := range s.apps {
-									if options[i+1] == selected {
-										s.newPresetApp = app.App
-										s.presetError = ""
-										break
-									}
-								}
+					s.appPickerBar(c, &s.newPresetApp, func(app string) bool {
+						for _, rule := range s.config.AppPresetRules {
+							if rule.App == app {
+								return true
 							}
 						}
-						if actionButton(c, "刷新打开的窗口").Clicked() {
-							s.refreshApps()
-						}
-					})
+						return false
+					}, func() { s.presetError = "" })
 					ui.Row(c).Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
 						input := settingInput(c, &s.newPresetApp).Label("指定程序").Placeholder("程序名或完整路径，例如 code.exe").Grow(1).Basis(240).MinWidth(180).MaxWidthPercent(100).Shrink(1).OnSubmit(s.addPreset)
 						if input.Changed() && s.presetError != "" {

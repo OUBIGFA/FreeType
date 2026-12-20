@@ -84,6 +84,40 @@
       "source": "https://raw.githubusercontent.com/RustAudio/dasp/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-MIT",
       "gitBlob": "b35b54912ac435a64227b09c9347475caefa1cbd",
       "sha256": "b1d6df41ed3aa96806e74c729444d7c121d90e6660a6aed01d298e03fde475a0"
+    },
+    {
+      "file": "third_party/licenses/Handy-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/cjpais/Handy/da0efb5e43273ce8bd5901362079726b9843d62d/LICENSE",
+      "sha256": "3564e8ec14055ed54f896e8660a62627ea4fc3a1b64f72b798593df00e1f4edc"
+    },
+    {
+      "file": "third_party/licenses/Mozc-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/google/mozc/849994351a2f420191d147ae61ddd97b573c6c0b/LICENSE",
+      "sha256": "44cdd923b91ea9199293abecc2762c70c87dbf1e581c027a94c416368d1a648c"
+    },
+    {
+      "file": "third_party/licenses/async-openai-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/64bit/async-openai/e4daebb3ef3f4b89df9fbab5fb319bff077dcfce/LICENSE",
+      "gitBlob": "1d474a04258b2d3b5ea38e387a34526ba269d4ab",
+      "sha256": "ee868fed90a90ad13be5299481f067166938227d77d5ca5cdb9fbeb8c6137d41"
+    },
+    {
+      "file": "third_party/licenses/uiautomation-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/leexgone/uiautomation-rs/56173c2ef461af24ca94500112f0ad81d182873c/LICENSE",
+      "gitBlob": "689d4aabe901b9d449fb0879167a5243c34a3481",
+      "sha256": "e0b0d94311c9b52be1389c4826991c8e644a8fca59efd93383c275d5dd611fba"
+    },
+    {
+      "file": "third_party/licenses/eventsource-stream-Cargo.toml.txt",
+      "source": "https://raw.githubusercontent.com/jpopesculian/eventsource-stream/3d46f1c758f9ee4681e9da0427556d24c53f9c01/Cargo.toml",
+      "gitBlob": "3f6ba7c83d74eaf5cd6fa3f322b2591daa043e0e",
+      "sha256": "725711996fb72721abc35595e0703ca2d1b55cb4d98cc5ade959fc0f8c2e86a4"
+    },
+    {
+      "file": "third_party/licenses/eventsource-stream-README.txt",
+      "source": "https://raw.githubusercontent.com/jpopesculian/eventsource-stream/3d46f1c758f9ee4681e9da0427556d24c53f9c01/README.md",
+      "gitBlob": "dee046f995eb4594482bc60fc975e8e9b1b4b597",
+      "sha256": "f17f6cc26f19643dbadaaad9901d245d4645ef8fbac8266b33105392dd1f8601"
     }
   ],
   "nsisSource": {

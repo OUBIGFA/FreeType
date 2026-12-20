@@ -33,6 +33,18 @@ pub struct Frame {
     /// 鼠标长按触发语音的时长（毫秒）；零表示未开启，文本服务据此装卸本线程鼠标钩子。
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub voice_press_ms: u32,
+    /// 为 true 时，本次 commit 替换启动语音/AI 改写时锁定的文档选区，而不是普通插入。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replace_selection: bool,
+    /// 开启了选区语音改写或选区 AI 快捷键，TSF 触发前应尝试读取当前选中文字。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub want_selection: bool,
+    /// 服务端请求 TSF 捕获当前非敏感选区并用选中文字发起 AI 直接改写（`hotkey_ai_edit`）。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capture_ai_selection: bool,
+    /// 服务端请求 TSF 捕获当前非敏感选区并用选中文字启动语音改写（`voice_ai_selection_edit`）。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capture_voice_selection: bool,
     #[serde(default)]
     pub enhancement_pending: bool,
     /// Optional sentence editing metadata; offsets refer to the original keys.

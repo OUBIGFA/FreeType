@@ -136,61 +136,11 @@ func (t *modelTransfer) Write(chunk []byte) (int, error) {
 	return len(chunk), nil
 }
 
-// Download to an exclusive sibling. A complete length and digest are required
-// before the model becomes visible to the service. Downloading never enables it.
+// Download with W01 strong-ETag Range resume and free-disk-space pre-check.
+// A complete length and digest are required before the model becomes visible
+// to the service. Downloading never enables it.
 func downloadEnhancement(ctx context.Context, client *http.Client, url, target, digest string, size int64, report modelReporter) error {
-	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	transfer := modelTransfer{modelProgress: modelProgress{total: size}, report: report}
-	if report != nil {
-		report(transfer.modelProgress)
-	}
-	response, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载失败：%s", response.Status)
-	}
-	file, err := os.CreateTemp(filepath.Dir(target), "model-*.partial")
-	if err != nil {
-		return err
-	}
-	temp := file.Name()
-	defer func() { file.Close(); os.Remove(temp) }()
-	sum := sha256.New()
-	var out io.Writer = io.MultiWriter(file, sum)
-	if report != nil {
-		out = io.MultiWriter(out, &transfer)
-	}
-	n, err := io.Copy(out, io.LimitReader(response.Body, size+1))
-	if err != nil {
-		return err
-	}
-	if n != size {
-		return fmt.Errorf("模型大小不正确：收到 %d 字节", n)
-	}
-	report.stage("正在校验模型")
-	if hex.EncodeToString(sum.Sum(nil)) != digest {
-		return fmt.Errorf("模型校验失败，请重新下载")
-	}
-	if err = file.Sync(); err != nil {
-		return err
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	// A verified existing file needs no replacement and may be in use.
-	if _, err = os.Stat(target); err == nil {
-		return fmt.Errorf("模型已存在，请先删除后重新下载")
-	}
-	return os.Rename(temp, target)
+	return downloadResumable(ctx, client, url, target, digest, size, report)
 }
 
 func (m modelSource) pointer(root string) string { return filepath.Join(root, m.id+".json") }

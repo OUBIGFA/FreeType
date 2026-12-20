@@ -41,6 +41,10 @@ LangString FT_ENABLE_FAILED ${LANG_SIMPCHINESE} "无法加入当前用户的输�
 LangString FT_ENABLE_FAILED ${LANG_TRADCHINESE} "無法加入目前使用者的輸入法清單；安裝未完成；請重試安裝，仍失敗時查看服務日誌"
 LangString FT_ENABLE_FAILED ${LANG_ENGLISH} "Cannot add FreeType to this user's input method list； setup is incomplete； run setup again； if it fails, check the service log"
 
+LangString FT_DISABLE_WARN ${LANG_SIMPCHINESE} "用户语言列表刷新未完全成功；将继续注销系统输入法组件并保留用户数据，卸载完成后如有残留请注销或重启系统"
+LangString FT_DISABLE_WARN ${LANG_TRADCHINESE} "使用者語言清單重新整理未完全成功；將繼續取消註冊系統輸入法元件並保留使用者資料，解除安裝完成後如有殘留請登出或重新啟動系統"
+LangString FT_DISABLE_WARN ${LANG_ENGLISH} "User language list refresh reported a warning； continuing core TSF unregistration while keeping user data； sign out or restart if an entry remains"
+
 LangString FT_DISABLE_FAILED ${LANG_SIMPCHINESE} "无法移出当前用户的输入法列表；卸载已停止，程序和用户数据已保留；请运行安装器修复后再卸载"
 LangString FT_DISABLE_FAILED ${LANG_TRADCHINESE} "無法移出目前使用者的輸入法清單；解除安裝已停止，程式和使用者資料已保留；請執行安裝程式修復後再解除安裝"
 LangString FT_DISABLE_FAILED ${LANG_ENGLISH} "Cannot remove FreeType from this user's input method list； uninstall stopped； the program and user data are kept； run setup to repair FreeType before uninstalling"
@@ -206,12 +210,18 @@ FunctionEnd
 
 !macro customUnInstall
   Call un.FreeTypePrepare
+  ; $R9 记录 --disable 是否需要回滚（1 = 已移出需回滚，0 = 仅告警未阻断）
+  StrCpy $R9 "1"
   nsExec::Exec '"$INSTDIR\bin\FreeTypeServer.exe" --disable'
   Pop $0
   StrCmp $0 "0" disabled
+  StrCmp $0 "10" disable_warn
     MessageBox MB_ICONSTOP|MB_OK "$(FT_DISABLE_FAILED)" /SD IDOK
     SetErrorLevel 5
     Quit
+  disable_warn:
+    StrCpy $R9 "0"
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$(FT_DISABLE_WARN)" /SD IDOK
   disabled:
   ; ExecShellWait has no exit-code output. Only this invocation's marker permits cleanup.
   Delete "$PLUGINSDIR\freetype-unregister.ok"
@@ -219,6 +229,7 @@ FunctionEnd
   ExecShellWait "runas" "$INSTDIR\bin\FreeTypeServer.exe" '--unregister-tsf --marker "$PLUGINSDIR\freetype-unregister.ok"' SW_HIDE
   IfFileExists "$PLUGINSDIR\freetype-unregister.ok" unregistered unregister_failed
   unregister_failed:
+    StrCmp $R9 "0" user_reenabled
     nsExec::Exec '"$INSTDIR\bin\FreeTypeServer.exe" --enable'
     Pop $0
     StrCmp $0 "0" user_reenabled

@@ -312,9 +312,9 @@ impl ClientState {
         self.session.set_context(&self.context.clone());
     }
 
-    /// 上屏一段字：交界和段内的中英混输共用同一规则，再记进上文。
+    /// 上屏一段字：交界和段内的中英混输共用同一规则（避开网址与路径），再记进上文。
     fn emit(&mut self, text: &str, env: &Env) -> String {
-        let out = autospace::format_text(text, self.prev(), env.autospace_flags());
+        let out = autospace::format_text_with_context(text, &self.context, env.autospace_flags());
         self.committed_from = self.reported_context.clone();
         self.remember(&out);
         out
@@ -867,7 +867,11 @@ impl ClientState {
         };
         let flags = env.autospace_flags();
         if let Some(prev) = self.prev() {
-            if flags != 0 && c.is_ascii_alphanumeric() && autospace::needs_space(prev, c, flags) {
+            if flags != 0
+                && c.is_ascii_alphanumeric()
+                && !autospace::ends_with_url_or_path(&self.context)
+                && autospace::needs_space(prev, c, flags)
+            {
                 out.frame.handled = true;
                 out.frame.commit = Some(self.emit(&c.to_string(), env));
                 return out;

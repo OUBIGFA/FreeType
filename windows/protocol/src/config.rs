@@ -3,6 +3,89 @@ use super::*;
 
 /// 鼠标长按触发语音的可选时长（毫秒）。
 pub const VOICE_MOUSE_HOLD_MS: std::ops::RangeInclusive<u32> = 300..=5000;
+/// 语音松开热键后短延录时长（毫秒），避免提前松键吞掉尾音。
+pub const VOICE_TAIL_MS: std::ops::RangeInclusive<u32> = 0..=500;
+/// 语音 AI 请求超时范围（毫秒）。
+pub const VOICE_AI_TIMEOUT_MS: std::ops::RangeInclusive<u32> = 3000..=60000;
+/// 语音 AI 单次输出 token 上限范围。
+pub const VOICE_AI_MAX_TOKENS: std::ops::RangeInclusive<u32> = 128..=16384;
+
+pub const VOICE_AI_PROVIDERS: [&str; 12] = [
+    "openai",
+    "deepseek",
+    "siliconflow",
+    "dashscope",
+    "zhipu",
+    "kimi",
+    "volcengine",
+    "gemini",
+    "groq",
+    "openrouter",
+    "ollama",
+    "custom",
+];
+
+pub const VOICE_AI_PRESETS: [&str; 9] = [
+    "proofread",
+    "punctuation",
+    "formal",
+    "chat",
+    "translate",
+    "prompt",
+    "intent",
+    "notes",
+    "custom",
+];
+
+pub const VOICE_AI_API_MODES: [&str; 2] = ["chat", "responses"];
+
+/// 按应用覆盖语音 AI 预设：可为指定软件切换预设、追加场景说明，或设为 `off` 关闭润色。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceAiAppRule {
+    pub app: String,
+    pub preset: String,
+    #[serde(default)]
+    pub instruction: String,
+}
+
+/// 语音个人词典词条：正确写法（兼作 AI 术语表）与常见误识别写法。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceTerm {
+    pub term: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+}
+
+/// 语音替换规则（字面或正则）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceRule {
+    pub pattern: String,
+    pub replacement: String,
+    #[serde(default)]
+    pub regex: bool,
+    #[serde(default = "default_rule_enabled")]
+    pub enabled: bool,
+}
+
+fn default_rule_enabled() -> bool {
+    true
+}
+
+/// 语音个人词典与替换规则，独立保存为 `%APPDATA%\FreeType\voice_vocabulary.json`。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceVocabulary {
+    pub terms: Vec<VoiceTerm>,
+    pub rules: Vec<VoiceRule>,
+}
+
+/// 本机 DPAPI 加密保存的语音 AI 密钥状态（从不返回明文）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceAiKeyStatus {
+    pub has_key: bool,
+    #[serde(default)]
+    pub masked: String,
+}
 
 /// 默认状态和正在输入的状态分开：Global 是记忆策略，不能作为中/英文状态发给 DLL。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,13 +116,19 @@ pub struct AppPreset {
     pub mode: Mode,
 }
 
-/// 一个开着窗口的程序（设置里添加 [`AppPreset`] 时从中挑）。
+/// 一个可选择的程序（打开的窗口、运行中进程或开始菜单程序）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppWindow {
     /// 程序文件名，小写带扩展名。
     pub app: String,
-    /// 它的一个窗口标题（帮用户认出是哪个软件）。
+    /// 显示名（窗口标题、程序描述或快捷方式名）。
     pub title: String,
+    /// 来源：window（打开的窗口）、running（运行中进程）、start_menu（开始菜单）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    /// 可执行文件完整路径。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
 }
 
 /// 自定义候选窗皮肤颜色（十六进制 `#rrggbb`）。
@@ -303,6 +392,40 @@ pub struct Config {
     pub voice_microphone: String,
     /// 每七天检查已安装语音识别模型更新并自动替换（默认关闭）。
     pub voice_model_auto_update: bool,
+    /// 松开语音热键后延录时长（毫秒，默认 150），避免提前松键丢尾字。
+    pub voice_tail_ms: u32,
+    /// 自定义语音模型保存目录；空串使用默认 `%APPDATA%\FreeType\voice`。
+    pub voice_model_dir: String,
+    /// 使用整句模型时同时用已装的流式模型做实时预览（默认关闭）。
+    pub voice_stream_preview: bool,
+    /// 语音 AI 后处理总开关（默认关闭、完全离线）；开启后将识别文字发往用户配置的接口或本机 Ollama。
+    pub voice_ai_enabled: bool,
+    /// 服务商预设（openai / deepseek / siliconflow / dashscope / zhipu / kimi / volcengine / gemini / groq / openrouter / ollama / custom）。
+    pub voice_ai_provider: String,
+    /// 自定义接口地址；空串使用所选服务商默认地址。
+    pub voice_ai_base_url: String,
+    /// 模型名称；空串使用所选服务商默认模型。
+    pub voice_ai_model: String,
+    /// 接口形态：chat（`/chat/completions`）或 responses（`/responses`）。
+    pub voice_ai_api_mode: String,
+    /// AI 预设：proofread / punctuation / formal / chat / translate / prompt / intent / notes / custom。
+    pub voice_ai_preset: String,
+    /// 自定义预设指令（仅 `voice_ai_preset == "custom"` 时使用）。
+    pub voice_ai_custom_prompt: String,
+    /// AI 请求超时（毫秒，默认 15000）。
+    pub voice_ai_timeout_ms: u32,
+    /// AI 单次输出 token 上限（默认 4096）。
+    pub voice_ai_max_tokens: u32,
+    /// 发送前台程序名作术语与语气参考（仅开启 AI 时生效，默认开启）。
+    pub voice_ai_send_app_name: bool,
+    /// 发送窗口标题作上下文参考（默认关闭）。
+    pub voice_ai_send_window_title: bool,
+    /// 有选中文字时启动语音，将口述内容作为对选区的改写指令（默认关闭）。
+    pub voice_ai_selection_edit: bool,
+    /// 快捷键直接用当前 AI 预设润色或翻译当前选中文字（默认关闭）。
+    pub hotkey_ai_edit: String,
+    /// 按应用覆盖 AI 预设或关闭润色。
+    pub voice_ai_app_rules: Vec<VoiceAiAppRule>,
 
     // —— 实用功能 ——
     /// 快捷短语混入候选（编码完整对上时排第一）。
@@ -473,6 +596,23 @@ impl Default for Config {
             voice_mouse_hold_ms: 500,
             voice_microphone: String::new(),
             voice_model_auto_update: false,
+            voice_tail_ms: 150,
+            voice_model_dir: String::new(),
+            voice_stream_preview: false,
+            voice_ai_enabled: false,
+            voice_ai_provider: "openai".into(),
+            voice_ai_base_url: String::new(),
+            voice_ai_model: String::new(),
+            voice_ai_api_mode: "chat".into(),
+            voice_ai_preset: "proofread".into(),
+            voice_ai_custom_prompt: String::new(),
+            voice_ai_timeout_ms: 15000,
+            voice_ai_max_tokens: 4096,
+            voice_ai_send_app_name: true,
+            voice_ai_send_window_title: false,
+            voice_ai_selection_edit: false,
+            hotkey_ai_edit: "off".into(),
+            voice_ai_app_rules: Vec::new(),
             quick_phrases: true,
             emoji_suggest: true,
             date_time: true,
@@ -733,6 +873,7 @@ impl Config {
             &mut self.hotkey_english,
             &mut self.hotkey_radical,
             &mut self.hotkey_voice,
+            &mut self.hotkey_ai_edit,
             &mut self.hotkey_punct,
             &mut self.hotkey_traditional,
             &mut self.hotkey_mode,
@@ -751,6 +892,7 @@ impl Config {
             "x-asr-zh-en-offline",
             "sense-voice-small",
             "fun-asr-nano",
+            "qwen3-asr-0.6b",
         ]
         .contains(&self.voice_model.as_str())
         {
@@ -759,10 +901,69 @@ impl Config {
         self.voice_mouse_hold_ms = self
             .voice_mouse_hold_ms
             .clamp(*VOICE_MOUSE_HOLD_MS.start(), *VOICE_MOUSE_HOLD_MS.end());
+        self.voice_tail_ms = self
+            .voice_tail_ms
+            .clamp(*VOICE_TAIL_MS.start(), *VOICE_TAIL_MS.end());
         if self.voice_microphone.len() > 256 || self.voice_microphone.chars().any(char::is_control)
         {
             self.voice_microphone.clear();
         }
+        self.voice_model_dir = self.voice_model_dir.trim().to_string();
+        if self.voice_model_dir.len() > 260 || self.voice_model_dir.chars().any(char::is_control) {
+            self.voice_model_dir.clear();
+        }
+        if !VOICE_AI_PROVIDERS.contains(&self.voice_ai_provider.as_str()) {
+            self.voice_ai_provider = d.voice_ai_provider;
+        }
+        self.voice_ai_base_url = self.voice_ai_base_url.trim().to_string();
+        if self.voice_ai_base_url.len() > 512
+            || self.voice_ai_base_url.chars().any(char::is_control)
+        {
+            self.voice_ai_base_url.clear();
+        }
+        self.voice_ai_model = self.voice_ai_model.trim().to_string();
+        if self.voice_ai_model.len() > 160 || self.voice_ai_model.chars().any(char::is_control) {
+            self.voice_ai_model.clear();
+        }
+        if !VOICE_AI_API_MODES.contains(&self.voice_ai_api_mode.as_str()) {
+            self.voice_ai_api_mode = d.voice_ai_api_mode;
+        }
+        if !VOICE_AI_PRESETS.contains(&self.voice_ai_preset.as_str()) {
+            self.voice_ai_preset = d.voice_ai_preset;
+        }
+        self.voice_ai_custom_prompt = self
+            .voice_ai_custom_prompt
+            .trim()
+            .chars()
+            .take(1000)
+            .collect();
+        self.voice_ai_timeout_ms = self
+            .voice_ai_timeout_ms
+            .clamp(*VOICE_AI_TIMEOUT_MS.start(), *VOICE_AI_TIMEOUT_MS.end());
+        self.voice_ai_max_tokens = self
+            .voice_ai_max_tokens
+            .clamp(*VOICE_AI_MAX_TOKENS.start(), *VOICE_AI_MAX_TOKENS.end());
+        let mut ai_rules: Vec<VoiceAiAppRule> = Vec::new();
+        for rule in std::mem::take(&mut self.voice_ai_app_rules) {
+            let Some(app) = normalize_app_name(&rule.app) else {
+                continue;
+            };
+            let preset = if rule.preset == "off" || VOICE_AI_PRESETS.contains(&rule.preset.as_str())
+            {
+                rule.preset
+            } else {
+                "proofread".into()
+            };
+            let instruction: String = rule.instruction.trim().chars().take(500).collect();
+            if ai_rules.len() < MAX_APP_PRESETS && ai_rules.iter().all(|r| r.app != app) {
+                ai_rules.push(VoiceAiAppRule {
+                    app,
+                    preset,
+                    instruction,
+                });
+            }
+        }
+        self.voice_ai_app_rules = ai_rules;
         // 同一个程序只留最先的一条：匹配时不分大小写，重复的规则没有意义
         let mut rules: Vec<AppPreset> = Vec::new();
         for rule in std::mem::take(&mut self.app_preset_rules) {

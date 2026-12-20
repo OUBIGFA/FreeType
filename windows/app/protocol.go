@@ -79,37 +79,54 @@ type Config struct {
 	NumpadDot       bool   `json:"numpad_dot"`
 	NumpadDigits    bool   `json:"numpad_digits"`
 
-	FullwidthPunct       bool        `json:"fullwidth_punct"`
-	DigitHalfwidthPunct  bool        `json:"digit_halfwidth_punct"`
-	DigitPunctExceptions bool        `json:"digit_punct_exceptions"`
-	DigitPunctFullwidth  int         `json:"digit_punct_fullwidth"`
-	CornerQuotes         bool        `json:"corner_quotes"`
-	AutoPair             bool        `json:"auto_pair"`
-	AutoPairAbsorb       bool        `json:"auto_pair_absorb_closing"`
-	AutoPairWrap         bool        `json:"auto_pair_wrap_selection"`
-	DictionaryAutoUpdate bool        `json:"dictionary_auto_update"`
-	Autospace            bool        `json:"autospace"`
-	AutospaceLetters     bool        `json:"autospace_letters"`
-	AutospaceDigits      bool        `json:"autospace_digits"`
-	DefaultMode          string      `json:"default_mode"`
-	ModeScope            string      `json:"mode_scope"`
-	Traditional          bool        `json:"traditional"`
-	AppPresets           bool        `json:"app_presets"`
-	AppPresetRules       []AppPreset `json:"app_preset_rules"`
-	VimModeApps          []string    `json:"vim_mode_apps"`
-	EnglishCorrection    bool        `json:"english_correction"`
-	EnglishSpace         bool        `json:"english_space"`
-	EnglishGloss         bool        `json:"english_gloss"`
-	HotkeyEnglish        string      `json:"hotkey_english"`
-	HotkeyRadical        string      `json:"hotkey_radical"`
-	VoiceEnabled         bool        `json:"voice_enabled"`
-	VoiceModel           string      `json:"voice_model"`
-	HotkeyVoice          string      `json:"hotkey_voice"`
-	VoiceSound           bool        `json:"voice_sound"`
-	VoiceMouseHold       bool        `json:"voice_mouse_hold"`
-	VoiceMouseHoldMS     int         `json:"voice_mouse_hold_ms"`
-	VoiceMicrophone      string      `json:"voice_microphone"`
-	VoiceModelAutoUpdate bool        `json:"voice_model_auto_update"`
+	FullwidthPunct         bool             `json:"fullwidth_punct"`
+	DigitHalfwidthPunct    bool             `json:"digit_halfwidth_punct"`
+	DigitPunctExceptions   bool             `json:"digit_punct_exceptions"`
+	DigitPunctFullwidth    int              `json:"digit_punct_fullwidth"`
+	CornerQuotes           bool             `json:"corner_quotes"`
+	AutoPair               bool             `json:"auto_pair"`
+	AutoPairAbsorb         bool             `json:"auto_pair_absorb_closing"`
+	AutoPairWrap           bool             `json:"auto_pair_wrap_selection"`
+	DictionaryAutoUpdate   bool             `json:"dictionary_auto_update"`
+	Autospace              bool             `json:"autospace"`
+	AutospaceLetters       bool             `json:"autospace_letters"`
+	AutospaceDigits        bool             `json:"autospace_digits"`
+	DefaultMode            string           `json:"default_mode"`
+	ModeScope              string           `json:"mode_scope"`
+	Traditional            bool             `json:"traditional"`
+	AppPresets             bool             `json:"app_presets"`
+	AppPresetRules         []AppPreset      `json:"app_preset_rules"`
+	VimModeApps            []string         `json:"vim_mode_apps"`
+	EnglishCorrection      bool             `json:"english_correction"`
+	EnglishSpace           bool             `json:"english_space"`
+	EnglishGloss           bool             `json:"english_gloss"`
+	HotkeyEnglish          string           `json:"hotkey_english"`
+	HotkeyRadical          string           `json:"hotkey_radical"`
+	VoiceEnabled           bool             `json:"voice_enabled"`
+	VoiceModel             string           `json:"voice_model"`
+	HotkeyVoice            string           `json:"hotkey_voice"`
+	VoiceSound             bool             `json:"voice_sound"`
+	VoiceMouseHold         bool             `json:"voice_mouse_hold"`
+	VoiceMouseHoldMS       int              `json:"voice_mouse_hold_ms"`
+	VoiceMicrophone        string           `json:"voice_microphone"`
+	VoiceModelAutoUpdate   bool             `json:"voice_model_auto_update"`
+	VoiceTailMS            int              `json:"voice_tail_ms"`
+	VoiceModelDir          string           `json:"voice_model_dir"`
+	VoiceStreamPreview     bool             `json:"voice_stream_preview"`
+	VoiceAiEnabled         bool             `json:"voice_ai_enabled"`
+	VoiceAiProvider        string           `json:"voice_ai_provider"`
+	VoiceAiBaseURL         string           `json:"voice_ai_base_url"`
+	VoiceAiModel           string           `json:"voice_ai_model"`
+	VoiceAiApiMode         string           `json:"voice_ai_api_mode"`
+	VoiceAiPreset          string           `json:"voice_ai_preset"`
+	VoiceAiCustomPrompt    string           `json:"voice_ai_custom_prompt"`
+	VoiceAiTimeoutMS       int              `json:"voice_ai_timeout_ms"`
+	VoiceAiMaxTokens       int              `json:"voice_ai_max_tokens"`
+	VoiceAiSendAppName     bool             `json:"voice_ai_send_app_name"`
+	VoiceAiSendWindowTitle bool             `json:"voice_ai_send_window_title"`
+	VoiceAiSelectionEdit   bool             `json:"voice_ai_selection_edit"`
+	HotkeyAiEdit           string           `json:"hotkey_ai_edit"`
+	VoiceAiAppRules        []VoiceAiAppRule `json:"voice_ai_app_rules"`
 
 	QuickPhrases           bool     `json:"quick_phrases"`
 	EmojiSuggest           bool     `json:"emoji_suggest"`
@@ -176,7 +193,8 @@ func defaultConfig() Config {
 	return Config{
 		ThemeMode:        "system",
 		CandidateSpacing: defaultCandidateSpacing(),
-		VoiceModel:       "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500,
+		VoiceModel:       "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500, VoiceTailMS: 150,
+		VoiceAiProvider: "openai", VoiceAiApiMode: "chat", VoiceAiPreset: "proofread", VoiceAiTimeoutMS: 15000, VoiceAiMaxTokens: 4096, VoiceAiSendAppName: true, HotkeyAiEdit: "off", VoiceAiAppRules: []VoiceAiAppRule{},
 		EnglishCorrection: true, EnglishSpace: true, EnglishGloss: true, HotkeyEnglish: "off", HotkeyRadical: "off",
 		PageSize: 7, Horizontal: true, FontSize: 18, FontFamily: "Microsoft YaHei", CandidateStyle: "pink", CandidateSkin: defaultCandidateSkin(), BrandIcon: "default", PinBadge: "pushpin",
 		InlinePreedit: "segmented", CandidatePreedit: true, CandidateFollow: true, CandidateSingleLine: true, ForceCandidateWindow: true, SentenceEditorPosition: "below",
@@ -247,10 +265,45 @@ type AppPreset struct {
 	Mode string `json:"mode"`
 }
 
-// AppWindow 是服务端发现的一个当前打开窗口所属程序。
+// AppWindow 是服务端发现的程序（打开的窗口、运行中进程或开始菜单快捷方式）。
 type AppWindow struct {
-	App   string `json:"app"`
-	Title string `json:"title"`
+	App    string `json:"app"`
+	Title  string `json:"title"`
+	Source string `json:"source,omitempty"`
+	Path   string `json:"path,omitempty"`
+}
+
+// VoiceAiAppRule 按程序覆盖语音 AI 预设或关闭润色。
+type VoiceAiAppRule struct {
+	App         string `json:"app"`
+	Preset      string `json:"preset"`
+	Instruction string `json:"instruction"`
+}
+
+// VoiceTerm 是语音个人词典词条。
+type VoiceTerm struct {
+	Term    string   `json:"term"`
+	Aliases []string `json:"aliases"`
+}
+
+// VoiceRule 是语音替换规则。
+type VoiceRule struct {
+	Pattern     string `json:"pattern"`
+	Replacement string `json:"replacement"`
+	Regex       bool   `json:"regex"`
+	Enabled     bool   `json:"enabled"`
+}
+
+// VoiceVocabulary 是语音个人词典与替换规则集合。
+type VoiceVocabulary struct {
+	Terms []VoiceTerm `json:"terms"`
+	Rules []VoiceRule `json:"rules"`
+}
+
+// VoiceAiKeyStatus 仅报告本机是否已保存 DPAPI 加密的 AI API Key。
+type VoiceAiKeyStatus struct {
+	HasKey bool   `json:"has_key"`
+	Masked string `json:"masked"`
 }
 
 // QuickPhrase 是一条快捷短语。
@@ -373,6 +426,8 @@ type Response struct {
 	Apps                 []AppWindow             `json:"apps,omitempty"`
 	TypingStats          map[string]typingDay    `json:"typing_stats,omitempty"`
 	ShuangpinExample     string                  `json:"shuangpin_example,omitempty"`
+	VoiceVocabulary      *VoiceVocabulary        `json:"voice_vocabulary,omitempty"`
+	VoiceAiKey           *VoiceAiKeyStatus       `json:"voice_ai_key,omitempty"`
 }
 
 type CandidateDiagnostics struct {

@@ -60,7 +60,7 @@ func TestAppPresetSettingsPageShowsWindowPickerAndRules(t *testing.T) {
 	b.config.AppPresets = true
 	tt := open(t, s, "实用功能")
 	tt.Frame()
-	for _, text := range []string{"指定软件规则", "刷新打开的窗口", "手动输入"} {
+	for _, text := range []string{"指定软件规则", "搜索程序", "刷新程序列表"} {
 		if !tt.HasText(text) {
 			t.Fatalf("打开指定软件设置后没有「%s」：%q", text, tt.Texts())
 		}

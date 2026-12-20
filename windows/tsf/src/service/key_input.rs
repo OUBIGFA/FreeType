@@ -183,9 +183,11 @@ pub(super) fn translate(wparam: WPARAM, lparam: LPARAM, test: bool) -> Option<Ke
         }
         let scan = ((lparam.0 >> 16) & 0xff) as u32;
         let mut buf = [0u16; 8];
-        // 4：不改动键盘状态（不打断死键）
+        // 4：不改动键盘状态（不打断死键）。美式国际键盘等布局下 `"`/`'`/`~`/`^`/`` ` ``
+        // 会返回 -1（死键）并在 buf[0] 给出基础符号：中文模式下应交由服务进程输出中文标点，
+        // 英文模式下服务进程放行，宿主仍正常完成死键组合。
         let n = ToUnicode(u32::from(vk), scan, Some(&state), &mut buf, 4);
-        if n != 1 {
+        if n != 1 && n != -1 {
             return None;
         }
         let keysym = char::from_u32(u32::from(buf[0])).and_then(keys::char_keysym)?;

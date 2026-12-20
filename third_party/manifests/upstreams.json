@@ -156,8 +156,44 @@
       "repository": "https://github.com/k2-fsa/sherpa-onnx",
       "version": "v1.13.8",
       "revision": "11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf",
-      "use": "可选离线语音子进程动态加载的 C ABI 结构体与函数布局（windows/server/src/voice/ffi/）；运行库 DLL、Silero VAD 与语音模型由用户按需下载或本地导入，不随安装器分发；模型清单参考水杉输入法公开目录",
+      "use": "可选离线语音子进程动态加载的 C ABI 结构体与函数布局（windows/server/src/voice/ffi/）；运行库 DLL、Silero VAD 与语音模型（含 Qwen3-ASR 0.6B）由用户按需下载或本地导入，不随安装器分发",
       "license": "Apache-2.0；见 third_party/licenses/Apache-2.0-LICENSE.txt"
+    },
+    {
+      "name": "voltip-refine (v0.0.20 Apache-2.0 baseline)",
+      "repository": "https://github.com/sunerpy/voltip",
+      "version": "v0.0.20",
+      "revision": "25f3006a661c2cfd22ade80588e411292a4073db",
+      "use": "复用最后 Apache-2.0 版本的语音后处理预设、防提示词注入输出契约、选区 nonce 隔离与答案清洗逻辑（windows/server/src/voice/ai/presets.rs、prompt.rs、mod.rs）；未引入 v0.0.21+ AGPL 代码",
+      "license": "Apache-2.0；见 third_party/licenses/Apache-2.0-LICENSE.txt"
+    },
+    {
+      "name": "Handy",
+      "repository": "https://github.com/cjpais/Handy",
+      "revision": "da0efb5e43273ce8bd5901362079726b9843d62d",
+      "use": "参考复用 src-tauri/src/llm_client.rs 中的推理模型降速/关闭思考参数适配与按端点 4xx 拒绝自动回退缓存（windows/server/src/voice/ai/mod.rs）",
+      "license": "MIT；见 third_party/licenses/Handy-LICENSE.txt",
+      "trackedEvidence": [
+        {
+          "path": "third_party/licenses/Handy-LICENSE.txt",
+          "bytes": 1064,
+          "sha256": "3564e8ec14055ed54f896e8660a62627ea4fc3a1b64f72b798593df00e1f4edc"
+        }
+      ]
+    },
+    {
+      "name": "Mozc TSF surrounding text and selection",
+      "repository": "https://github.com/google/mozc",
+      "revision": "849994351a2f420191d147ae61ddd97b573c6c0b",
+      "use": "复用 src/win32/tip/tip_surrounding_text.cc 与 tip_range_util.cc 的 TSF/IMM32 选区读取与原地替换思路（windows/tsf/src/service/document.rs、frames.rs）；非 TSF 宿主由 Apache-2.0 依赖 uiautomation 0.25.3 兜底",
+      "license": "BSD-3-Clause；见 third_party/licenses/Mozc-LICENSE.txt",
+      "trackedEvidence": [
+        {
+          "path": "third_party/licenses/Mozc-LICENSE.txt",
+          "bytes": 5734,
+          "sha256": "44cdd923b91ea9199293abecc2762c70c87dbf1e581c027a94c416368d1a648c"
+        }
+      ]
     }
   ]
 }

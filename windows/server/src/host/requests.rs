@@ -401,6 +401,97 @@ impl Host {
                     Response::error("语音输入只支持 Windows")
                 }
             }
+            Request::StartVoiceSelection { selection, key } => {
+                #[cfg(windows)]
+                {
+                    self.start_voice_selection(id, selection, key)
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (selection, key);
+                    Response::error("语音输入只支持 Windows")
+                }
+            }
+            Request::StartAiSelection { selection } => {
+                #[cfg(windows)]
+                {
+                    self.start_ai_selection(id, selection)
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = selection;
+                    Response::error("语音 AI 只支持 Windows")
+                }
+            }
+            Request::GetVoiceVocabulary => {
+                #[cfg(windows)]
+                {
+                    Response {
+                        voice_vocabulary: Some(crate::voice::vocabulary::load(self.store.dir())),
+                        ..Response::ok()
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    Response {
+                        voice_vocabulary: Some(freetype_protocol::VoiceVocabulary::default()),
+                        ..Response::ok()
+                    }
+                }
+            }
+            Request::SetVoiceVocabulary { vocabulary } => {
+                #[cfg(windows)]
+                {
+                    match crate::voice::vocabulary::save(self.store.dir(), vocabulary) {
+                        Ok(saved) => {
+                            self.mark_sync_change();
+                            Response {
+                                voice_vocabulary: Some(saved),
+                                ..Response::ok()
+                            }
+                        }
+                        Err(error) => Response::error(error),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = vocabulary;
+                    Response::ok()
+                }
+            }
+            Request::GetVoiceAiKeyStatus => {
+                #[cfg(windows)]
+                {
+                    Response {
+                        voice_ai_key: Some(crate::voice::ai::key_status(self.store.dir())),
+                        ..Response::ok()
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    Response {
+                        voice_ai_key: Some(freetype_protocol::VoiceAiKeyStatus::default()),
+                        ..Response::ok()
+                    }
+                }
+            }
+            Request::SetVoiceAiKey { api_key } => {
+                #[cfg(windows)]
+                {
+                    match crate::voice::ai::save_api_key(self.store.dir(), &api_key) {
+                        Ok(status) => Response {
+                            voice_ai_key: Some(status),
+                            ..Response::ok()
+                        },
+                        Err(error) => Response::error(error),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = api_key;
+                    Response::ok()
+                }
+            }
             Request::PollVoice { token } | Request::ReleaseVoice { token } => {
                 #[cfg(windows)]
                 {

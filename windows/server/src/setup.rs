@@ -284,18 +284,22 @@ pub fn register_tsf(bin_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// W04: 分层记录注销阶段的具体错误（TSF COM 注销、系统 DLL 清理、注册表清理），
+/// 便于定位是组件注销、文件占用还是注册表权限问题。
 pub fn unregister_tsf() -> Result<(), String> {
-    let mut errors = Vec::new();
+    let mut com_errors = Vec::new();
+    let mut dll_errors = Vec::new();
+    let mut reg_errors = Vec::new();
     let x64 = installed_dll(false);
     let x86 = installed_dll(true);
     if x64.exists() {
         if let Err(e) = call_dll(&x64, s!("DllUnregisterServer")) {
-            errors.push(e);
+            com_errors.push(format!("64 位 TSF 注销失败：{e}"));
         }
     }
     if x86.exists() {
         if let Err(e) = regsvr32_x86(&x86, true) {
-            errors.push(e);
+            com_errors.push(format!("32 位 TSF 注销失败：{e}"));
         }
     }
     for root in [
@@ -315,7 +319,7 @@ pub fn unregister_tsf() -> Result<(), String> {
         for path in components {
             for file in [path.to_path_buf(), path.with_file_name(ICON_NAME)] {
                 if let Err(e) = remove_file(&file) {
-                    errors.push(e);
+                    dll_errors.push(format!("系统文件占用或无法移除（{}）：{e}", file.display()));
                 }
             }
             if let Some(dir) = path.parent().filter(|dir| *dir != root) {
@@ -323,7 +327,7 @@ pub fn unregister_tsf() -> Result<(), String> {
             }
         }
         if let Err(e) = remove_file(&root.join("current.txt")) {
-            errors.push(e);
+            dll_errors.push(e);
         }
         if let Ok(entries) = std::fs::read_dir(root.join("brand")) {
             for entry in entries.flatten() {
@@ -335,7 +339,7 @@ pub fn unregister_tsf() -> Result<(), String> {
                     .is_some_and(valid_revision)
                 {
                     if let Err(error) = remove_file(&entry.path()) {
-                        errors.push(error);
+                        dll_errors.push(error);
                     }
                 }
             }
@@ -346,12 +350,22 @@ pub fn unregister_tsf() -> Result<(), String> {
     }
     let status = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, &HSTRING::from(REGISTRY_KEY)) };
     if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
-        errors.push(format!("删除注册表项失败；错误码 {}", status.0));
+        reg_errors.push(format!("TSF 注册表项清理失败；错误码 {}", status.0));
     }
-    if errors.is_empty() {
+    let mut summary = Vec::new();
+    if !com_errors.is_empty() {
+        summary.push(format!("【TSF 组件注销】{}", com_errors.join("；")));
+    }
+    if !dll_errors.is_empty() {
+        summary.push(format!("【系统 DLL 清理】{}", dll_errors.join("；")));
+    }
+    if !reg_errors.is_empty() {
+        summary.push(format!("【注册表清理】{}", reg_errors.join("；")));
+    }
+    if summary.is_empty() {
         Ok(())
     } else {
-        Err(errors.join("；"))
+        Err(summary.join("；"))
     }
 }
 
@@ -436,6 +450,28 @@ pub fn enable_for_user(enable: bool) -> Result<(), String> {
         };
         let _ = FreeLibrary(module);
         result
+    }
+}
+
+/// 当前用户的语言配置里是否还存在 FreeType。
+fn tip_registered_in_system() -> bool {
+    installed_dll(false).exists() || installed_dll(true).exists()
+}
+
+/// W04: 卸载移出用户语言列表结果分流：
+/// - `Ok(true)`: 已成功移出；
+/// - `Ok(false)`: 语言列表刷新返回失败但系统组件已缺失/残留列表异常（返回退出码 10 仅告警，不阻断核心注销）；
+/// - `Err(msg)`: 明确无法调用系统接口。
+pub fn disable_for_user_layered() -> Result<bool, String> {
+    match enable_for_user(false) {
+        Ok(()) => Ok(true),
+        Err(err) if !tip_registered_in_system() => {
+            crate::log(&format!(
+                "移出输入法列表告警（未阻断卸载，系统组件已缺失）：{err}"
+            ));
+            Ok(false)
+        }
+        Err(err) => Err(err),
     }
 }
 

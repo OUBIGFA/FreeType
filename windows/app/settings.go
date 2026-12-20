@@ -26,32 +26,49 @@ type undoNotice struct {
 // settings 是设置窗口的状态。界面在主线程上画；找服务进程的事放到 goroutine 里做，
 // 做完用 apply 回到主线程改状态。
 type settings struct {
-	voiceTasks                                            map[string]*voiceTask
-	voiceInstalled                                        map[string]voiceRelease
-	voiceChecked                                          time.Time
-	voiceRefreshing                                       bool
-	voiceMics                                             []string
-	voiceMicsLoading                                      bool
-	voiceConfirmDelete                                    string
-	voiceUpdates                                          *voiceUpdates
-	voiceUpdate                                           voiceUpdateState
-	checkShortcut                                         func(string) error
-	shortcutOpen, shortcutBusy                            bool
-	shortcutTarget, shortcutDraft, shortcutError          string
-	dateFormatsOpen, dateFormatsBusy                      bool
-	dateFormatsText, dateFormatsError, dateFormatsPreview string
-	candidateOptionsLoaded, candidateOptionsBusy          bool
-	candidateOptionsError                                 string
-	candidateOptions                                      []CandidateOption
-	candidateOptionsFormats                               []string
-	models                                                [2]modelView
-	enhancementBusy, enhancementRefreshing                bool
-	enhancementChecked                                    time.Time
-	enhancementCancel                                     context.CancelFunc
-	downloadingModel                                      string
-	enhancementGeneration                                 uint64
-	backend                                               Backend
-	version                                               string
+	voiceTasks                                             map[string]*voiceTask
+	voiceInstalled                                         map[string]voiceRelease
+	voiceChecked                                           time.Time
+	voiceRefreshing                                        bool
+	voiceMics                                              []string
+	voiceMicsLoading                                       bool
+	voiceConfirmDelete                                     string
+	voiceUpdates                                           *voiceUpdates
+	voiceUpdate                                            voiceUpdateState
+	voiceMicTesting                                        bool
+	voiceMicTestLevel                                      int
+	voiceMicTestCancel                                     context.CancelFunc
+	voiceVocabLoaded, voiceVocabLoading                    bool
+	voiceVocab                                             VoiceVocabulary
+	newVoiceTerm, newVoiceAliases                          string
+	newVoiceRulePattern, newVoiceRuleReplacement           string
+	newVoiceRuleRegex                                      bool
+	voiceAiKeyLoaded, voiceAiKeyLoading                    bool
+	voiceAiKeyStatus                                       VoiceAiKeyStatus
+	voiceAiKeyDraft                                        string
+	voiceAiModels                                          []string
+	voiceAiBusy                                            bool
+	voiceAiTestNote                                        string
+	newVoiceAiApp, newVoiceAiPreset, newVoiceAiInstruction string
+	appSearch                                              string
+	pickDirectory                                          func(title string) string
+	checkShortcut                                          func(string) error
+	shortcutOpen, shortcutBusy                             bool
+	shortcutTarget, shortcutDraft, shortcutError           string
+	dateFormatsOpen, dateFormatsBusy                       bool
+	dateFormatsText, dateFormatsError, dateFormatsPreview  string
+	candidateOptionsLoaded, candidateOptionsBusy           bool
+	candidateOptionsError                                  string
+	candidateOptions                                       []CandidateOption
+	candidateOptionsFormats                                []string
+	models                                                 [2]modelView
+	enhancementBusy, enhancementRefreshing                 bool
+	enhancementChecked                                     time.Time
+	enhancementCancel                                      context.CancelFunc
+	downloadingModel                                       string
+	enhancementGeneration                                  uint64
+	backend                                                Backend
+	version                                                string
 	// apply 在主线程上执行 fn 并重画；测试里直接执行。
 	apply func(fn func())
 	// inline：后台的事也在当前线程做完（测试用）。

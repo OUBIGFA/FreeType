@@ -90,18 +90,45 @@ def collect_rust(output):
                 selected.add(match.groups())
     metadata = json.loads(run(["cargo", "metadata", "--locked", "--format-version", "1",
                                "--filter-platform", "x86_64-pc-windows-msvc"]))
+    pinned_missing_licenses = {
+        ("async-openai", "0.43.0"): (
+            "e4daebb3ef3f4b89df9fbab5fb319bff077dcfce",
+            ["async-openai-LICENSE.txt"],
+        ),
+        ("async-openai-macros", "0.3.0"): (
+            "3d3f112464e65c5d30b8f01664e86d5b7818d9a2",
+            ["async-openai-LICENSE.txt"],
+        ),
+        ("dasp_sample", "0.11.0"): (
+            "97c3bb9b2363c0b46ac1633858bf1054fd02a980",
+            ["dasp_sample-LICENSE-APACHE.txt", "dasp_sample-LICENSE-MIT.txt"],
+        ),
+        ("eventsource-stream", "0.2.3"): (
+            "3d46f1c758f9ee4681e9da0427556d24c53f9c01",
+            ["Apache-2.0-LICENSE.txt", "eventsource-stream-Cargo.toml.txt", "eventsource-stream-README.txt"],
+        ),
+        ("uiautomation", "0.25.3"): (
+            "56173c2ef461af24ca94500112f0ad81d182873c",
+            ["uiautomation-LICENSE.txt"],
+        ),
+        ("uiautomation_derive", "0.7.11"): (
+            "56173c2ef461af24ca94500112f0ad81d182873c",
+            ["uiautomation-LICENSE.txt"],
+        ),
+    }
     components = []
     for package in sorted(metadata["packages"], key=lambda item: (item["name"], item["version"])):
         if package["source"] is None or (package["name"], package["version"]) not in selected:
             continue
         source = Path(package["manifest_path"]).parent
-        if (package["name"], package["version"]) == ("dasp_sample", "0.11.0") and not notice_files(source):
+        pinned = pinned_missing_licenses.get((package["name"], package["version"]))
+        if pinned is not None and not notice_files(source):
+            expected_sha1, license_files = pinned
             vcs = json.loads((source / ".cargo_vcs_info.json").read_text(encoding="utf-8"))
-            if vcs.get("git", {}).get("sha1") != "97c3bb9b2363c0b46ac1633858bf1054fd02a980":
-                raise ValueError("dasp_sample commit changed; re-verify pinned upstream license texts")
+            if vcs.get("git", {}).get("sha1") != expected_sha1:
+                raise ValueError(f"{package['name']} commit changed; re-verify pinned upstream license texts")
             component = copy_component(output, "rust:" + package["name"], package["version"],
-                                       ROOT / "third_party/licenses",
-                                       ["dasp_sample-LICENSE-APACHE.txt", "dasp_sample-LICENSE-MIT.txt"])
+                                       ROOT / "third_party/licenses", license_files)
         else:
             component = copy_component(output, "rust:" + package["name"], package["version"], source)
         component["licenseExpression"] = package["license"]
@@ -359,6 +386,24 @@ def collect(output):
     sherpa_ffi["licenseExpression"] = "Apache-2.0"
     sherpa_ffi["sourceUrl"] = "https://github.com/k2-fsa/sherpa-onnx"
     components.append(sherpa_ffi)
+    voltip_refine = copy_component(output, "engine:voltip-refine", "v0.0.20",
+                                   ROOT / "third_party/licenses", ["Apache-2.0-LICENSE.txt"],
+                                   ROOT / "windows/server/src/voice/ai/presets.rs")
+    voltip_refine["licenseExpression"] = "Apache-2.0"
+    voltip_refine["sourceUrl"] = "https://github.com/sunerpy/voltip/tree/25f3006a661c2cfd22ade80588e411292a4073db"
+    components.append(voltip_refine)
+    handy_llm = copy_component(output, "engine:handy-llm", "da0efb5e43273ce8bd5901362079726b9843d62d",
+                               ROOT / "third_party/licenses", ["Handy-LICENSE.txt"],
+                               ROOT / "windows/server/src/voice/ai/mod.rs")
+    handy_llm["licenseExpression"] = "MIT"
+    handy_llm["sourceUrl"] = "https://github.com/cjpais/Handy/tree/da0efb5e43273ce8bd5901362079726b9843d62d"
+    components.append(handy_llm)
+    mozc_tsf = copy_component(output, "engine:mozc-tsf-selection", "849994351a2f420191d147ae61ddd97b573c6c0b",
+                              ROOT / "third_party/licenses", ["Mozc-LICENSE.txt"],
+                              ROOT / "windows/tsf/src/service/document.rs")
+    mozc_tsf["licenseExpression"] = "BSD-3-Clause"
+    mozc_tsf["sourceUrl"] = "https://github.com/google/mozc/tree/849994351a2f420191d147ae61ddd97b573c6c0b"
+    components.append(mozc_tsf)
     licenses = ROOT / "third_party/licenses"
     symbols = json.loads((ROOT / "third_party/manifests/symbols.json").read_text(encoding="utf-8"))
     symbol_source = ROOT / symbols["path"]

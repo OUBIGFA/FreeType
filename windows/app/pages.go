@@ -94,6 +94,9 @@ func (s *settings) body(c *ui.Context, p palette) {
 								scroll.X, scroll.Y = 0, 0
 							}
 							s.page = pg.ID
+							if pg.ID != "voice" {
+								s.stopMicTest()
+							}
 							s.settingQuery, s.locatedSetting, s.revealSetting = "", "", false
 							if pg.ID == "stats" {
 								s.loadStats(false)

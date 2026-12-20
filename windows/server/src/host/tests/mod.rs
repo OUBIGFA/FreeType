@@ -116,6 +116,8 @@ impl Desktop for Foreground {
         vec![freetype_protocol::AppWindow {
             app: "code.exe".into(),
             title: "main.rs".into(),
+            source: "window".into(),
+            path: String::new(),
         }]
     }
 }

@@ -157,10 +157,10 @@ func TestShortcutSelectsShareTheWidthOfTheLongestOption(t *testing.T) {
 		view.Frame()
 		var widths []float32
 		for _, item := range s.shortcutSettings() {
-			if item.id == voiceShortcut {
-				// 语音快捷键在「语音输入」页，见 TestVoicePageGathersTriggersAndModels。
+			if item.id == voiceShortcut || item.id == aiEditShortcut {
+				// 语音与选区 AI 快捷键在「语音输入」页，不在「快捷键」页重复展示。
 				if _, ok := view.Find(item.name + "快捷键"); ok {
-					t.Fatal("voice shortcut is duplicated on the shortcut page")
+					t.Fatalf("%s shortcut is duplicated on the shortcut page", item.id)
 				}
 				continue
 			}
@@ -196,7 +196,7 @@ func TestShortcutPageKeepsPresetAndRecordingControlsVisible(t *testing.T) {
 		view.SetPreferences(ui.Preferences{TextScale: 1.5})
 		view.Frame()
 		for _, item := range s.shortcutSettings() {
-			if item.id == voiceShortcut {
+			if item.id == voiceShortcut || item.id == aiEditShortcut {
 				continue
 			}
 			for _, label := range []string{item.name + "快捷键", "录入" + item.name + "快捷键"} {

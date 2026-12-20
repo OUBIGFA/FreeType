@@ -3,6 +3,7 @@ package main
 // 「语音输入」页集中触发方式、提示音、麦克风和识别模型。下载、导入和删除都在后台进行；
 // 每个文件单独记进度和取消，几个模型可以同时下载。输入服务只读取装好的文件。
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,7 +32,12 @@ const voiceImportTask = "import"
 // 鼠标长按时长的范围与服务进程 VOICE_MOUSE_HOLD_MS 一致。
 const voiceHoldMinMS, voiceHoldMaxMS = 300, 5000
 
-func (s *settings) voiceRoot() string { return filepath.Join(s.status.DataDir, "voice") }
+func (s *settings) voiceRoot() string {
+	if custom := strings.TrimSpace(s.config.VoiceModelDir); custom != "" && filepath.IsAbs(custom) {
+		return custom
+	}
+	return filepath.Join(s.status.DataDir, "voice")
+}
 
 func (s *settings) voiceBusy() bool { return len(s.voiceTasks) > 0 }
 
@@ -167,16 +173,16 @@ func (s *settings) downloadVoice(m voiceAsset) {
 			if err := os.MkdirAll(root, 0700); err != nil {
 				return err
 			}
-			staging, err := os.MkdirTemp(root, "download-")
-			if err != nil {
+			staging := filepath.Join(root, ".downloads", part.ID)
+			if err := os.MkdirAll(staging, 0700); err != nil {
 				return err
 			}
-			// 下载的原始压缩包只是安装输入，装好后不留副本，也不放进回收站。
-			defer os.RemoveAll(staging)
 			source := filepath.Join(staging, part.Name)
-			if err = downloadEnhancement(ctx, client, part.URL, source, part.SHA256, part.Bytes, report); err != nil {
+			_ = os.Remove(source)
+			if err := downloadEnhancement(ctx, client, part.URL, source, part.SHA256, part.Bytes, report); err != nil {
 				return fmt.Errorf("下载 %s 失败：%w", part.Title, err)
 			}
+			defer os.Remove(source)
 			report.stage("正在安装")
 			return installVoiceAsset(ctx, root, part, source, s.voiceCheck(ctx, m.ID))
 		}, func(err error) {
@@ -214,15 +220,16 @@ func (s *settings) upgradeVoice(m voiceAsset, release voiceRelease) {
 		if err := os.MkdirAll(root, 0700); err != nil {
 			return err
 		}
-		staging, err := os.MkdirTemp(root, "download-")
-		if err != nil {
+		staging := filepath.Join(root, ".downloads", m.ID)
+		if err := os.MkdirAll(staging, 0700); err != nil {
 			return err
 		}
-		defer os.RemoveAll(staging)
 		source := filepath.Join(staging, updated.Name)
-		if err = downloadEnhancement(ctx, client, updated.URL, source, updated.SHA256, updated.Bytes, report); err != nil {
+		_ = os.Remove(source)
+		if err := downloadEnhancement(ctx, client, updated.URL, source, updated.SHA256, updated.Bytes, report); err != nil {
 			return fmt.Errorf("下载 %s 更新失败：%w", m.Title, err)
 		}
+		defer os.Remove(source)
 		report.stage("正在安装")
 		return installVoiceAsset(ctx, root, updated, source, s.voiceCheck(ctx, m.ID))
 	}, func(err error) {
@@ -375,6 +382,92 @@ func (s *settings) microphoneChoices() []choice {
 	return list
 }
 
+var voiceTailChoices = []choice{
+	{"0", "关闭（0 ms）"},
+	{"100", "100 ms"},
+	{"150", "150 ms（默认）"},
+	{"250", "250 ms"},
+	{"400", "400 ms"},
+}
+
+func (s *settings) stopMicTest() {
+	if s.voiceMicTestCancel != nil {
+		s.voiceMicTestCancel()
+		s.voiceMicTestCancel = nil
+	}
+	s.voiceMicTesting = false
+	s.voiceMicTestLevel = 0
+}
+
+func (s *settings) toggleMicTest() {
+	if s.voiceMicTesting {
+		s.stopMicTest()
+		return
+	}
+	exe := serverExe(s.resources)
+	mic := s.config.VoiceMicrophone
+	ctx, cancel := context.WithCancel(context.Background())
+	s.voiceMicTestCancel = cancel
+	s.voiceMicTesting = true
+	s.voiceMicTestLevel = 0
+	go func() {
+		defer cancel()
+		args := []string{"--voice-mic-test"}
+		if mic != "" {
+			args = append(args, mic)
+		}
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			s.apply(func() {
+				s.stopMicTest()
+				s.notice = "无法启动麦克风测试：" + err.Error()
+			})
+			return
+		}
+		if err := cmd.Start(); err != nil {
+			s.apply(func() {
+				s.stopMicTest()
+				s.notice = "无法启动麦克风测试：" + err.Error()
+			})
+			return
+		}
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			var ev struct {
+				Level int    `json:"level"`
+				Error string `json:"error"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &ev) != nil {
+				continue
+			}
+			if ev.Error != "" {
+				msg := ev.Error
+				s.apply(func() {
+					s.stopMicTest()
+					s.notice = msg
+				})
+				break
+			}
+			lv := ev.Level
+			s.apply(func() {
+				if s.voiceMicTesting {
+					s.voiceMicTestLevel = lv
+				}
+			})
+		}
+		_ = cmd.Wait()
+		s.apply(func() {
+			if s.voiceMicTesting {
+				s.voiceMicTesting = false
+				s.voiceMicTestLevel = 0
+				s.voiceMicTestCancel = nil
+			}
+		})
+	}()
+}
+
 func (s *settings) voicePage(c *ui.Context) {
 	if !s.loaded {
 		s.servicePendingPanel(c)
@@ -382,6 +475,8 @@ func (s *settings) voicePage(c *ui.Context) {
 	}
 	s.refreshVoice()
 	s.loadMicrophones()
+	s.loadVoiceVocabulary()
+	s.loadVoiceAiKeyStatus()
 	changed := false
 	section(c, "", func() {
 		changed = s.settingSwitch(c, "voice/语音输入", false, &s.config.VoiceEnabled) || changed
@@ -403,10 +498,35 @@ func (s *settings) voicePage(c *ui.Context) {
 				}
 			})
 		})
+		s.settingRow(c, "voice/松键延录", func() {
+			tailStr := fmt.Sprintf("%d", s.config.VoiceTailMS)
+			if choose(c, "松键延录", voiceTailChoices, &tailStr, 160) {
+				var parsed int
+				_, _ = fmt.Sscanf(tailStr, "%d", &parsed)
+				s.config.VoiceTailMS = parsed
+				changed = true
+			}
+		})
 		changed = s.settingSwitch(c, "voice/提示音", false, &s.config.VoiceSound) || changed
 		s.settingRow(c, "voice/麦克风", func() {
-			changed = choose(c, "麦克风", s.microphoneChoices(), &s.config.VoiceMicrophone, 240) || changed
+			ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+				if choose(c, "麦克风", s.microphoneChoices(), &s.config.VoiceMicrophone, 220) {
+					changed = true
+					if s.voiceMicTesting {
+						s.stopMicTest()
+					}
+				}
+				if s.voiceMicTesting {
+					ui.Progress(c, float64(s.voiceMicTestLevel)/100.0).Width(textSize(c, 80)).Label("麦克风电平")
+					if actionButton(c, "停止测试").Clicked() {
+						s.stopMicTest()
+					}
+				} else if actionButton(c, "测试麦克风").Clicked() {
+					s.toggleMicTest()
+				}
+			})
 		})
+		changed = s.settingSwitch(c, "voice/流式实时预览", false, &s.config.VoiceStreamPreview) || changed
 	})
 	// 开启后还缺的前提只提示一条，缺什么写什么。
 	if s.config.VoiceEnabled {
@@ -454,7 +574,29 @@ func (s *settings) voicePage(c *ui.Context) {
 				s.importVoice()
 			}
 		})
+		s.settingBlock(c, "voice/模型保存位置", func() {
+			row(c, setting("voice/模型保存位置").Title, s.voiceRoot(), func() {
+				ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+					if actionButton(c, "选择目录").Disabled(s.voiceBusy() || s.pickDirectory == nil).Clicked() {
+						if dir := s.pickDirectory("选择语音模型保存目录"); dir != "" {
+							s.config.VoiceModelDir = dir
+							s.voiceChecked = time.Time{}
+							s.voiceInstalled = nil
+							changed = true
+						}
+					}
+					if s.config.VoiceModelDir != "" && actionButton(c, "恢复默认").Disabled(s.voiceBusy()).Clicked() {
+						s.config.VoiceModelDir = ""
+						s.voiceChecked = time.Time{}
+						s.voiceInstalled = nil
+						changed = true
+					}
+				})
+			})
+		})
 	})
+	s.voiceVocabularySection(c)
+	s.voiceAiSection(c)
 	if changed {
 		s.saveConfig()
 	}

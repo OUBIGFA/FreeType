@@ -18,6 +18,7 @@ type shortcutSetting struct {
 func (s *settings) shortcutSettings() []shortcutSetting {
 	return []shortcutSetting{
 		{"voice", "语音输入", &s.config.HotkeyVoice, []choice{{"off", "关闭"}, {"ctrl+shift+space", "Ctrl + Shift + 空格"}, {"f8", "F8"}}},
+		{"ai_edit", "选区 AI 改写", &s.config.HotkeyAiEdit, []choice{{"off", "关闭"}, {"ctrl+alt+r", "Ctrl + Alt + R"}, {"ctrl+shift+r", "Ctrl + Shift + R"}}},
 		{"toolbar", "打开工具栏", &s.config.HotkeyToolbar, []choice{{"off", "关闭"}, {"ctrl+shift+v", "Ctrl + Shift + V"}, {"ctrl+alt+v", "Ctrl + Alt + V"}}},
 		{"emoji", "表情面板", &s.config.HotkeyEmoji, hotkeysEmoji},
 		{"english", "英文候选", &s.config.HotkeyEnglish, []choice{{"off", "关闭"}, {"ctrl+shift+y", "Ctrl + Shift + Y"}, {"ctrl+alt+y", "Ctrl + Alt + Y"}}},
@@ -53,15 +54,16 @@ func shortcutSelectWidth(c *ui.Context, items []shortcutSetting) float32 {
 	return float32(math.Ceil(float64(widest))) + 2*t.Space(3.5) + t.Space(1.5) + t.Space(2.5) + t.Space(1) + 2
 }
 
-// voiceShortcut 在「语音输入」页设置，其余快捷键在「快捷键」页；冲突检查仍看全部按键。
+// voiceShortcut 与 aiEditShortcut 在「语音输入」页设置，其余快捷键在「快捷键」页；冲突检查仍看全部按键。
 const voiceShortcut = "voice"
+const aiEditShortcut = "ai_edit"
 
 func (s *settings) shortcutRows(c *ui.Context) {
 	section(c, "可以设置的快捷键", func() {
 		items := s.shortcutSettings()
 		width := shortcutSelectWidth(c, items)
 		for _, item := range items {
-			if item.id == voiceShortcut {
+			if item.id == voiceShortcut || item.id == aiEditShortcut {
 				continue
 			}
 			s.settingRow(c, "shortcuts/"+item.name, func() { s.shortcutControl(c, item, width) })

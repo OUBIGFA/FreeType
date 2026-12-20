@@ -488,6 +488,9 @@ class InstallerPreparationTests(unittest.TestCase):
     def test_uninstall_disable_failure_preserves_installation(self):
         self.run_uninstall(5, ["--disable"], environment={"FREETYPE_TEST_DISABLE_EXIT": "23"})
 
+    def test_uninstall_language_list_warning_continues_unregister(self):
+        self.run_uninstall(0, ["--disable", "--unregister-tsf"], environment={"FREETYPE_TEST_DISABLE_EXIT": "10"})
+
     def test_uninstall_cancelled_uac_preserves_installation_and_reenables_user(self):
         self.run_uninstall(6, ["--disable", "--enable"], cancelled=True)
 

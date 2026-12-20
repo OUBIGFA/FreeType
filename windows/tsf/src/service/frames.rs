@@ -83,6 +83,33 @@ pub(super) fn apply_document(
                 let text = wide(text);
                 let range = if frame.replace_space {
                     replace_prediction_space(state, context, ec, &text)?
+                } else if frame.replace_selection {
+                    // 复用 Google Mozc TipRangeUtil::SetText 思路：若 TSF 选区仍非空，原地替换选区并把光标收束到末尾。
+                    if let Some(sel) = selection_range(context, ec) {
+                        if !sel.IsEmpty(ec)?.as_bool() {
+                            sel.SetText(ec, 0, &text)?;
+                            sel.Collapse(ec, TF_ANCHOR_END)?;
+                            sel
+                        } else {
+                            let insert: ITfInsertAtSelection = context.cast()?;
+                            let r = insert.InsertTextAtSelection(
+                                ec,
+                                INSERT_TEXT_AT_SELECTION_FLAGS(0),
+                                &text,
+                            )?;
+                            r.Collapse(ec, TF_ANCHOR_END)?;
+                            r
+                        }
+                    } else {
+                        let insert: ITfInsertAtSelection = context.cast()?;
+                        let r = insert.InsertTextAtSelection(
+                            ec,
+                            INSERT_TEXT_AT_SELECTION_FLAGS(0),
+                            &text,
+                        )?;
+                        r.Collapse(ec, TF_ANCHOR_END)?;
+                        r
+                    }
                 } else if let Some(comp) = composition.take() {
                     let range = comp.GetRange()?;
                     range.SetText(ec, 0, &text)?;
@@ -393,6 +420,30 @@ pub(super) fn apply(
     if deferred {
         note_frame(state, &frame);
         show_window(state, &frame);
+        return;
+    }
+    // 服务端请求捕获当前非敏感选区以发起 AI 直接改写或选区语音改写。
+    if frame.capture_ai_selection || frame.capture_voice_selection {
+        let is_ai = frame.capture_ai_selection;
+        let voice_key = frame.voice_key;
+        if check_sensitive(state, context) {
+            return;
+        }
+        let client_id = state.borrow().client_id;
+        let selection = context
+            .and_then(|c| read_selected_text(c, client_id))
+            .unwrap_or_default();
+        let req = if is_ai {
+            Request::StartAiSelection { selection }
+        } else {
+            Request::StartVoiceSelection {
+                selection,
+                key: voice_key,
+            }
+        };
+        if let Some(next) = call(state, &req) {
+            apply(state, context, next, sync);
+        }
         return;
     }
     // 鼠标选词、切换模式等也先落实单次空格；只有双击选词替换这个编辑区。

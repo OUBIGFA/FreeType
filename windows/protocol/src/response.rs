@@ -112,6 +112,10 @@ pub struct Response {
     pub apps: Option<Vec<AppWindow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing_stats: Option<std::collections::BTreeMap<String, TypingDay>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_vocabulary: Option<VoiceVocabulary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_ai_key: Option<VoiceAiKeyStatus>,
 }
 
 /// 词库更新包状态。版本为空串表示随安装包的词库。

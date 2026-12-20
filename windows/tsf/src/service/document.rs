@@ -97,6 +97,56 @@ pub(super) fn before_text(context: &ITfContext, ec: u32) -> Option<String> {
     }
 }
 
+/// 读取当前文档的选中文字（只读），复用 Google Mozc `TipSurroundingText` / `TipRangeUtil`
+/// （BSD-3-Clause）思路：
+/// - 标准 TSF 与 Transitory Extensions 父文档：`GetSelection` + `ITfRange::GetText`；
+/// - IMM32 / CUAS 宿主：`IMR_DOCUMENTFEED` 的 `dwTargetStrOffset..+dwTargetStrLen`。
+pub(super) fn read_selected_text(context: &ITfContext, client_id: u32) -> Option<String> {
+    const MAX_SELECTION_UNITS: usize = 16_000;
+    match surrounding(context) {
+        Surrounding::Imm32 => {
+            let window = view_window(context)?;
+            document_feed(window, |units, start, info| {
+                let len = info.dwTargetStrLen as usize;
+                if len == 0 || start + len > units.len() {
+                    return Ok(None);
+                }
+                let slice = &units[start..start + len.min(MAX_SELECTION_UNITS)];
+                let text = String::from_utf16_lossy(slice);
+                Ok((!text.trim().is_empty()).then_some(text))
+            })
+            .ok()
+            .flatten()
+            .flatten()
+        }
+        Surrounding::Tsf(target) => {
+            let out = Rc::new(RefCell::new(None::<String>));
+            let slot = out.clone();
+            let doc = target.clone();
+            let _ = request_edit(&target, client_id, TF_ES_SYNC | TF_ES_READ, move |ec| {
+                let Some(range) = selection_range(&doc, ec) else {
+                    return Ok(());
+                };
+                unsafe {
+                    if range.IsEmpty(ec)?.as_bool() {
+                        return Ok(());
+                    }
+                    let mut buf = vec![0u16; MAX_SELECTION_UNITS];
+                    let mut len = 0u32;
+                    range.GetText(ec, 0, &mut buf, &mut len)?;
+                    let text = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+                    if !text.trim().is_empty() {
+                        *slot.borrow_mut() = Some(text);
+                    }
+                }
+                Ok(())
+            });
+            let value = out.borrow_mut().take();
+            value
+        }
+    }
+}
+
 /// CUAS 文档管理器上未公开的标记：值的最低位为 1 表示它替 IMM32 应用模拟 TSF 文档。
 /// 来源：Mozc `src/win32/tip/tip_transitory_extension.cc` 的 `kTsfEmulatedDocumentMgrGuid`。
 pub(super) const GUID_COMPARTMENT_EMULATED_DOCUMENTMGR: GUID =
@@ -322,7 +372,7 @@ pub(super) fn disabled(context: Option<&ITfContext>) -> bool {
         || compartment_value(&mgr, &GUID_COMPARTMENT_EMPTYCONTEXT).is_some_and(|v| v != 0)
 }
 
-/// 输入范围由宿主声明；读取密码、数字密码及各类 PIN，只读取范围，不读取文字。
+/// 输入范围由宿主声明；读取密码、数字密码、PIN 及隐私输入框，只读取范围，不读取文字。
 pub(super) fn sensitive_scope(context: &ITfContext, ec: u32) -> bool {
     unsafe {
         let Some(selection) = selection_range(context, ec) else {
@@ -365,6 +415,7 @@ pub(super) fn sensitive_scope(context: &ITfContext, ec: u32) -> bool {
                         | IS_NUMERIC_PIN
                         | IS_ALPHANUMERIC_PIN
                         | IS_ALPHANUMERIC_PIN_SET
+                        | IS_PRIVATE
                 )
             });
         CoTaskMemFree(Some(data.cast()));

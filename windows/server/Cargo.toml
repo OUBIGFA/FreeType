@@ -15,9 +15,15 @@ name = "FreeTypeServer"
 path = "src/main.rs"
 
 [dependencies]
+aho-corasick = "1"
+async-openai = { version = "0.43.0", default-features = false, features = ["native-tls", "chat-completion", "responses", "model", "byot"] }
 freetype-protocol = { path = "../protocol" }
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "http2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["rt", "time"] }
+uiautomation = { version = "0.25.3", default-features = false, features = ["control", "pattern", "input"] }
 wowtype-core = { path = "../../core", default-features = false }
 wowtype-voice = { path = "../../voice", features = ["capture"] }
 libloading = "=0.8.9"
@@ -37,7 +43,9 @@ features = [
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_IO",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",

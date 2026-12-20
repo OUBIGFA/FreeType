@@ -157,6 +157,13 @@ func (a *app) openSettingsPage(page string) {
 		return paths[0], nil
 	}
 	s.openFolder = func(path string) { _ = exec.Command("explorer.exe", path).Start() }
+	s.pickDirectory = func(title string) string {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: title, Directory: true})
+		if err != nil || len(paths) == 0 {
+			return ""
+		}
+		return paths[0]
+	}
 	s.openURL = mygo.Shell.OpenExternal
 	s.defaultTip = windowsDefaultTip
 	s.openModel = func(title string) string {
@@ -265,6 +272,7 @@ func (a *app) openSettingsPage(page string) {
 		}
 	}
 	win.OnClosed(func() {
+		s.stopMicTest()
 		s.flushPendingSave()
 		s.cancelSyncPreview()
 		a.win, a.settings = nil, nil

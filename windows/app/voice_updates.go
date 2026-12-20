@@ -318,16 +318,17 @@ func (m *voiceUpdates) installRelease(ctx context.Context, root string, model vo
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	staging, err := os.MkdirTemp(root, "download-")
-	if err != nil {
+	staging := filepath.Join(root, ".downloads", model.ID)
+	if err := os.MkdirAll(staging, 0700); err != nil {
 		return err
 	}
-	defer os.RemoveAll(staging)
 	updated := voiceAssetWithRelease(model, release)
 	source := filepath.Join(staging, updated.Name)
-	if err = downloadEnhancement(ctx, m.httpClient(), updated.URL, source, updated.SHA256, updated.Bytes, report); err != nil {
+	_ = os.Remove(source)
+	if err := downloadEnhancement(ctx, m.httpClient(), updated.URL, source, updated.SHA256, updated.Bytes, report); err != nil {
 		return fmt.Errorf("下载 %s 更新失败：%w", model.Title, err)
 	}
+	defer os.Remove(source)
 	report.stage("正在安装")
 	var check func(string) error
 	if m.checkModel != nil {

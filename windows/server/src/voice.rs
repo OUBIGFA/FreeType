@@ -1,11 +1,15 @@
-//! Session-owned voice input. The input thread only sends commands and drains
-//! small status messages; native models and microphone capture live in a child.
+//! Session-owned voice input and optional AI post-processing. The input thread
+//! only sends commands and drains small status messages; native models,
+//! microphone capture and LLM HTTP calls live in a child or low-priority thread.
 //! One child serves many recordings: it keeps the model loaded until it has
 //! been idle for [`IDLE_RELEASE`], so a recording starts and ends without load time.
+pub mod ai;
 pub mod catalog;
 mod cue;
 mod ffi;
 mod recognizer;
+pub mod uia_selection;
+pub mod vocabulary;
 mod worker;
 
 use std::os::windows::process::CommandExt;
@@ -22,6 +26,18 @@ use wowtype_voice::hotkey::{Action, TriggerConfig, VoiceTrigger};
 /// A loaded model stays in memory this long after the last recording, so the
 /// next one starts and finishes without waiting for it to load again.
 const IDLE_RELEASE: Duration = Duration::from_secs(180);
+
+/// V05: 解析语音模型根目录；配置了有效自定义绝对目录时优先使用，否则落回默认 `data_dir/voice`。
+pub fn resolve_voice_root(data_dir: &Path, custom_dir: &str) -> PathBuf {
+    let trimmed = custom_dir.trim();
+    if !trimmed.is_empty() {
+        let candidate = PathBuf::from(trimmed);
+        if candidate.is_absolute() {
+            return candidate;
+        }
+    }
+    data_dir.join("voice")
+}
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
@@ -45,6 +61,11 @@ pub struct Options {
     /// Empty selects the system default microphone.
     pub microphone: String,
     pub sound: bool,
+    pub tail_ms: u32,
+    pub stream_preview: bool,
+    pub vocabulary: freetype_protocol::VoiceVocabulary,
+    pub ai: Option<ai::AiJobConfig>,
+    pub selection: Option<String>,
 }
 
 /// The running child process for one model. Commands pass through `open`: once
@@ -54,6 +75,7 @@ struct Child {
     root: PathBuf,
     model: String,
     sound: bool,
+    stream_preview: bool,
     open: Arc<Mutex<bool>>,
     commands: mpsc::Sender<String>,
     events: mpsc::Receiver<Snapshot>,
@@ -64,15 +86,24 @@ impl Child {
         let (commands, inbox) = mpsc::channel();
         let (output, events) = mpsc::channel();
         let open = Arc::new(Mutex::new(true));
-        let (root, model, sound, gate) = (
+        let (root, model, sound, stream_preview, gate) = (
             options.root.clone(),
             options.model.clone(),
             options.sound,
+            options.stream_preview,
             open.clone(),
         );
         std::thread::spawn(move || {
             crate::background_thread();
-            if let Err(error) = supervise(&root, &model, sound, &gate, inbox, output.clone()) {
+            if let Err(error) = supervise(
+                &root,
+                &model,
+                sound,
+                stream_preview,
+                &gate,
+                inbox,
+                output.clone(),
+            ) {
                 if sound {
                     cue::play(cue::Cue::Error);
                 }
@@ -90,6 +121,7 @@ impl Child {
             root: options.root.clone(),
             model: options.model.clone(),
             sound: options.sound,
+            stream_preview: options.stream_preview,
             open,
             commands,
             events,
@@ -105,12 +137,16 @@ impl Child {
 
 pub struct Worker {
     pub owner: Option<u64>,
-    /// Current recording; also its session id in the child.
+    /// Current recording or AI selection task; also its session id.
     pub token: u64,
-    /// Triggering keysym; zero for a mouse long press.
+    /// Triggering keysym; zero for mouse long press or AI selection edit.
     pub key: u32,
+    /// Whether the final commit replaces the locked TSF selection range.
+    pub replace_selection: bool,
     trigger: VoiceTrigger,
     child: Option<Child>,
+    /// Background receiver for direct selection AI edits (`hotkey_ai_edit`).
+    ai_events: Option<mpsc::Receiver<Snapshot>>,
     pub snapshot: Snapshot,
     /// Stop was requested: show recognition before the child confirms it.
     stopping: bool,
@@ -122,8 +158,10 @@ impl Default for Worker {
             owner: None,
             token: 0,
             key: 0,
+            replace_selection: false,
             trigger: VoiceTrigger::default(),
             child: None,
+            ai_events: None,
             snapshot: Snapshot::default(),
             stopping: false,
             serial: 0,
@@ -135,7 +173,10 @@ impl Worker {
     /// An empty command only makes sure the child runs.
     fn command(&mut self, options: &Options, command: String) {
         let fits = self.child.as_ref().is_some_and(|c| {
-            c.root == options.root && c.model == options.model && c.sound == options.sound
+            c.root == options.root
+                && c.model == options.model
+                && c.sound == options.sound
+                && c.stream_preview == options.stream_preview
         });
         if fits && self.child.as_ref().is_some_and(|c| c.send(command.clone())) {
             return;
@@ -151,7 +192,7 @@ impl Worker {
     }
 
     pub fn press(&mut self, owner: u64, key: u32, options: Options) {
-        if self.owner == Some(owner) {
+        if self.owner == Some(owner) && self.ai_events.is_none() {
             if self.trigger.on_down(Instant::now()).contains(&Action::Stop) {
                 self.send("stop");
             }
@@ -162,6 +203,10 @@ impl Worker {
         self.token = self.serial;
         self.owner = Some(owner);
         self.key = key;
+        self.replace_selection = options
+            .selection
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
         self.trigger = VoiceTrigger::new(TriggerConfig::default());
         self.trigger.on_down(Instant::now());
         self.snapshot = Snapshot {
@@ -169,16 +214,92 @@ impl Worker {
             session: self.token,
             ..Snapshot::default()
         };
-        // The cue is the instant confirmation. It is shorter than the time the
-        // microphone takes to open, so the recording does not pick it up.
         if options.sound {
             cue::play(cue::Cue::Start);
         }
-        let microphone = options.microphone.replace(['\r', '\n'], " ");
-        self.command(&options, format!("start {} {microphone}", self.token));
+        let payload = worker::StartPayload {
+            id: self.token,
+            microphone: options.microphone.replace(['\r', '\n'], " "),
+            tail_ms: options.tail_ms,
+            sound: options.sound,
+            stream_preview: options.stream_preview,
+            vocabulary: options.vocabulary.clone(),
+            ai: options.ai.clone(),
+            selection: options.selection.clone(),
+        };
+        let encoded = serde_json::to_string(&payload).unwrap_or_default();
+        self.command(&options, format!("start {encoded}"));
     }
+
+    /// Starts a non-blocking background AI rewrite/translation for a selected text
+    /// (`hotkey_ai_edit`), reusing the same token polling mechanism without opening
+    /// the microphone or blocking the engine thread.
+    pub fn start_ai_selection(
+        &mut self,
+        owner: u64,
+        selection: String,
+        job: ai::AiJobConfig,
+        sound: bool,
+    ) {
+        self.cancel();
+        self.serial = self.serial.wrapping_add(1).max(1);
+        let token = self.serial;
+        self.token = token;
+        self.owner = Some(owner);
+        self.key = 0;
+        self.replace_selection = true;
+        self.snapshot = Snapshot {
+            state: "refining".into(),
+            session: token,
+            ..Snapshot::default()
+        };
+        let (tx, rx) = mpsc::channel();
+        self.ai_events = Some(rx);
+        std::thread::spawn(move || {
+            crate::background_thread();
+            let text = if selection.trim().is_empty() {
+                uia_selection::read_focused_selection().unwrap_or_default()
+            } else {
+                selection
+            };
+            if text.trim().is_empty() {
+                let _ = tx.send(Snapshot {
+                    state: "error".into(),
+                    error: "当前没有选中文字，或该程序不支持读取选区".into(),
+                    session: token,
+                    ..Snapshot::default()
+                });
+                return;
+            }
+            match ai::edit_selection_blocking(&job, &text, None) {
+                Ok(res) => {
+                    if sound {
+                        cue::play(cue::Cue::Stop);
+                    }
+                    let _ = tx.send(Snapshot {
+                        state: "done".into(),
+                        text: res.text,
+                        session: token,
+                        ..Snapshot::default()
+                    });
+                }
+                Err(error) => {
+                    if sound {
+                        cue::play(cue::Cue::Error);
+                    }
+                    let _ = tx.send(Snapshot {
+                        state: "error".into(),
+                        error,
+                        session: token,
+                        ..Snapshot::default()
+                    });
+                }
+            }
+        });
+    }
+
     pub fn release(&mut self, token: u64) {
-        if token == 0 || token != self.token {
+        if token == 0 || token != self.token || self.ai_events.is_some() {
             return;
         }
         for action in self.trigger.on_up(Instant::now()) {
@@ -197,7 +318,13 @@ impl Worker {
     }
     pub fn poll(&mut self) -> bool {
         let old = self.snapshot.clone();
-        if let Some(child) = &self.child {
+        if let Some(rx) = &self.ai_events {
+            for event in rx.try_iter() {
+                if self.owner.is_some() && event.session == self.token {
+                    merge(&mut self.snapshot, event);
+                }
+            }
+        } else if let Some(child) = &self.child {
             for event in child.events.try_iter() {
                 // Late events of a cancelled recording never reach the next one.
                 if self.owner.is_some() && (event.session == self.token || event.session == 0) {
@@ -208,23 +335,30 @@ impl Worker {
         self.snapshot != old
     }
     /// Short status beside the caret. Recognized words go to the composition,
-    /// so the hint never repeats them. Listening shows from the first frame:
-    /// the microphone opens within about 80 ms and audio is kept from then on.
+    /// so the hint never repeats them.
     pub fn hint(&self) -> String {
-        if self.stopping || self.snapshot.state == "recognizing" {
+        if self.snapshot.state == "refining" {
+            if self.replace_selection {
+                "正在改写".into()
+            } else {
+                "正在润色".into()
+            }
+        } else if self.stopping || self.snapshot.state == "recognizing" {
             "正在识别".into()
         } else {
             format!("正在聆听 {}", meter(self.snapshot.level))
         }
     }
-    /// Ends the current recording; the loaded model stays for the next one.
+    /// Ends the current recording or AI task; the loaded model stays for the next one.
     pub fn cancel(&mut self) {
-        if self.owner.is_some() {
+        if self.owner.is_some() && self.ai_events.is_none() {
             self.send("cancel");
         }
         self.owner = None;
         self.token = 0;
         self.key = 0;
+        self.replace_selection = false;
+        self.ai_events = None;
         self.stopping = false;
         self.snapshot = Snapshot::default();
     }
@@ -240,14 +374,18 @@ impl Drop for Worker {
     }
 }
 
-/// Level events only move the meter. The capture thread's "recognizing"
-/// notice carries no words and must not erase the partial result.
+/// Level events only move the meter. The capture thread's "recognizing" / "refining"
+/// notices carrying empty text must not erase the partial result.
 fn merge(snapshot: &mut Snapshot, event: Snapshot) {
     if event.state == "level" {
         snapshot.level = event.level;
         return;
     }
-    let keep = event.text.is_empty() && matches!(event.state.as_str(), "recording" | "recognizing");
+    let keep = event.text.is_empty()
+        && matches!(
+            event.state.as_str(),
+            "recording" | "recognizing" | "refining"
+        );
     let text = std::mem::take(&mut snapshot.text);
     let level = snapshot.level;
     *snapshot = event;
@@ -258,8 +396,6 @@ fn merge(snapshot: &mut Snapshot, event: Snapshot) {
 }
 
 /// Five block characters shaped like a small waveform; louder speech is taller.
-/// ▄ and █ are left out: with Microsoft YaHei they come out wider than the
-/// other bars, and the hint window would change width at every update.
 fn meter(level: u32) -> String {
     const BARS: [char; 6] = ['▁', '▂', '▃', '▅', '▆', '▇'];
     [0.5f32, 0.8, 1.0, 0.8, 0.5]
@@ -271,24 +407,37 @@ fn meter(level: u32) -> String {
         .collect()
 }
 
+fn command_session_id(command: &str) -> Option<(&str, u64)> {
+    let mut parts = command.splitn(2, ' ');
+    let verb = parts.next()?;
+    let rest = parts.next()?.trim();
+    if verb == "start" && rest.starts_with('{') {
+        let payload = serde_json::from_str::<worker::StartPayload>(rest).ok()?;
+        Some((verb, payload.id))
+    } else {
+        let id = rest.split_whitespace().next()?.parse::<u64>().ok()?;
+        Some((verb, id))
+    }
+}
+
 /// Owns the child process: forwards commands, relays events with cues, and
-/// releases an idle child after [`IDLE_RELEASE`]. Dropping the worker's sender
-/// also ends it. Neither process shutdown nor model destruction blocks keys.
+/// releases an idle child after [`IDLE_RELEASE`].
 fn supervise(
     root: &Path,
     model: &str,
     sound: bool,
+    stream_preview: bool,
     open: &Mutex<bool>,
     inbox: mpsc::Receiver<String>,
     output: mpsc::Sender<Snapshot>,
 ) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(exe)
-        .arg("--voice-host")
-        .arg(model)
-        .arg(root)
-        // NORMAL_PRIORITY_CLASS: below the input service (above normal), but not
-        // throttled while the user waits for the microphone and the result.
+    let mut cmd = Command::new(exe);
+    cmd.arg("--voice-host").arg(model).arg(root);
+    if stream_preview {
+        cmd.arg("--stream-preview");
+    }
+    let mut child = cmd
         .creation_flags(0x08000000 | 0x00000020)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -297,7 +446,6 @@ fn supervise(
         .map_err(|e| format!("启动语音识别失败：{e}"))?;
     let mut input = child.stdin.take().unwrap();
     let stream = child.stdout.take().unwrap();
-    // Recordings still waiting for their final event; idle when empty.
     let busy = Arc::new(Mutex::new(HashSet::<u64>::new()));
     let pending = busy.clone();
     let reader = std::thread::spawn(move || {
@@ -316,13 +464,11 @@ fn supervise(
                 }
             }
             if sound {
-                match event.state.as_str() {
-                    "recognizing" | "done" if !stopped => {
-                        stopped = true;
-                        cue::play(cue::Cue::Stop);
-                    }
-                    "error" => cue::play(cue::Cue::Error),
-                    _ => {}
+                if event.state == "error" {
+                    cue::play(cue::Cue::Error);
+                } else if !stopped && matches!(event.state.as_str(), "recognizing" | "done") {
+                    stopped = true;
+                    cue::play(cue::Cue::Stop);
                 }
             }
             if output.send(event).is_err() {
@@ -341,8 +487,7 @@ fn supervise(
                 if command.is_empty() {
                     continue;
                 }
-                let mut parts = command.split(' ');
-                if let (Some(verb), Some(Ok(id))) = (parts.next(), parts.next().map(str::parse)) {
+                if let Some((verb, id)) = command_session_id(&command) {
                     if let Ok(mut busy) = busy.lock() {
                         match verb {
                             "start" => {
@@ -373,7 +518,6 @@ fn supervise(
                     let upgraded = idle_ticks % 4 == 0
                         && catalog::installed_marker(root, model) != initial_marker;
                     if upgraded || idle_since.elapsed() >= IDLE_RELEASE {
-                        // Close the gate first; a command that slipped in keeps the child.
                         if let Ok(mut gate) = open.lock() {
                             match inbox.try_recv() {
                                 Ok(_) => idle_since = Instant::now(),
@@ -403,8 +547,13 @@ pub fn run(root: &Path, model: &str, wav: Option<&Path>, check: bool) -> Result<
 }
 
 /// `--voice-host`: the long-lived recognition child, see `worker::serve`.
-pub fn serve(root: &Path, model: &str) -> Result<(), String> {
-    worker::serve(root, model)
+pub fn serve(root: &Path, model: &str, stream_preview: bool) -> Result<(), String> {
+    worker::serve(root, model, stream_preview)
+}
+
+/// V04: `--voice-mic-test [microphone]`: streams loudness JSON lines for Settings.
+pub fn mic_test(microphone: Option<&str>) -> Result<(), String> {
+    worker::mic_test(microphone)
 }
 
 /// Input device names for the settings page, as one JSON array on stdout.
@@ -439,23 +588,25 @@ mod tests {
         merge(&mut snapshot, event("recognizing", "", 0));
         assert_eq!(snapshot.state, "recognizing");
         assert_eq!(snapshot.text, "今天");
+        merge(&mut snapshot, event("refining", "", 0));
+        assert_eq!(snapshot.state, "refining");
+        assert_eq!(snapshot.text, "今天");
         merge(&mut snapshot, event("done", "今天天气", 0));
         assert_eq!(snapshot.text, "今天天气");
     }
 
     #[test]
-    fn listening_hint_follows_loudness_and_stop_requests() {
+    fn listening_hint_follows_loudness_stop_and_refining() {
         let mut worker = Worker::default();
-        assert_eq!(
-            worker.hint(),
-            "正在聆听 ▁▁▁▁▁",
-            "listening shows before the first event"
-        );
-        worker.snapshot = event("recording", "", 0);
         assert_eq!(worker.hint(), "正在聆听 ▁▁▁▁▁");
+        worker.snapshot = event("recording", "", 0);
         worker.snapshot.level = 100;
         assert_eq!(worker.hint(), "正在聆听 ▅▆▇▆▅");
         worker.stopping = true;
         assert_eq!(worker.hint(), "正在识别");
+        worker.snapshot = event("refining", "原文", 0);
+        assert_eq!(worker.hint(), "正在润色");
+        worker.replace_selection = true;
+        assert_eq!(worker.hint(), "正在改写");
     }
 }

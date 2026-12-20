@@ -112,10 +112,13 @@ mod app {
             .map(PathBuf::from);
         match args.first().map(String::as_str) {
             Some("--voice-host") => {
+                let stream_preview = args.iter().any(|a| a == "--stream-preview");
                 let result = match args.as_slice() {
-                    [_, model, root, ..] => {
-                        freetype_server::voice::serve(std::path::Path::new(root), model)
-                    }
+                    [_, model, root, ..] => freetype_server::voice::serve(
+                        std::path::Path::new(root),
+                        model,
+                        stream_preview,
+                    ),
                     _ => Err("需要模型名称和语音模型目录".into()),
                 };
                 if let Err(error) = result {
@@ -123,6 +126,54 @@ mod app {
                     return 1;
                 }
                 return 0;
+            }
+            Some("--voice-mic-test") => {
+                let mic = args.get(1).map(String::as_str);
+                if let Err(error) = freetype_server::voice::mic_test(mic) {
+                    eprintln!("{error}");
+                    return 1;
+                }
+                return 0;
+            }
+            Some("--voice-ai-models" | "--voice-ai-test") => {
+                use std::io::Read;
+                let mut input = String::new();
+                if let Err(error) = std::io::stdin().read_to_string(&mut input) {
+                    eprintln!("{error}");
+                    return 1;
+                }
+                let mut job: freetype_server::voice::ai::AiJobConfig =
+                    match serde_json::from_str(&input) {
+                        Ok(v) => v,
+                        Err(error) => {
+                            eprintln!("无效的 AI 配置：{error}");
+                            return 1;
+                        }
+                    };
+                if job.api_key.trim().is_empty() {
+                    let dir = data_dir();
+                    if let Some(saved) = freetype_server::voice::ai::load_api_key(&dir) {
+                        job.api_key = saved;
+                    }
+                }
+                let is_models = args.first().map(String::as_str) == Some("--voice-ai-models");
+                let output = if is_models {
+                    serde_json::to_string(&freetype_server::voice::ai::list_models_blocking(&job))
+                } else {
+                    serde_json::to_string(&freetype_server::voice::ai::test_connection_blocking(
+                        &job,
+                    ))
+                };
+                match output {
+                    Ok(json) => {
+                        println!("{json}");
+                        return 0;
+                    }
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return 1;
+                    }
+                }
             }
             Some("--voice-transcribe" | "--check-voice") => {
                 let result = match args.as_slice() {
@@ -271,7 +322,11 @@ mod app {
                 );
             }
             Some("--enable") => return report(setup::enable_for_user(true), "加入输入法列表"),
-            Some("--disable") => return report(setup::enable_for_user(false), "移出输入法列表"),
+            Some("--disable") => match setup::disable_for_user_layered() {
+                Ok(true) => return 0,
+                Ok(false) => return 10,
+                Err(error) => return report(Err(error), "移出输入法列表"),
+            },
             Some("--start-and-check") => {
                 return report(setup::start_and_check(), "启动并核对新版服务")
             }

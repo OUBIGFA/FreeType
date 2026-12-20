@@ -261,3 +261,48 @@ func TestShortcutsTakenByWindowsInputMethodHotkeysAreReported(t *testing.T) {
 		}
 	}
 }
+
+func TestVoiceAiAndVocabularyExpandedLayout(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		s, _ := voiceTestSettings(t)
+		s.config.VoiceAiEnabled = true
+		s.config.VoiceAiProvider = "openai"
+		s.config.VoiceAiPreset = "custom"
+		s.config.VoiceAiModel = "gpt-4o-mini"
+		s.config.VoiceAiSelectionEdit = true
+		s.config.VoiceAiAppRules = []VoiceAiAppRule{
+			{App: "wechat.exe", Preset: "chat", Instruction: "简短自然"},
+		}
+		s.voiceAiKeyStatus = VoiceAiKeyStatus{HasKey: true, Masked: "sk-••••1234"}
+		s.voiceVocab = VoiceVocabulary{
+			Terms: []VoiceTerm{{Term: "FreeType", Aliases: []string{"飞泰普"}}},
+			Rules: []VoiceRule{{Pattern: "git hub", Replacement: "GitHub", Enabled: true}},
+		}
+		view := ui.NewTester(s.view, 1000, 3200)
+		view.SetDark(dark)
+		view.Frame()
+		view.Frame()
+		for _, label := range []string{
+			"测试麦克风",
+			"添加词条",
+			"添加规则",
+			"AI 服务商",
+			"AI 接口地址",
+			"AI API 密钥",
+			"AI 模型名",
+			"获取模型",
+			"测试连接",
+			"AI 预设",
+			"自定义 AI 提示词",
+			"AI 接口形态",
+			"选区 AI 改写快捷键",
+			"添加应用 AI 规则",
+		} {
+			r, ok := view.Find(label)
+			if !ok || r.W <= 1 || r.X < 236 || r.X+r.W > 980 {
+				t.Errorf("dark=%v missing or clipped %s: %+v (ok=%v)", dark, label, r, ok)
+			}
+		}
+		saveUIFrame(t, "voice-ai-expanded-"+map[bool]string{false: "light", true: "dark"}[dark], view)
+	}
+}
