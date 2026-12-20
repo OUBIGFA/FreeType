@@ -1,10 +1,12 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -47,9 +49,18 @@ func TestVoicePageGathersTriggersAndModels(t *testing.T) {
 	view.Frame()
 	view.Frame()
 	for _, label := range []string{"语音输入快捷键", "录入语音输入快捷键", "鼠标长按", "提示音", "麦克风",
-		"下载 " + offline.Title, "删除 " + sense.Title, "取消下载 " + streaming.Title, streaming.Title + " 下载进度", "导入语音模型文件"} {
+		"下载 " + offline.Title, "删除 " + sense.Title, "取消下载 " + streaming.Title, streaming.Title + " 下载进度",
+		"检查语音模型更新", "自动更新模型", "导入语音模型文件"} {
 		if _, ok := view.Find(label); !ok {
 			t.Errorf("missing %s", label)
+		}
+	}
+	for _, model := range voiceCatalog.Models {
+		if model.Homepage == "" {
+			t.Errorf("model %s missing homepage", model.ID)
+		}
+		if _, ok := view.Find("打开 " + model.Title + " 项目地址"); !ok {
+			t.Errorf("missing homepage icon button for %s", model.Title)
 		}
 	}
 	// A complete model is never offered for download again, and a model that is
@@ -74,6 +85,104 @@ func TestVoicePageGathersTriggersAndModels(t *testing.T) {
 		t.Fatal("hold duration missing after enabling the trigger")
 	}
 	saveUIFrame(t, "voice-page-mouse-hold", view)
+}
+
+func TestVoicePageHomepageIconsAndUpdateControls(t *testing.T) {
+	s, b := voiceTestSettings(t)
+	var opened []string
+	s.openURL = func(url string) error { opened = append(opened, url); return nil }
+	sense := voiceCatalog.Models[2]
+	installFakeVoice(t, s.voiceRoot(), voiceCatalog.Runtime, voiceCatalog.VAD, sense)
+	s.config.VoiceModel = sense.ID
+	transport := &voiceStubTransport{
+		release: map[string]any{
+			"assets": []any{
+				map[string]any{
+					"name":                 "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+					"size":                 165783878,
+					"digest":               "sha256:7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
+					"browser_download_url": voiceDownloadPrefix + "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+				},
+			},
+		},
+	}
+	checked := make(chan voiceUpdateState, 4)
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, s.voiceRoot, nil)
+	manager.changed = func(state voiceUpdateState) {
+		select {
+		case checked <- state:
+		default:
+		}
+	}
+	defer manager.close()
+	s.voiceUpdates = manager
+	s.voiceUpdate = voiceUpdateState{
+		Available: map[string]voiceRelease{
+			sense.ID: {
+				Version: "2025-09-09",
+				Name:    "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+				URL:     voiceDownloadPrefix + "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+				Bytes:   165783878,
+				SHA256:  "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
+				Root:    "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+			},
+		},
+		Message: "发现 1 个模型可更新",
+	}
+	view := ui.NewTester(s.view, 1000, 2400)
+	view.Frame()
+	view.Frame()
+
+	if b.config.VoiceModelAutoUpdate {
+		t.Fatal("自动更新模型应默认关闭")
+	}
+	for _, model := range voiceCatalog.Models {
+		if err := view.Click("打开 " + model.Title + " 项目地址"); err != nil {
+			t.Fatalf("click homepage icon for %s: %v", model.Title, err)
+		}
+		view.Frame()
+	}
+	if len(opened) != len(voiceCatalog.Models) {
+		t.Fatalf("expected %d opened URLs, got %v", len(voiceCatalog.Models), opened)
+	}
+	for i, model := range voiceCatalog.Models {
+		if opened[i] != model.Homepage {
+			t.Errorf("model %s opened %q, want %q", model.ID, opened[i], model.Homepage)
+		}
+	}
+	if _, ok := view.Find("更新 " + sense.Title); !ok {
+		t.Fatal("missing upgrade button for SenseVoice")
+	}
+	if !view.HasText("可更新 2025-09-09") {
+		t.Fatal("missing available update pill for SenseVoice")
+	}
+	saveUIFrame(t, "voice-page-update-available", view)
+
+	if err := view.Click("检查语音模型更新"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case st := <-checked:
+			if !st.Busy {
+				if st.Available[sense.ID].Version != "2025-09-09" {
+					t.Fatalf("check did not report SenseVoice 2025-09-09: %+v", st)
+				}
+				goto checkedOK
+			}
+		case <-deadline:
+			t.Fatal("clicking check voice updates did not finish")
+		}
+	}
+checkedOK:
+	if err := view.Click("自动更新模型"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !b.config.VoiceModelAutoUpdate {
+		t.Fatal("自动更新模型开关没有保存")
+	}
 }
 
 func TestVoicePageSitsAboveFeatures(t *testing.T) {

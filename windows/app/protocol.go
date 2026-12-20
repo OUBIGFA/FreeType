@@ -109,6 +109,7 @@ type Config struct {
 	VoiceMouseHold       bool        `json:"voice_mouse_hold"`
 	VoiceMouseHoldMS     int         `json:"voice_mouse_hold_ms"`
 	VoiceMicrophone      string      `json:"voice_microphone"`
+	VoiceModelAutoUpdate bool        `json:"voice_model_auto_update"`
 
 	QuickPhrases           bool     `json:"quick_phrases"`
 	EmojiSuggest           bool     `json:"emoji_suggest"`

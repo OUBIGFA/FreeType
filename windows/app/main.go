@@ -38,8 +38,11 @@ type app struct {
 	updateNetwork *updateNetwork
 	// 词库更新包：检查、下载和校验在设置程序里进行，服务进程下次启动时切换。
 	dataUpdates *dataUpdates
-	syncer      *autoSync
-	syncError   string
+	// 语音识别模型更新：按 sherpa-onnx asr-models 检查已安装模型，校验兼容后替换。
+	voiceUpdates *voiceUpdates
+	voiceDataDir atomic.Value
+	syncer       *autoSync
+	syncError    string
 	// 宠物：默认关闭，开启时由独立子进程承载，避免占用主进程资源或影响打字。
 	mascot         *mascot.Manager
 	mascotEnabled  bool
@@ -192,6 +195,9 @@ func (a *app) openSettingsPage(page string) {
 	if a.dataUpdates != nil {
 		s.dataUpdates, s.dataUpdate = a.dataUpdates, a.dataUpdates.snapshot()
 		go func() { _ = a.dataUpdates.refresh() }()
+	}
+	if a.voiceUpdates != nil {
+		s.voiceUpdates, s.voiceUpdate = a.voiceUpdates, a.voiceUpdates.snapshot()
 	}
 	s.openTable = func(title string) string {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -489,6 +495,39 @@ func main() {
 				})
 			}
 		}
+		voiceManager := newVoiceUpdates(
+			&http.Client{Transport: a.updateNetwork},
+			func() string {
+				dir, _ := a.voiceDataDir.Load().(string)
+				if dir == "" {
+					return ""
+				}
+				return filepath.Join(dir, "voice")
+			},
+			func(ctx context.Context, modelID string) func(string) error {
+				return voiceCheckWithExe(serverExe(a.resources), ctx, modelID)
+			},
+		)
+		voiceManager.changed = func(state voiceUpdateState) {
+			mygo.RunOnMain(func() {
+				if a.settings != nil && a.win != nil {
+					st := a.settings
+					a.win.Update(func() { st.voiceUpdate = state })
+				}
+			})
+		}
+		voiceManager.installedChanged = func() {
+			mygo.RunOnMain(func() {
+				if a.settings != nil && a.win != nil {
+					st := a.settings
+					a.win.Update(func() {
+						st.voiceChecked = time.Time{}
+						st.refreshVoice()
+					})
+				}
+			})
+		}
+		a.voiceUpdates = voiceManager
 		go func() {
 			err := ensureServer(a.client, a.resources, 60*time.Second)
 			// 窗口可以先显示；载入结束后重新读状态，修正首次连接失败或未就绪的画面。
@@ -506,6 +545,7 @@ func main() {
 			}
 			// 同步跟随应用存活，关闭设置窗口也继续；目录以服务实际使用的位置为准。
 			if status, err := a.client.Call(op("status")); err == nil && status.Status != nil {
+				a.voiceDataDir.Store(status.Status.DataDir)
 				syncer, syncErr := newAutoSync(status.Status.DataDir, a.client)
 				mygo.RunOnMain(func() {
 					if syncErr != nil {
@@ -543,6 +583,9 @@ func main() {
 								if a.dataUpdates != nil {
 									a.dataUpdates.setAutomatic(response.Config.DictionaryAutoUpdate)
 								}
+								if a.voiceUpdates != nil {
+									a.voiceUpdates.setAutomatic(response.Config.VoiceModelAutoUpdate)
+								}
 							}
 						})
 					}
@@ -578,6 +621,9 @@ func main() {
 				_ = a.dataUpdates.refresh()
 				a.dataUpdates.setAutomatic(loadedConfig.DictionaryAutoUpdate)
 			}
+			if a.voiceUpdates != nil {
+				a.voiceUpdates.setAutomatic(loadedConfig.VoiceModelAutoUpdate)
+			}
 			if a.updates == nil {
 				return
 			}
@@ -611,6 +657,9 @@ func main() {
 	}
 	if a.dataUpdates != nil {
 		a.dataUpdates.close()
+	}
+	if a.voiceUpdates != nil {
+		a.voiceUpdates.close()
 	}
 	if a.syncer != nil {
 		a.syncer.close()

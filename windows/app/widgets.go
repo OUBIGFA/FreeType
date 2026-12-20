@@ -751,6 +751,23 @@ func infoHint(c *ui.Context, label, tip string) ui.Element {
 	return button
 }
 
+// linkIconButton 是与标题同排的紧凑项目地址图标按钮：沿用 infoHint 尺寸与悬停态，点击打开对应网址。
+func linkIconButton(c *ui.Context, icon *ui.SVG, label, tip string) ui.Element {
+	p := colors(c)
+	size := max(space6, textSize(c, space6))
+	button := ui.ButtonBase(c).Size(size, size).Radius(controlRadius).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label(label).Tooltip(tip)
+	iconColor := p.muted
+	if button.Hovered() || button.FocusWithin() {
+		button.Background(p.cardHover)
+		iconColor = p.text
+	}
+	button.Children(func() {
+		ui.Icon(c, icon).FontSize(textSize(c, 15)).TextColor(iconColor)
+	})
+	return button
+}
+
 // onIntent 让列表行里的次要操作（如单条删除）平时隐藏，指针悬停或键盘焦点进入该行时淡入。
 // 控件始终留在布局和 Tab 顺序里，键盘聚焦后行的 FocusWithin 为真，随即显示。
 func onIntent(c *ui.Context, item ui.Element, fn func()) {

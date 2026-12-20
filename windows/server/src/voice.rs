@@ -331,10 +331,13 @@ fn supervise(
         }
     });
     let mut idle_since = Instant::now();
+    let initial_marker = catalog::installed_marker(root, model);
+    let mut idle_ticks = 0u32;
     let result = loop {
         match inbox.recv_timeout(Duration::from_millis(250)) {
             Ok(command) => {
                 idle_since = Instant::now();
+                idle_ticks = 0;
                 if command.is_empty() {
                     continue;
                 }
@@ -364,14 +367,20 @@ fn supervise(
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if !busy.lock().is_ok_and(|b| b.is_empty()) {
                     idle_since = Instant::now();
-                } else if idle_since.elapsed() >= IDLE_RELEASE {
-                    // Close the gate first; a command that slipped in keeps the child.
-                    if let Ok(mut gate) = open.lock() {
-                        match inbox.try_recv() {
-                            Ok(_) => idle_since = Instant::now(),
-                            Err(_) => {
-                                *gate = false;
-                                break Ok(());
+                    idle_ticks = 0;
+                } else {
+                    idle_ticks = idle_ticks.saturating_add(1);
+                    let upgraded = idle_ticks % 4 == 0
+                        && catalog::installed_marker(root, model) != initial_marker;
+                    if upgraded || idle_since.elapsed() >= IDLE_RELEASE {
+                        // Close the gate first; a command that slipped in keeps the child.
+                        if let Ok(mut gate) = open.lock() {
+                            match inbox.try_recv() {
+                                Ok(_) => idle_since = Instant::now(),
+                                Err(_) => {
+                                    *gate = false;
+                                    break Ok(());
+                                }
                             }
                         }
                     }

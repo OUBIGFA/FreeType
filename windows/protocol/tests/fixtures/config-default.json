@@ -136,6 +136,7 @@
   "voice_enabled": false,
   "voice_microphone": "",
   "voice_model": "x-asr-zh-en-streaming",
+  "voice_model_auto_update": false,
   "voice_mouse_hold": false,
   "voice_mouse_hold_ms": 500,
   "voice_sound": true

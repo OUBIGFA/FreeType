@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,9 +20,19 @@ import (
 )
 
 type voiceAsset struct {
-	ID, Name, URL, SHA256, Root, Title, Kind, Description, License string
-	Bytes                                                          int64
-	Files, Hashes                                                  []string
+	ID, Name, URL, SHA256, Root, Title, Kind, Description, License, Homepage, Version, AssetPrefix string
+	Bytes                                                                                          int64
+	Files, Hashes                                                                                  []string
+}
+
+type voiceRelease struct {
+	Version string   `json:"version"`
+	Name    string   `json:"name"`
+	URL     string   `json:"url"`
+	Bytes   int64    `json:"bytes"`
+	SHA256  string   `json:"sha256"`
+	Root    string   `json:"root"`
+	Files   []string `json:"files,omitempty"`
 }
 
 //go:embed voice_models.json
@@ -40,18 +51,116 @@ var voiceCatalog = func() struct {
 	return c
 }()
 
-func voiceAssetReady(root string, a voiceAsset) bool {
-	marker, err := os.ReadFile(filepath.Join(root, a.ID, ".installed"))
-	if err != nil || strings.TrimSpace(string(marker)) != a.SHA256 {
+func validVoiceSHA256(value string) bool {
+	if len(value) != sha256.Size*2 {
 		return false
 	}
-	for _, name := range a.Files {
-		info, err := os.Stat(filepath.Join(root, a.ID, filepath.FromSlash(name)))
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
 			return false
 		}
 	}
 	return true
+}
+
+func safeVoiceRelativeFile(name string) bool {
+	if name == "" || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") || strings.Contains(name, ":") {
+		return false
+	}
+	cleaned := path.Clean(strings.ReplaceAll(name, "\\", "/"))
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
+		return false
+	}
+	return cleaned == strings.ReplaceAll(name, "\\", "/")
+}
+
+func voiceAssetWithRelease(a voiceAsset, rel voiceRelease) voiceAsset {
+	updated := a
+	if rel.Version != "" {
+		updated.Version = rel.Version
+	}
+	if rel.Name != "" {
+		updated.Name = rel.Name
+	}
+	if rel.URL != "" {
+		updated.URL = rel.URL
+	}
+	if rel.Bytes > 0 {
+		updated.Bytes = rel.Bytes
+	}
+	if rel.SHA256 != "" {
+		updated.SHA256 = rel.SHA256
+	}
+	if rel.Root != "" {
+		updated.Root = rel.Root
+	}
+	if len(rel.Files) > 0 {
+		updated.Files = append([]string{}, rel.Files...)
+	}
+	return updated
+}
+
+func voiceInstalledRelease(root string, a voiceAsset) (voiceRelease, bool) {
+	dir := filepath.Join(root, a.ID)
+	markerBytes, err := os.ReadFile(filepath.Join(dir, ".installed"))
+	if err != nil {
+		return voiceRelease{}, false
+	}
+	marker := strings.TrimSpace(string(markerBytes))
+	release := voiceRelease{
+		Version: a.Version,
+		Name:    a.Name,
+		URL:     a.URL,
+		Bytes:   a.Bytes,
+		SHA256:  a.SHA256,
+		Root:    a.Root,
+		Files:   append([]string{}, a.Files...),
+	}
+	expectedSHA := a.SHA256
+	// Runtime DLLs and VAD remain pinned to voice_models.json hashes;
+	// recognition models may carry a verified release.json from an upgrade.
+	if a.Kind != "" {
+		data, readErr := os.ReadFile(filepath.Join(dir, "release.json"))
+		if readErr == nil {
+			var installed voiceRelease
+			if json.Unmarshal(data, &installed) != nil || !validVoiceSHA256(installed.SHA256) {
+				return voiceRelease{}, false
+			}
+			if len(installed.Files) > 0 {
+				for _, file := range installed.Files {
+					if !safeVoiceRelativeFile(file) {
+						return voiceRelease{}, false
+					}
+				}
+				release.Files = installed.Files
+			}
+			release.Version = installed.Version
+			release.Name = installed.Name
+			release.URL = installed.URL
+			release.Bytes = installed.Bytes
+			release.SHA256 = installed.SHA256
+			release.Root = installed.Root
+			expectedSHA = installed.SHA256
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return voiceRelease{}, false
+		}
+	}
+	if marker != expectedSHA {
+		return voiceRelease{}, false
+	}
+	for _, name := range release.Files {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return voiceRelease{}, false
+		}
+	}
+	return release, true
+}
+
+func voiceAssetReady(root string, a voiceAsset) bool {
+	_, ok := voiceInstalledRelease(root, a)
+	return ok
 }
 
 func voiceDigest(file string) (string, error) {
@@ -110,17 +219,36 @@ func (r *voiceContextReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-func extractVoiceArchive(ctx context.Context, a voiceAsset, source, target string) error {
+func matchTransducerSlot(rel string) string {
+	if strings.Contains(rel, "/") {
+		return ""
+	}
+	lower := strings.ToLower(rel)
+	switch {
+	case lower == "tokens.txt":
+		return "tokens"
+	case strings.HasPrefix(lower, "encoder") && strings.HasSuffix(lower, ".int8.onnx"):
+		return "encoder"
+	case strings.HasPrefix(lower, "decoder") && strings.HasSuffix(lower, ".onnx"):
+		return "decoder"
+	case strings.HasPrefix(lower, "joiner") && strings.HasSuffix(lower, ".int8.onnx"):
+		return "joiner"
+	default:
+		return ""
+	}
+}
+
+func extractVoiceArchive(ctx context.Context, a voiceAsset, source, target string) ([]string, error) {
 	digest, err := voiceDigest(source)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if digest != a.SHA256 {
-		return fmt.Errorf("压缩包校验失败；请选择对应模型的原始下载文件")
+		return nil, fmt.Errorf("压缩包校验失败；请选择对应模型的原始下载文件")
 	}
 	f, err := os.Open(source)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer f.Close()
 	reader := tar.NewReader(bzip2.NewReader(&voiceContextReader{ctx: ctx, r: f}))
@@ -130,38 +258,103 @@ func extractVoiceArchive(ctx context.Context, a voiceAsset, source, target strin
 	for _, name := range a.Files {
 		wanted[path.Join(a.Root, name)] = name
 	}
+	prefix := ""
+	if a.Root != "" {
+		prefix = strings.TrimSuffix(a.Root, "/") + "/"
+	}
+	allowTransducerFallback := a.Kind == "online" || a.Kind == "offline"
+	extractedExact := map[string]bool{}
+	slotCandidates := map[string][]string{}
+	extractedExtra := []string{}
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
-			return nil
+			break
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		name, ok := wanted[strings.TrimPrefix(header.Name, "./")]
-		if !ok {
-			continue
+		cleanName := strings.TrimPrefix(header.Name, "./")
+		name, exact := wanted[cleanName]
+		if !exact {
+			if !allowTransducerFallback || !strings.HasPrefix(cleanName, prefix) {
+				continue
+			}
+			rel := strings.TrimPrefix(cleanName, prefix)
+			if matchTransducerSlot(rel) == "" || !safeVoiceRelativeFile(rel) {
+				continue
+			}
+			name = rel
 		}
 		if header.Typeflag != tar.TypeReg || header.Size <= 0 || header.Size > 3<<30 {
-			return fmt.Errorf("压缩包中的模型文件无效：%s", name)
+			return nil, fmt.Errorf("压缩包中的模型文件无效：%s", name)
 		}
 		file := filepath.Join(target, filepath.FromSlash(name))
 		if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			return err
+			return nil, err
 		}
 		out, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		_, err = io.Copy(out, reader)
 		closed := out.Close()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if closed != nil {
-			return closed
+			return nil, closed
+		}
+		if exact {
+			extractedExact[name] = true
+		} else {
+			extractedExtra = append(extractedExtra, name)
+		}
+		if allowTransducerFallback {
+			if matchedSlot := matchTransducerSlot(name); matchedSlot != "" {
+				slotCandidates[matchedSlot] = append(slotCandidates[matchedSlot], name)
+			}
 		}
 	}
+	allExact := len(a.Files) > 0
+	for _, file := range a.Files {
+		if !extractedExact[file] {
+			allExact = false
+			break
+		}
+	}
+	if allExact {
+		for _, extra := range extractedExtra {
+			_ = os.Remove(filepath.Join(target, filepath.FromSlash(extra)))
+		}
+		return append([]string{}, a.Files...), nil
+	}
+	if allowTransducerFallback {
+		order := []string{"encoder", "decoder", "joiner", "tokens"}
+		resolved := make([]string, 0, len(order))
+		ok := true
+		for _, slot := range order {
+			candidates := slotCandidates[slot]
+			if len(candidates) != 1 {
+				ok = false
+				break
+			}
+			resolved = append(resolved, candidates[0])
+		}
+		if ok {
+			kept := map[string]bool{}
+			for _, file := range resolved {
+				kept[file] = true
+			}
+			for _, extra := range extractedExtra {
+				if !kept[extra] {
+					_ = os.Remove(filepath.Join(target, filepath.FromSlash(extra)))
+				}
+			}
+			return resolved, nil
+		}
+	}
+	return append([]string{}, a.Files...), nil
 }
 
 func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source string, check func(string) error) error {
@@ -190,6 +383,7 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 	if err != nil {
 		return err
 	}
+	resolvedFiles := append([]string{}, a.Files...)
 	if info.IsDir() {
 		base := source
 		for _, candidate := range []string{source, filepath.Join(source, filepath.FromSlash(a.Root)), filepath.Join(source, a.ID)} {
@@ -204,7 +398,8 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 			}
 		}
 	} else if strings.HasSuffix(strings.ToLower(source), ".tar.bz2") {
-		if err = extractVoiceArchive(ctx, a, source, stage); err != nil {
+		resolvedFiles, err = extractVoiceArchive(ctx, a, source, stage)
+		if err != nil {
 			return err
 		}
 	} else if len(a.Files) == 1 {
@@ -214,7 +409,7 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 	} else {
 		return fmt.Errorf("请选择模型原始压缩包或包含全部文件的目录")
 	}
-	for i, file := range a.Files {
+	for i, file := range resolvedFiles {
 		full := filepath.Join(stage, filepath.FromSlash(file))
 		info, e := os.Stat(full)
 		if e != nil || info.Size() == 0 {
@@ -239,6 +434,24 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	if a.Kind != "" {
+		meta := voiceRelease{
+			Version: a.Version,
+			Name:    a.Name,
+			URL:     a.URL,
+			Bytes:   a.Bytes,
+			SHA256:  a.SHA256,
+			Root:    a.Root,
+			Files:   resolvedFiles,
+		}
+		encoded, err := json.Marshal(meta)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(stage, "release.json"), encoded, 0600); err != nil {
+			return err
+		}
+	}
 	if err = os.WriteFile(filepath.Join(stage, ".installed"), []byte(a.SHA256+"\n"), 0600); err != nil {
 		return err
 	}
@@ -247,10 +460,18 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 		// let it reuse read-only dependencies without copying gigabytes or
 		// exposing an unverified replacement to an active input session.
 		for _, dependency := range append([]voiceAsset{voiceCatalog.Runtime, voiceCatalog.VAD}, voiceCatalog.Models...) {
-			if dependency.ID == a.ID || !voiceAssetReady(root, dependency) {
+			if dependency.ID == a.ID {
 				continue
 			}
-			for _, file := range append(append([]string{}, dependency.Files...), ".installed") {
+			installedDep, ready := voiceInstalledRelease(root, dependency)
+			if !ready {
+				continue
+			}
+			filesToLink := append(append([]string{}, installedDep.Files...), ".installed")
+			if _, e := os.Stat(filepath.Join(root, dependency.ID, "release.json")); e == nil {
+				filesToLink = append(filesToLink, "release.json")
+			}
+			for _, file := range filesToLink {
 				target := filepath.Join(workspace, dependency.ID, filepath.FromSlash(file))
 				if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 					return err

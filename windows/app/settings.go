@@ -27,12 +27,14 @@ type undoNotice struct {
 // 做完用 apply 回到主线程改状态。
 type settings struct {
 	voiceTasks                                            map[string]*voiceTask
-	voiceInstalled                                        map[string]bool
+	voiceInstalled                                        map[string]voiceRelease
 	voiceChecked                                          time.Time
 	voiceRefreshing                                       bool
 	voiceMics                                             []string
 	voiceMicsLoading                                      bool
 	voiceConfirmDelete                                    string
+	voiceUpdates                                          *voiceUpdates
+	voiceUpdate                                           voiceUpdateState
 	checkShortcut                                         func(string) error
 	shortcutOpen, shortcutBusy                            bool
 	shortcutTarget, shortcutDraft, shortcutError          string
@@ -427,6 +429,9 @@ func (s *settings) saveConfigResult(finished func(error)) {
 			}
 			if s.dataUpdates != nil {
 				s.dataUpdates.setAutomatic(s.config.DictionaryAutoUpdate)
+			}
+			if s.voiceUpdates != nil {
+				s.voiceUpdates.setAutomatic(s.config.VoiceModelAutoUpdate)
 			}
 			s.wordsLoaded = false
 		}

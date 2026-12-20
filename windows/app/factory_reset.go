@@ -94,6 +94,9 @@ func (s *settings) resetSettings() {
 			if s.dataUpdates != nil {
 				s.dataUpdates.setAutomatic(s.config.DictionaryAutoUpdate)
 			}
+			if s.voiceUpdates != nil {
+				s.voiceUpdates.setAutomatic(s.config.VoiceModelAutoUpdate)
+			}
 		}
 	})
 }

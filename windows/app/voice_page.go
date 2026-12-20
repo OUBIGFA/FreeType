@@ -21,8 +21,9 @@ import (
 
 // voiceTask 是一个正在下载、导入或删除的文件；键为文件 ID，导入用 voiceImportTask。
 type voiceTask struct {
-	progress modelProgress
-	cancel   context.CancelFunc
+	progress  modelProgress
+	cancel    context.CancelFunc
+	upgrading bool
 }
 
 const voiceImportTask = "import"
@@ -54,7 +55,7 @@ func voiceParts(m voiceAsset) []voiceAsset {
 
 func (s *settings) voiceModelReady(m voiceAsset) bool {
 	for _, part := range voiceParts(m) {
-		if !s.voiceInstalled[part.ID] {
+		if _, ok := s.voiceInstalled[part.ID]; !ok {
 			return false
 		}
 	}
@@ -69,11 +70,19 @@ func (s *settings) refreshVoice() {
 	s.voiceChecked = time.Now()
 	root := s.voiceRoot()
 	s.background(func() func() {
-		installed := map[string]bool{}
+		installed := map[string]voiceRelease{}
 		for _, a := range append([]voiceAsset{voiceCatalog.Runtime, voiceCatalog.VAD}, voiceCatalog.Models...) {
-			installed[a.ID] = voiceAssetReady(root, a)
+			if rel, ok := voiceInstalledRelease(root, a); ok {
+				installed[a.ID] = rel
+			}
 		}
-		return func() { s.voiceInstalled = installed; s.voiceRefreshing = false }
+		return func() {
+			s.voiceInstalled = installed
+			s.voiceRefreshing = false
+			if s.voiceUpdates != nil {
+				s.voiceUpdates.refreshAvailable(root)
+			}
+		}
 	})
 }
 
@@ -122,8 +131,7 @@ func (s *settings) voiceHTTP() *http.Client {
 }
 
 // voiceCheck 在新文件公开前试加载模型；所需文件还没齐时跳过，由最后装好的文件做检查。
-func (s *settings) voiceCheck(ctx context.Context, modelID string) func(string) error {
-	exe := serverExe(s.resources)
+func voiceCheckWithExe(exe string, ctx context.Context, modelID string) func(string) error {
 	return func(root string) error {
 		m, ok := voiceModel(modelID)
 		if !ok {
@@ -143,11 +151,15 @@ func (s *settings) voiceCheck(ctx context.Context, modelID string) func(string) 
 	}
 }
 
+func (s *settings) voiceCheck(ctx context.Context, modelID string) func(string) error {
+	return voiceCheckWithExe(serverExe(s.resources), ctx, modelID)
+}
+
 // downloadVoice 同时下载模型缺少的全部文件；已装好或正在下载的文件不重复下载。
 func (s *settings) downloadVoice(m voiceAsset) {
 	root, client := s.voiceRoot(), s.voiceHTTP()
 	for _, part := range voiceParts(m) {
-		if s.voiceInstalled[part.ID] || s.voiceTasks[part.ID] != nil {
+		if _, ok := s.voiceInstalled[part.ID]; ok || s.voiceTasks[part.ID] != nil {
 			continue
 		}
 		part := part
@@ -172,12 +184,66 @@ func (s *settings) downloadVoice(m voiceAsset) {
 			if err != nil {
 				return
 			}
-			s.voiceInstalled[part.ID] = true
+			if s.voiceInstalled == nil {
+				s.voiceInstalled = map[string]voiceRelease{}
+			}
+			if rel, ok := voiceInstalledRelease(root, part); ok {
+				s.voiceInstalled[part.ID] = rel
+			} else {
+				s.voiceInstalled[part.ID] = voiceRelease{Version: part.Version, Name: part.Name, URL: part.URL, Bytes: part.Bytes, SHA256: part.SHA256, Root: part.Root, Files: part.Files}
+			}
+			if s.voiceUpdates != nil {
+				s.voiceUpdates.refreshAvailable(root)
+			}
 			if current, ok := voiceModel(s.config.VoiceModel); (!ok || !s.voiceModelReady(current)) && s.voiceModelReady(m) && s.config.VoiceModel != m.ID {
 				s.config.VoiceModel = m.ID
 				s.saveConfig()
 			}
 		})
+	}
+}
+
+// upgradeVoice 下载并安装已安装识别模型的较新版本，试加载通过后才替换旧版。
+func (s *settings) upgradeVoice(m voiceAsset, release voiceRelease) {
+	if s.voiceTasks[m.ID] != nil {
+		return
+	}
+	root, client := s.voiceRoot(), s.voiceHTTP()
+	updated := voiceAssetWithRelease(m, release)
+	s.runVoiceTask(m.ID, "正在准备更新", func(ctx context.Context, report modelReporter) error {
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return err
+		}
+		staging, err := os.MkdirTemp(root, "download-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(staging)
+		source := filepath.Join(staging, updated.Name)
+		if err = downloadEnhancement(ctx, client, updated.URL, source, updated.SHA256, updated.Bytes, report); err != nil {
+			return fmt.Errorf("下载 %s 更新失败：%w", m.Title, err)
+		}
+		report.stage("正在安装")
+		return installVoiceAsset(ctx, root, updated, source, s.voiceCheck(ctx, m.ID))
+	}, func(err error) {
+		if err != nil {
+			return
+		}
+		if s.voiceInstalled == nil {
+			s.voiceInstalled = map[string]voiceRelease{}
+		}
+		if rel, ok := voiceInstalledRelease(root, m); ok {
+			s.voiceInstalled[m.ID] = rel
+		} else {
+			s.voiceInstalled[m.ID] = release
+		}
+		if s.voiceUpdates != nil {
+			s.voiceUpdates.refreshAvailable(root)
+		}
+		s.notice = "已更新 " + m.Title + " 至 " + release.Version
+	})
+	if task := s.voiceTasks[m.ID]; task != nil {
+		task.upgrading = true
 	}
 }
 
@@ -211,6 +277,7 @@ func (s *settings) voiceSharedDownload(partID, except string) bool {
 // importVoice 按 SHA-256 认出所选文件属于哪个模型或组件，不需要用户先选类型。
 func (s *settings) importVoice() {
 	root, selected := s.voiceRoot(), s.config.VoiceModel
+	latest := s.voiceUpdate.Latest
 	s.runVoiceTask(voiceImportTask, "正在选择文件", func(ctx context.Context, report modelReporter) error {
 		if s.openModel == nil {
 			return nil
@@ -224,7 +291,13 @@ func (s *settings) importVoice() {
 		if err != nil {
 			return err
 		}
-		for _, a := range append([]voiceAsset{voiceCatalog.Runtime, voiceCatalog.VAD}, voiceCatalog.Models...) {
+		candidates := append([]voiceAsset{voiceCatalog.Runtime, voiceCatalog.VAD}, voiceCatalog.Models...)
+		for _, model := range voiceCatalog.Models {
+			if rel, ok := latest[model.ID]; ok && rel.SHA256 != model.SHA256 {
+				candidates = append(candidates, voiceAssetWithRelease(model, rel))
+			}
+		}
+		for _, a := range candidates {
 			if a.SHA256 != digest {
 				continue
 			}
@@ -236,7 +309,12 @@ func (s *settings) importVoice() {
 			if err = installVoiceAsset(ctx, root, a, source, s.voiceCheck(ctx, check)); err != nil {
 				return err
 			}
-			s.apply(func() { s.notice = "已导入 " + a.Title })
+			s.apply(func() {
+				s.notice = "已导入 " + a.Title
+				if s.voiceUpdates != nil {
+					s.voiceUpdates.refreshAvailable(root)
+				}
+			})
 			return nil
 		}
 		return fmt.Errorf("无法识别这个文件；请选择本页模型或语音组件的原始下载文件")
@@ -258,7 +336,10 @@ func (s *settings) deleteVoice(m voiceAsset) {
 		return nil
 	}, func(err error) {
 		if err == nil {
-			s.voiceInstalled[m.ID] = false
+			delete(s.voiceInstalled, m.ID)
+			if s.voiceUpdates != nil {
+				s.voiceUpdates.refreshAvailable(root)
+			}
 		}
 	})
 }
@@ -343,6 +424,27 @@ func (s *settings) voicePage(c *ui.Context) {
 				}
 			})
 		})
+		s.settingBlock(c, "voice/检查模型更新", func() {
+			message := s.voiceUpdate.Message
+			if message == "" {
+				message = setting("voice/检查模型更新").Description
+			}
+			rowWithMeta(c, setting("voice/检查模型更新").Title, func() {
+				if count := len(s.voiceUpdate.Available); count > 0 {
+					statusPill(c, fmt.Sprintf("可更新 %d 项", count), pillActive)
+				}
+			}, message, "", func() {
+				if actionButton(c, "检查更新").Label("检查语音模型更新").Disabled(s.voiceUpdates == nil || s.voiceUpdate.Busy || s.voiceBusy()).Clicked() {
+					manager := s.voiceUpdates
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+						defer cancel()
+						_ = manager.check(ctx)
+					}()
+				}
+			})
+		})
+		changed = s.settingSwitch(c, "voice/自动更新模型", false, &s.config.VoiceModelAutoUpdate) || changed
 		s.settingRow(c, "voice/导入模型文件", func() {
 			if task := s.voiceTasks[voiceImportTask]; task != nil {
 				caption(c, task.progress.label())
@@ -375,8 +477,12 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 			tasks = append(tasks, task)
 		}
 	}
+	installed, hasInstalled := s.voiceInstalled[m.ID]
 	ready := s.voiceModelReady(m)
 	selected := s.config.VoiceModel == m.ID
+	update, hasUpdate := s.voiceUpdate.Available[m.ID]
+	autoUpdating := len(tasks) == 0 && s.voiceUpdate.AutoUpdating == m.ID
+	upgrading := s.voiceTasks[m.ID] != nil && s.voiceTasks[m.ID].upgrading
 	detail := m.Description
 	var total modelProgress
 	if len(tasks) > 0 {
@@ -390,9 +496,23 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 			}
 		}
 		detail = total.label()
+	} else if autoUpdating {
+		total = s.voiceUpdate.AutoProgress
+		if label := total.label(); label != "" {
+			detail = label
+		} else {
+			detail = "正在自动更新"
+		}
 	}
 	meta := func() {
+		if m.Homepage != "" {
+			if linkIconButton(c, githubIcon, "打开 "+m.Title+" 项目地址", "项目地址："+m.Homepage).Clicked() {
+				s.openLink(m.Homepage)
+			}
+		}
 		switch {
+		case len(tasks) > 0 && upgrading, autoUpdating:
+			statusPill(c, "更新中", pillNeutral)
 		case len(tasks) > 0:
 			statusPill(c, "下载中", pillNeutral)
 		case ready && selected:
@@ -401,6 +521,12 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 			statusPill(c, "已就绪", pillNeutral)
 		default:
 			statusPill(c, fmt.Sprintf("%.0f MB", float64(m.Bytes)/1e6), pillNeutral)
+		}
+		if ready && hasInstalled && installed.Version != "" && len(tasks) == 0 && !autoUpdating {
+			statusPill(c, installed.Version, pillNeutral)
+		}
+		if ready && hasUpdate && len(tasks) == 0 && !autoUpdating {
+			statusPill(c, "可更新 "+update.Version, pillActive)
 		}
 		if m.License != "Apache-2.0" {
 			statusPill(c, m.License, pillNeutral)
@@ -413,16 +539,30 @@ func (s *settings) voiceModelRow(c *ui.Context, m voiceAsset) {
 				ui.Progress(c, float64(total.received)/float64(total.total)).Width(textSize(c, 80)).Label(m.Title + " 下载进度")
 			}
 			if s.voiceTasks[m.ID] == nil || s.voiceTasks[m.ID].progress.stage != "正在删除" {
-				if actionButton(c, "取消下载").Label("取消下载 " + m.Title).Clicked() {
+				cancelLabel := "取消下载"
+				if upgrading {
+					cancelLabel = "取消更新"
+				}
+				if actionButton(c, cancelLabel).Label(cancelLabel + " " + m.Title).Clicked() {
 					s.cancelVoice(m)
 				}
 			}
+		case autoUpdating:
+			if total.total > 0 {
+				ui.Progress(c, float64(total.received)/float64(total.total)).Width(textSize(c, 80)).Label(m.Title + " 更新进度")
+			}
+			if s.voiceUpdates != nil && actionButton(c, "取消更新").Label("取消更新 "+m.Title).Clicked() {
+				s.voiceUpdates.cancelAutomaticRun()
+			}
 		case ready:
+			if hasUpdate && actionButton(c, "更新").Label("更新 "+m.Title).Disabled(s.voiceUpdate.Busy).Clicked() {
+				s.upgradeVoice(m, update)
+			}
 			if !selected && actionButton(c, "使用").Label("使用 "+m.Title).Clicked() {
 				s.config.VoiceModel = m.ID
 				s.saveConfig()
 			}
-			if s.voiceInstalled[m.ID] && actionButton(c, "删除").Label("删除 "+m.Title).Clicked() {
+			if hasInstalled && actionButton(c, "删除").Label("删除 "+m.Title).Disabled(s.voiceUpdate.Busy).Clicked() {
 				s.voiceConfirmDelete = m.ID
 			}
 		default:

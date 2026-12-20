@@ -301,6 +301,8 @@ pub struct Config {
     pub voice_mouse_hold_ms: u32,
     /// 录音设备名称；空串使用系统默认麦克风，设备不在时也回到默认。
     pub voice_microphone: String,
+    /// 每七天检查已安装语音识别模型更新并自动替换（默认关闭）。
+    pub voice_model_auto_update: bool,
 
     // —— 实用功能 ——
     /// 快捷短语混入候选（编码完整对上时排第一）。
@@ -470,6 +472,7 @@ impl Default for Config {
             voice_mouse_hold: false,
             voice_mouse_hold_ms: 500,
             voice_microphone: String::new(),
+            voice_model_auto_update: false,
             quick_phrases: true,
             emoji_suggest: true,
             date_time: true,

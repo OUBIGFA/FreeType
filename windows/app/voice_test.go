@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -92,5 +94,114 @@ func TestVoiceReplacementIsCheckedBeforeItBecomesVisible(t *testing.T) {
 	old, _ := os.ReadFile(filepath.Join(root, "example", "model.onnx"))
 	if string(old) != "old" {
 		t.Fatal("original model lost")
+	}
+}
+
+func makeVoiceTarBz2(t *testing.T, rootName string, files map[string]string) (string, string, int64) {
+	t.Helper()
+	staging := t.TempDir()
+	for rel, content := range files {
+		full := filepath.Join(staging, rootName, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive := filepath.Join(t.TempDir(), rootName+".tar.bz2")
+	cmd := exec.Command("tar.exe", "-cjf", archive, "-C", staging, rootName)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("tar.exe failed: %v: %s", err, out)
+	}
+	digest, err := voiceDigest(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return archive, digest, info.Size()
+}
+
+func TestVoiceUpgradeWritesReleaseMetadataAndResolvesTransducerEpochNames(t *testing.T) {
+	root := t.TempDir()
+	offline, ok := voiceModel("x-asr-zh-en-offline")
+	if !ok {
+		t.Fatal("missing offline model")
+	}
+	newRoot := "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-09-01"
+	archive, digest, size := makeVoiceTarBz2(t, newRoot, map[string]string{
+		"encoder-epoch-120-avg-1.int8.onnx": "enc-v2",
+		"decoder-epoch-120-avg-1.onnx":      "dec-v2",
+		"joiner-epoch-120-avg-1.int8.onnx":  "joi-v2",
+		"tokens.txt":                        "tok-v2",
+		"README.md":                         "ignored",
+	})
+	upgraded := voiceAssetWithRelease(offline, voiceRelease{
+		Version: "2026-09-01",
+		Name:    newRoot + ".tar.bz2",
+		URL:     voiceDownloadPrefix + newRoot + ".tar.bz2",
+		Bytes:   size,
+		SHA256:  digest,
+		Root:    newRoot,
+	})
+	checked := false
+	err := installVoiceAsset(context.Background(), root, upgraded, archive, func(staged string) error {
+		checked = true
+		rel, ready := voiceInstalledRelease(staged, offline)
+		if !ready || rel.Version != "2026-09-01" || rel.SHA256 != digest {
+			t.Fatalf("staged release mismatch: ready=%v rel=%+v", ready, rel)
+		}
+		if len(rel.Files) != 4 || rel.Files[0] != "encoder-epoch-120-avg-1.int8.onnx" {
+			t.Fatalf("resolved transducer files unexpected: %v", rel.Files)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !checked {
+		t.Fatal("check callback did not run")
+	}
+	installed, ready := voiceInstalledRelease(root, offline)
+	if !ready || installed.Version != "2026-09-01" || installed.SHA256 != digest {
+		t.Fatalf("installed release mismatch: ready=%v rel=%+v", ready, installed)
+	}
+	if _, err := os.Stat(filepath.Join(root, offline.ID, "README.md")); !os.IsNotExist(err) {
+		t.Fatalf("unrelated archive file should not be extracted: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, offline.ID, "release.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta voiceRelease
+	if err := json.Unmarshal(raw, &meta); err != nil || meta.Version != "2026-09-01" {
+		t.Fatalf("invalid release.json: %v %+v", err, meta)
+	}
+}
+
+func TestVoiceRuntimeIgnoresReleaseMetadataOverride(t *testing.T) {
+	root := t.TempDir()
+	rt := voiceCatalog.Runtime
+	dir := filepath.Join(root, rt.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range rt.Files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("dll"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fakeSHA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err := os.WriteFile(filepath.Join(dir, ".installed"), []byte(fakeSHA+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "release.json"), []byte(`{"sha256":"`+fakeSHA+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if voiceAssetReady(root, rt) {
+		t.Fatal("runtime must not accept release.json override")
 	}
 }

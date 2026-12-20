@@ -20,7 +20,16 @@ pub struct Recognizer {
 impl Recognizer {
     pub fn new(root: &Path, id: &str) -> Result<Self, String> {
         let model = catalog::model(id)?;
-        let dir = catalog::ready(root, model)?;
+        let (dir, model_files) = catalog::ready_files(root, model)?;
+        let required_files = match model.kind.as_str() {
+            "online" | "offline" => 4,
+            "sensevoice" => 2,
+            "funasr" => 6,
+            _ => return Err("未知语音模型类型".into()),
+        };
+        if model_files.len() < required_files {
+            return Err("语音模型文件清单不完整；请在设置的「语音输入」中重新下载".into());
+        }
         let api = Api::load(root)?;
         let mut result = Self {
             api,
@@ -32,8 +41,7 @@ impl Recognizer {
             text: String::new(),
             partial: String::new(),
         };
-        let files = model
-            .files
+        let files = model_files
             .iter()
             .map(|f| {
                 CString::new(dir.join(f).to_string_lossy().as_bytes()).map_err(|e| e.to_string())

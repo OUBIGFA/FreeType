@@ -44,6 +44,8 @@ fn local_config(name: &str) -> bool {
             | "vim_mode_apps"
             // 每台电脑自行决定是否下载词库更新包，不随同步打开别的设备的下载。
             | "dictionary_auto_update"
+            // 每台电脑自行决定是否自动更新已安装的语音识别模型。
+            | "voice_model_auto_update"
             // 网络线路依赖本机网络环境，不随其他设备的设置同步。
             | "update_proxy"
             | "custom_update_proxy"

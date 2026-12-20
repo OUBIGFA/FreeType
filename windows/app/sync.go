@@ -1076,6 +1076,12 @@ func (s *settings) applyRestored(response Response) {
 	if s.onAutomaticUpdate != nil {
 		s.onAutomaticUpdate(s.config.AutoUpdate)
 	}
+	if s.dataUpdates != nil {
+		s.dataUpdates.setAutomatic(s.config.DictionaryAutoUpdate)
+	}
+	if s.voiceUpdates != nil {
+		s.voiceUpdates.setAutomatic(s.config.VoiceModelAutoUpdate)
+	}
 }
 
 func deviceName(device syncDevice) string {
