@@ -60,10 +60,36 @@ func TestAppPresetSettingsPageShowsWindowPickerAndRules(t *testing.T) {
 	b.config.AppPresets = true
 	tt := open(t, s, "实用功能")
 	tt.Frame()
-	for _, text := range []string{"指定软件规则", "搜索程序", "刷新程序列表"} {
+	for _, text := range []string{"指定软件规则", "从列表挑选程序", "刷新程序列表"} {
 		if !tt.HasText(text) {
 			t.Fatalf("打开指定软件设置后没有「%s」：%q", text, tt.Texts())
 		}
+	}
+	// 点击软件列表后，顶部出现固定搜索框并可即时筛选挑选。
+	if err := tt.Click("从列表挑选程序"); err != nil {
+		t.Fatalf("点击从列表挑选程序失败：%v", err)
+	}
+	tt.Frame()
+	searchRect, okSearch := tt.Find("搜索程序")
+	codeRect, okCode := tt.Find("code.exe")
+	if !okSearch || !okCode {
+		t.Fatalf("展开软件列表后缺少搜索框或程序项：search=%v code=%v texts=%q", okSearch, okCode, tt.Texts())
+	}
+	if searchRect.Y >= codeRect.Y {
+		t.Fatalf("软件搜索框应固定在软件列表上方：search=%+v code=%+v", searchRect, codeRect)
+	}
+	// 支持按中文窗口标题或程序名搜索软件列表。
+	s.presetPickerQuery = "微信"
+	tt.Frame()
+	if tt.HasText("code.exe") {
+		t.Fatal("按关键词筛选软件列表后不应再显示不匹配项")
+	}
+	if err := tt.Click("wechat.exe"); err != nil {
+		t.Fatalf("选择筛选后的软件失败：%v", err)
+	}
+	tt.Frame()
+	if s.newPresetApp != "wechat.exe" {
+		t.Fatalf("点选软件后未填入输入框：%q", s.newPresetApp)
 	}
 	if !b.config.AppPresets {
 		t.Fatal("指定软件总开关没有保存")

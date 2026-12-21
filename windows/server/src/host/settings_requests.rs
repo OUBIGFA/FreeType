@@ -240,6 +240,8 @@ impl Host {
             self.apply_quick_phrases();
         }
         self.prepare_prediction();
+        #[cfg(windows)]
+        self.sync_voice_prewarm();
         self.notify_bar();
     }
 

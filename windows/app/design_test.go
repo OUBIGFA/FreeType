@@ -865,10 +865,12 @@ func TestRowHighlightsKeepOuterAndInnerClearance(t *testing.T) {
 			saveUIFrame(t, "highlight-app-presets-"+modeName, view)
 			panelLeft := float32(space10)
 			panelRight := float32(960 - space10)
-			if math.Abs(float64((delRect.X+delRect.W)-(addRect.X+addRect.W))) > 1.5 {
-				t.Errorf("删除按钮应与上方「添加 / 更新」右对齐：del=%.1f add=%.1f", delRect.X+delRect.W, addRect.X+addRect.W)
+			// 规则列表现为可滚动列表，删除按钮右侧为滚动条独立预留 scrollGutter 与内边距 highlightPadX。
+			wantDelRight := addRect.X + addRect.W - scrollGutter - highlightPadX
+			if math.Abs(float64((delRect.X+delRect.W)-wantDelRight)) > 1.5 {
+				t.Errorf("删除按钮应避开右侧滚动条槽：del=%.1f want=%.1f (add=%.1f)", delRect.X+delRect.W, wantDelRight, addRect.X+addRect.W)
 			}
-			checkFillSpan(t, view, "app-presets-"+modeName, appRect.Y+appRect.H/2, appRect.X, delRect.X+delRect.W, panelLeft, panelRight, hoverFill, card, highlightOuterX)
+			checkFillSpan(t, view, "app-presets-"+modeName, appRect.Y+appRect.H/2, appRect.X, delRect.X+delRect.W, panelLeft, panelRight, hoverFill, card, scrollGutter)
 		})
 
 		// 2. 导入词库浏览列表（选中态 + 滚动条）

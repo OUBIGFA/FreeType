@@ -476,7 +476,8 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 				if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 					return err
 				}
-				if err = os.Link(filepath.Join(root, dependency.ID, filepath.FromSlash(file)), target); err != nil {
+				src := filepath.Join(root, dependency.ID, filepath.FromSlash(file))
+				if err = linkOrCopyVoiceFile(src, target); err != nil {
 					return err
 				}
 			}
@@ -509,4 +510,25 @@ func installVoiceAsset(ctx context.Context, root string, a voiceAsset, source st
 		}
 	}
 	return nil
+}
+
+// linkOrCopyVoiceFile 优先硬链接以节省试加载空间；遇到跨卷、exFAT 或受限 ACL 拒绝时安全回退为复制。
+func linkOrCopyVoiceFile(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err = io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }

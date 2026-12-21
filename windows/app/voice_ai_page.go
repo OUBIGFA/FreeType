@@ -179,6 +179,7 @@ func (s *settings) saveVoiceAiKey(key string) {
 				s.voiceAiKeyStatus = *resp.VoiceAiKey
 				s.voiceAiKeyLoaded = true
 				s.voiceAiKeyDraft = ""
+				s.clearRevealedAiKeys()
 				if resp.VoiceAiKey.HasKey {
 					s.notice = "AI 密钥已用 DPAPI 加密保存在本机"
 				} else {
@@ -187,6 +188,146 @@ func (s *settings) saveVoiceAiKey(key string) {
 			}
 		}
 	})
+}
+
+func (s *settings) clearRevealedAiKeys() {
+	s.revealedAiKeys = nil
+	s.voiceAiKeyDraftVisible = false
+}
+
+func (s *settings) upsertVoiceAiKey(id, label, provider, apiKey string, enabled bool) {
+	if s.backend == nil {
+		return
+	}
+	s.background(func() func() {
+		resp, err := s.backend.Call(op(
+			"upsert_voice_ai_key",
+			"id", strings.TrimSpace(id),
+			"label", strings.TrimSpace(label),
+			"provider", strings.TrimSpace(provider),
+			"api_key", strings.TrimSpace(apiKey),
+			"enabled", enabled,
+		))
+		return func() {
+			if err != nil {
+				s.notice = "保存 AI 密钥失败：" + err.Error()
+			} else if !resp.OK {
+				s.notice = "保存 AI 密钥失败：" + resp.Error
+			} else if resp.VoiceAiKey != nil {
+				s.voiceAiKeyStatus = *resp.VoiceAiKey
+				s.voiceAiKeyLoaded = true
+				if id == "" {
+					s.voiceAiKeyDraft = ""
+					s.voiceAiKeyLabel = ""
+					s.voiceAiKeyDraftVisible = false
+					s.notice = fmt.Sprintf("已加密保存密钥（当前共 %d 个）", len(resp.VoiceAiKey.Keys))
+				}
+			}
+		}
+	})
+}
+
+func (s *settings) deleteVoiceAiKey(id string) {
+	if s.backend == nil {
+		return
+	}
+	s.background(func() func() {
+		resp, err := s.backend.Call(op("delete_voice_ai_key", "id", strings.TrimSpace(id)))
+		return func() {
+			if err != nil {
+				s.notice = "删除 AI 密钥失败：" + err.Error()
+			} else if !resp.OK {
+				s.notice = "删除 AI 密钥失败：" + resp.Error
+			} else if resp.VoiceAiKey != nil {
+				s.voiceAiKeyStatus = *resp.VoiceAiKey
+				s.voiceAiKeyLoaded = true
+				if id == "" {
+					s.clearRevealedAiKeys()
+					s.notice = "已清除全部 AI 密钥"
+				} else {
+					delete(s.revealedAiKeys, id)
+					s.notice = "已删除所选 AI 密钥"
+				}
+			}
+		}
+	})
+}
+
+func (s *settings) revealVoiceAiKey(id string, andCopy bool) {
+	if s.revealedAiKeys != nil {
+		if existing, ok := s.revealedAiKeys[id]; ok {
+			if andCopy {
+				s.copyVoiceAiPlainKey(existing)
+				return
+			}
+			delete(s.revealedAiKeys, id)
+			return
+		}
+	}
+	if s.backend == nil {
+		return
+	}
+	s.background(func() func() {
+		resp, err := s.backend.Call(op("reveal_voice_ai_key", "id", strings.TrimSpace(id)))
+		return func() {
+			if err != nil {
+				s.notice = "读取 AI 密钥失败：" + err.Error()
+			} else if !resp.OK {
+				s.notice = "读取 AI 密钥失败：" + resp.Error
+			} else {
+				if andCopy {
+					s.copyVoiceAiPlainKey(resp.VoiceAiRevealedKey)
+				} else {
+					if s.revealedAiKeys == nil {
+						s.revealedAiKeys = map[string]string{}
+					}
+					s.revealedAiKeys[id] = resp.VoiceAiRevealedKey
+				}
+			}
+		}
+	})
+}
+
+func (s *settings) copyVoiceAiPlainKey(plain string) {
+	if strings.TrimSpace(plain) == "" {
+		s.notice = "密钥内容为空"
+		return
+	}
+	if s.copyText == nil {
+		s.notice = "当前环境不支持复制到剪贴板"
+		return
+	}
+	if err := s.copyText(plain); err != nil {
+		s.notice = "复制密钥失败：" + err.Error()
+		return
+	}
+	s.notice = "已复制 AI 密钥到剪贴板"
+}
+
+func (s *settings) setVoiceAiKeyStrategy(strategy string) {
+	if s.backend == nil {
+		return
+	}
+	s.background(func() func() {
+		resp, err := s.backend.Call(op("set_voice_ai_key_strategy", "strategy", strategy))
+		return func() {
+			if err != nil {
+				s.notice = "保存密钥策略失败：" + err.Error()
+			} else if !resp.OK {
+				s.notice = "保存密钥策略失败：" + resp.Error
+			} else if resp.VoiceAiKey != nil {
+				s.voiceAiKeyStatus = *resp.VoiceAiKey
+				s.voiceAiKeyLoaded = true
+			}
+		}
+	})
+}
+
+func voiceAiKeyProviderLabel(provider string) string {
+	if strings.TrimSpace(provider) == "" {
+		return "全部通用"
+	}
+	return nameOf(voiceAiProviderChoices, provider)
 }
 
 func (s *settings) buildVoiceAiJobJSON() []byte {
@@ -292,7 +433,7 @@ func (s *settings) voiceVocabularySection(c *ui.Context) {
 	section(c, "个人词典与替换规则", func() {
 		s.settingBlock(c, "voice/个人词典", func() {
 			subContent(c, func() {
-				caption(c, "语音识别后按最长匹配自动纠正专有名词，同时作为 AI 润色的术语表")
+				blockHeader(c, "个人词典", "语音识别后按最长匹配自动纠正专有名词，同时作为 AI 润色的术语表", false)
 				addTerm := func() {
 					term := strings.TrimSpace(s.newVoiceTerm)
 					if term == "" {
@@ -320,20 +461,49 @@ func (s *settings) voiceVocabularySection(c *ui.Context) {
 				})
 				removeTerm := -1
 				if len(s.voiceVocab.Terms) > 0 {
-					p := colors(c)
-					ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(func() {
-						for i, entry := range s.voiceVocab.Terms {
+					q := strings.ToLower(strings.TrimSpace(s.voiceVocabQuery))
+					shown := make([]int, 0, len(s.voiceVocab.Terms))
+					for i, entry := range s.voiceVocab.Terms {
+						joined := strings.Join(entry.Aliases, " ")
+						if q == "" || strings.Contains(strings.ToLower(entry.Term), q) || strings.Contains(strings.ToLower(joined), q) {
+							shown = append(shown, i)
+						}
+					}
+					inlineListSearchBar(c, "搜索个人词典", "搜索词条或误识别写法", &s.voiceVocabQuery, len(shown), len(s.voiceVocab.Terms))
+					if len(shown) == 0 {
+						row(c, "没有匹配的词条", "换个关键词试试，或清空当前筛选", func() {
+							if actionButton(c, "清空搜索").Clicked() {
+								s.voiceVocabQuery = ""
+							}
+						})
+					} else {
+						ui.List(c, nil, len(shown), func(k int) {
+							i := shown[k]
+							entry := s.voiceVocab.Terms[i]
 							desc := "标准拼写"
 							if len(entry.Aliases) > 0 {
 								desc = "纠正：" + strings.Join(entry.Aliases, "、")
 							}
-							row(c, entry.Term, desc, func() {
-								if actionButton(c, "删除").Label("删除语音词条 " + entry.Term).Clicked() {
-									removeTerm = i
+							ui.Column(c).FillWidth().Children(func() {
+								if k > 0 {
+									inlineListDivider(c)
 								}
+								item := ui.Row(c)
+								applyInlineListRowStyle(c, item, space2, subRowMin, false)
+								item.Children(func() {
+									ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(2).Children(func() {
+										listText(c, entry.Term).FontWeight(500)
+										caption(c, desc)
+									})
+									onIntent(c, item, func() {
+										if miniAction(c, "删除").Label("删除语音词条 " + entry.Term).Clicked() {
+											removeTerm = i
+										}
+									})
+								})
 							})
-						}
-					})
+						}).MaxHeight(subRowMin * 5)
+					}
 				}
 				if removeTerm >= 0 {
 					vocab := s.voiceVocab
@@ -344,7 +514,7 @@ func (s *settings) voiceVocabularySection(c *ui.Context) {
 		})
 		s.settingBlock(c, "voice/替换规则", func() {
 			subContent(c, func() {
-				caption(c, "按顺序执行字面或正则替换；无效正则会自动跳过")
+				blockHeader(c, "替换规则", "按顺序执行字面或正则替换；无效正则自动跳过", false)
 				addRule := func() {
 					if s.newVoiceRulePattern == "" {
 						return
@@ -369,20 +539,50 @@ func (s *settings) voiceVocabularySection(c *ui.Context) {
 				})
 				removeRule := -1
 				if len(s.voiceVocab.Rules) > 0 {
-					p := colors(c)
-					ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(func() {
-						for i, rule := range s.voiceVocab.Rules {
+					q := strings.ToLower(strings.TrimSpace(s.voiceRulesQuery))
+					shown := make([]int, 0, len(s.voiceVocab.Rules))
+					for i, rule := range s.voiceVocab.Rules {
+						if q == "" || strings.Contains(strings.ToLower(rule.Pattern), q) || strings.Contains(strings.ToLower(rule.Replacement), q) {
+							shown = append(shown, i)
+						}
+					}
+					inlineListSearchBar(c, "搜索替换规则", "搜索查找内容或替换结果", &s.voiceRulesQuery, len(shown), len(s.voiceVocab.Rules))
+					if len(shown) == 0 {
+						row(c, "没有匹配的替换规则", "换个关键词试试，或清空当前筛选", func() {
+							if actionButton(c, "清空搜索").Clicked() {
+								s.voiceRulesQuery = ""
+							}
+						})
+					} else {
+						ui.List(c, nil, len(shown), func(k int) {
+							i := shown[k]
+							rule := s.voiceVocab.Rules[i]
 							kind := "字面"
 							if rule.Regex {
 								kind = "正则"
 							}
-							row(c, rule.Pattern+" → "+rule.Replacement, kind, func() {
-								if actionButton(c, "删除").Label("删除替换规则 " + rule.Pattern).Clicked() {
-									removeRule = i
+							ui.Column(c).FillWidth().Children(func() {
+								if k > 0 {
+									inlineListDivider(c)
 								}
+								item := ui.Row(c)
+								applyInlineListRowStyle(c, item, space2, subRowMin, false)
+								item.Children(func() {
+									ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(2).Children(func() {
+										ui.Row(c).FillWidth().Gap(space2).AlignItems(ui.Center).Children(func() {
+											listText(c, rule.Pattern+" → "+rule.Replacement).FontWeight(500).Shrink(1)
+											statusPill(c, kind, pillNeutral)
+										})
+									})
+									onIntent(c, item, func() {
+										if miniAction(c, "删除").Label("删除替换规则 " + rule.Pattern).Clicked() {
+											removeRule = i
+										}
+									})
+								})
 							})
-						}
-					})
+						}).MaxHeight(subRowMin * 5)
+					}
 				}
 				if removeRule >= 0 {
 					vocab := s.voiceVocab
@@ -427,35 +627,205 @@ func (s *settings) voiceAiSection(c *ui.Context) {
 			})
 			s.settingBlock(c, "voice/AI 密钥", func() {
 				subContent(c, func() {
+					keys := s.voiceAiKeyStatus.Keys
+					if len(keys) == 0 && s.voiceAiKeyStatus.HasKey {
+						keys = []VoiceAiKeyEntry{{
+							ID:      "key-1",
+							Label:   "默认密钥",
+							Masked:  s.voiceAiKeyStatus.Masked,
+							Enabled: true,
+						}}
+					}
+					ui.Column(c).FillWidth().Gap(space1).Children(func() {
+						ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "API 密钥").FontSize(textSize(c, fontBody)).FontWeight(400).LineHeight(1.4)
+							if len(keys) > 0 {
+								statusPill(c, fmt.Sprintf("已加密保存 %d 个", len(keys)), pillActive)
+							} else {
+								statusPill(c, "未设置密钥", pillNeutral)
+							}
+						})
+						caption(c, "支持添加多个密钥并随时查看或复制；多密钥可自动故障切换或轮询均衡；仅用 Windows DPAPI 加密存在本机，不进同步或备份")
+					})
+					if s.voiceAiKeyScope == "" {
+						s.voiceAiKeyScope = "current"
+					}
+					addKey := func() {
+						if strings.TrimSpace(s.voiceAiKeyDraft) == "" {
+							return
+						}
+						provider := s.config.VoiceAiProvider
+						if s.voiceAiKeyScope == "all" {
+							provider = ""
+						}
+						s.upsertVoiceAiKey("", s.voiceAiKeyLabel, provider, s.voiceAiKeyDraft, true)
+					}
 					ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
-						if s.voiceAiKeyStatus.HasKey {
-							statusPill(c, "已加密保存 "+s.voiceAiKeyStatus.Masked, pillActive)
-						} else {
-							statusPill(c, "未设置密钥", pillNeutral)
+						keyInput := settingInput(c, &s.voiceAiKeyDraft).Label("AI API 密钥").Placeholder("输入 API Key，逗号或换行可批量添加").Grow(1).Basis(260).MinWidth(180).Shrink(1).OnSubmit(addKey)
+						if !s.voiceAiKeyDraftVisible {
+							keyInput.Password()
 						}
-						settingInput(c, &s.voiceAiKeyDraft).Label("AI API 密钥").Placeholder("输入新的 API Key（本机 Ollama 可留空）").Password().Grow(1).Basis(220).MinWidth(160).Shrink(1)
-						if actionButton(c, "保存密钥").Disabled(strings.TrimSpace(s.voiceAiKeyDraft) == "").Clicked() {
-							s.saveVoiceAiKey(s.voiceAiKeyDraft)
+						toggleLabel := "显示"
+						if s.voiceAiKeyDraftVisible {
+							toggleLabel = "隐藏"
 						}
-						if s.voiceAiKeyStatus.HasKey && actionButton(c, "清除密钥").Clicked() {
-							s.saveVoiceAiKey("")
+						if actionButton(c, toggleLabel).Label(toggleLabel + "待保存密钥").Clicked() {
+							s.voiceAiKeyDraftVisible = !s.voiceAiKeyDraftVisible
+						}
+						if primaryAction(c, "添加密钥").Disabled(strings.TrimSpace(s.voiceAiKeyDraft) == "").Clicked() {
+							addKey()
 						}
 					})
-					caption(c, "仅用 Windows DPAPI 加密保存在本机，不写入配置明文，也不随备份或云同步上传")
+					ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+						settingInput(c, &s.voiceAiKeyLabel).Label("密钥备注").Placeholder("可选备注，例如 主账号").Width(180).MaxWidthPercent(100).Shrink(1).OnSubmit(addKey)
+						scopeChoices := []choice{
+							{"current", "仅 " + nameOf(voiceAiProviderChoices, s.config.VoiceAiProvider)},
+							{"all", "全部通用"},
+						}
+						choose(c, "密钥适用范围", scopeChoices, &s.voiceAiKeyScope, 150)
+					})
+					if len(keys) >= 2 {
+						ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+							caption(c, "多密钥策略：遇到 429 限流或 401 失效时自动冷却并切换下一个健康密钥")
+							strat := 0
+							if s.voiceAiKeyStatus.Strategy == "round_robin" {
+								strat = 1
+							}
+							if settingSegments(c, &strat, "顺序故障切换", "轮询均衡").Label("多密钥策略").Changed() {
+								if strat == 1 {
+									s.setVoiceAiKeyStrategy("round_robin")
+								} else {
+									s.setVoiceAiKeyStrategy("failover")
+								}
+							}
+						})
+					}
+					if len(keys) > 0 {
+						q := strings.ToLower(strings.TrimSpace(s.voiceAiKeysQuery))
+						shown := make([]VoiceAiKeyEntry, 0, len(keys))
+						for _, entry := range keys {
+							provName := voiceAiKeyProviderLabel(entry.Provider)
+							if q == "" ||
+								strings.Contains(strings.ToLower(entry.Label), q) ||
+								strings.Contains(strings.ToLower(entry.Masked), q) ||
+								strings.Contains(strings.ToLower(provName), q) ||
+								strings.Contains(strings.ToLower(entry.Provider), q) {
+								shown = append(shown, entry)
+							}
+						}
+						ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+							settingSearch(c, &s.voiceAiKeysQuery).Label("搜索 AI 密钥").Placeholder("搜索密钥备注、服务商或摘要").Width(240).MaxWidthPercent(100).Shrink(1)
+							ui.Row(c).Gap(space2).AlignItems(ui.Center).Children(func() {
+								summary := fmt.Sprintf("共 %d 个", len(keys))
+								if q != "" {
+									summary = fmt.Sprintf("匹配 %d / %d 个", len(shown), len(keys))
+								}
+								ui.Text(c, summary).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).FontFeatures("tnum")
+								if len(keys) > 1 && miniAction(c, "清除全部").Label("清除全部 AI 密钥").Clicked() {
+									s.deleteVoiceAiKey("")
+								}
+							})
+						})
+						if len(shown) == 0 {
+							row(c, "没有匹配的密钥", "换个关键词试试，或清空当前筛选", func() {
+								if actionButton(c, "清空搜索").Clicked() {
+									s.voiceAiKeysQuery = ""
+								}
+							})
+						} else {
+							ui.List(c, nil, len(shown), func(k int) {
+								entry := shown[k]
+								revealed, isRevealed := s.revealedAiKeys[entry.ID]
+								ui.Column(c).FillWidth().Children(func() {
+									if k > 0 {
+										inlineListDivider(c)
+									}
+									item := ui.Row(c)
+									applyInlineListRowStyle(c, item, space2, subRowMin, false)
+									item.Children(func() {
+										ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(2).Children(func() {
+											ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+												title := entry.Label
+												if strings.TrimSpace(title) == "" {
+													title = fmt.Sprintf("密钥 #%d", k+1)
+												}
+												listText(c, title).FontWeight(500).Shrink(1)
+												statusPill(c, voiceAiKeyProviderLabel(entry.Provider), pillNeutral)
+												if !entry.Enabled {
+													statusPill(c, "已停用", pillWarning)
+												}
+											})
+											displayKey := entry.Masked
+											if isRevealed && revealed != "" {
+												displayKey = revealed
+											}
+											keyLine := ui.Text(c, displayKey).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).SingleLine().MinWidth(0).Shrink(1)
+											if isRevealed {
+												keyLine.TextColor(colors(c).text).Tooltip(displayKey)
+											}
+										})
+										ui.Row(c).Gap(space2).AlignItems(ui.Center).Shrink(0).Children(func() {
+											viewText := "查看"
+											if isRevealed {
+												viewText = "隐藏"
+											}
+											if miniAction(c, viewText).Label(viewText + "密钥 " + entry.Label).Clicked() {
+												s.revealVoiceAiKey(entry.ID, false)
+											}
+											if miniAction(c, "复制").Label("复制密钥 " + entry.Label).Clicked() {
+												s.revealVoiceAiKey(entry.ID, true)
+											}
+											enabled := entry.Enabled
+											if settingsSwitch(c, &enabled).Label("启用密钥 " + entry.Label).Changed() {
+												s.upsertVoiceAiKey(entry.ID, entry.Label, entry.Provider, "", enabled)
+											}
+											onIntent(c, item, func() {
+												if miniAction(c, "删除").Label("删除密钥 " + entry.Label).Clicked() {
+													s.deleteVoiceAiKey(entry.ID)
+												}
+											})
+										})
+									})
+								})
+							}).MaxHeight(subRowMin * 5)
+						}
+					}
 				})
 			})
 			s.settingBlock(c, "voice/AI 模型", func() {
 				subContent(c, func() {
+					blockHeader(c, "模型", "填写或从当前服务商拉取可用模型，支持实测连通性与延迟", true)
 					ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 						if settingInput(c, &s.config.VoiceAiModel).Label("AI 模型名").Placeholder(voiceAiProviderDefaultModel(s.config.VoiceAiProvider)).Grow(1).Basis(200).MinWidth(150).Shrink(1).Changed() {
 							s.scheduleSaveConfig()
 						}
 						if len(s.voiceAiModels) > 0 {
-							selected := s.config.VoiceAiModel
-							if settingSelect(c, &selected, s.voiceAiModels).Label("已拉取模型").Width(200).Shrink(1).Changed() {
-								s.config.VoiceAiModel = selected
-								changed = true
+							modelOptions := make([]searchableOption, 0, len(s.voiceAiModels))
+							for _, m := range s.voiceAiModels {
+								modelOptions = append(modelOptions, searchableOption{Value: m, Label: m})
 							}
+							display := s.config.VoiceAiModel
+							if strings.TrimSpace(display) == "" {
+								display = "选择已拉取模型"
+							}
+							searchableSelect(
+								c,
+								"已拉取模型",
+								display,
+								"搜索 AI 模型",
+								"搜索模型名称",
+								"还没有可用模型",
+								&s.voiceAiModelPickerOpen,
+								&s.voiceAiModelPickerQuery,
+								modelOptions,
+								s.config.VoiceAiModel,
+								300,
+								nil,
+								func(chosen string) {
+									s.config.VoiceAiModel = chosen
+									s.saveConfig()
+								},
+							).Width(200).MaxWidthPercent(100).Shrink(1)
 						}
 						if actionButton(c, "获取模型").Disabled(s.voiceAiBusy).Clicked() {
 							s.fetchVoiceAiModels()
@@ -475,6 +845,7 @@ func (s *settings) voiceAiSection(c *ui.Context) {
 			if s.config.VoiceAiPreset == "custom" || s.showSetting("voice/自定义 AI 提示词") {
 				s.settingBlock(c, "voice/自定义 AI 提示词", func() {
 					subContent(c, func() {
+						blockHeader(c, "自定义提示词", "仅处理预设设为「自定义预设」时生效", true)
 						if settingInput(c, &s.config.VoiceAiCustomPrompt).Label("自定义 AI 提示词").Placeholder("例如：将口语改写成简洁礼貌的英文邮件").FillWidth().Changed() {
 							s.scheduleSaveConfig()
 						}
@@ -507,8 +878,8 @@ func (s *settings) voiceAiSection(c *ui.Context) {
 			}
 			s.settingBlock(c, "voice/按应用 AI 规则", func() {
 				subContent(c, func() {
-					caption(c, "为不同软件单独选择润色预设、附加场景说明或关闭 AI")
-					s.appPickerBar(c, &s.newVoiceAiApp, func(app string) bool {
+					blockHeader(c, "按应用覆盖 AI 预设", "为不同软件单独选择润色预设、附加场景说明或关闭 AI", true)
+					s.appPickerBar(c, &s.voiceAiPickerOpen, &s.voiceAiPickerQuery, &s.newVoiceAiApp, func(app string) bool {
 						for _, rule := range s.config.VoiceAiAppRules {
 							if rule.App == app {
 								return true
@@ -550,26 +921,58 @@ func (s *settings) voiceAiSection(c *ui.Context) {
 						settingInput(c, &s.newVoiceAiApp).Label("应用名").Placeholder("程序名，例如 wechat.exe").Width(160).Shrink(1).OnSubmit(addAiRule)
 						choose(c, "应用 AI 预设", voiceAiAppPresetChoices, &s.newVoiceAiPreset, 140)
 						settingInput(c, &s.newVoiceAiInstruction).Label("场景说明").Placeholder("可选附加要求").Grow(1).Basis(160).MinWidth(120).Shrink(1).OnSubmit(addAiRule)
-						if actionButton(c, "添加 / 更新").Label("添加应用 AI 规则").Clicked() {
+						if primaryAction(c, "添加 / 更新").Label("添加应用 AI 规则").Clicked() {
 							addAiRule()
 						}
 					})
 					removeIdx := -1
 					if len(s.config.VoiceAiAppRules) > 0 {
-						p := colors(c)
-						ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(func() {
-							for i, rule := range s.config.VoiceAiAppRules {
+						q := strings.ToLower(strings.TrimSpace(s.voiceAiAppsQuery))
+						shown := make([]int, 0, len(s.config.VoiceAiAppRules))
+						for i, rule := range s.config.VoiceAiAppRules {
+							presetName := nameOf(voiceAiAppPresetChoices, rule.Preset)
+							if q == "" ||
+								strings.Contains(strings.ToLower(rule.App), q) ||
+								strings.Contains(strings.ToLower(presetName), q) ||
+								strings.Contains(strings.ToLower(rule.Instruction), q) {
+								shown = append(shown, i)
+							}
+						}
+						inlineListSearchBar(c, "搜索应用 AI 规则", "搜索程序名、预设或场景说明", &s.voiceAiAppsQuery, len(shown), len(s.config.VoiceAiAppRules))
+						if len(shown) == 0 {
+							row(c, "没有匹配的应用 AI 规则", "换个关键词试试，或清空当前筛选", func() {
+								if actionButton(c, "清空搜索").Clicked() {
+									s.voiceAiAppsQuery = ""
+								}
+							})
+						} else {
+							ui.List(c, nil, len(shown), func(k int) {
+								i := shown[k]
+								rule := s.config.VoiceAiAppRules[i]
 								desc := nameOf(voiceAiAppPresetChoices, rule.Preset)
 								if rule.Instruction != "" {
 									desc += "；" + rule.Instruction
 								}
-								row(c, rule.App, desc, func() {
-									if actionButton(c, "删除").Label("删除应用 AI 规则 " + rule.App).Clicked() {
-										removeIdx = i
+								ui.Column(c).FillWidth().Children(func() {
+									if k > 0 {
+										inlineListDivider(c)
 									}
+									item := ui.Row(c)
+									applyInlineListRowStyle(c, item, space2, subRowMin, false)
+									item.Children(func() {
+										ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(2).Children(func() {
+											listText(c, rule.App).FontWeight(500)
+											caption(c, desc)
+										})
+										onIntent(c, item, func() {
+											if miniAction(c, "删除").Label("删除应用 AI 规则 " + rule.App).Clicked() {
+												removeIdx = i
+											}
+										})
+									})
 								})
-							}
-						})
+							}).MaxHeight(subRowMin * 5)
+						}
 					}
 					if removeIdx >= 0 {
 						rules := append([]VoiceAiAppRule(nil), s.config.VoiceAiAppRules[:removeIdx]...)

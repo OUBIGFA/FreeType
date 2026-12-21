@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -107,11 +108,178 @@ func settingSearch(c *ui.Context, value *string) ui.Element {
 }
 
 func settingSelect(c *ui.Context, value *string, options []string) ui.Element {
-	selector := controlSize(c, ui.Select(c, value, options), controlHeight).Padding(0, 10).MinWidth(0)
-	if selector.Truncated() {
-		selector.Tooltip(*value)
+	theme := c.Theme()
+	sel := ui.SelectBase(c, value)
+	trigger := controlSize(c, sel.Trigger, controlHeight).
+		Padding(0, 10).MinWidth(0).Radius(theme.Radius).
+		Background(theme.Surface).Border(1, theme.Border).
+		Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(space2).Cursor(ui.CursorPointer)
+	if trigger.Hovered() {
+		trigger.Background(theme.SurfaceHover)
 	}
-	return selector
+	var label ui.Element
+	trigger.Children(func() {
+		label = ui.Text(c, *value).SingleLine().MinWidth(0).Shrink(1)
+		ui.Text(c, "▾").FontSize(textSize(c, 11)).TextColor(theme.TextMuted).Shrink(0)
+	})
+	if label.Truncated() {
+		trigger.Tooltip(*value)
+	}
+	sel.Popup(func(panel ui.Element) {
+		panel.Margin(space1, 0, 0, 0).Padding(space1).Radius(theme.Radius+2).
+			Background(theme.Background).Border(1, theme.Border).
+			Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.18))
+		ui.Scroll(c).FillWidth().MaxHeight(280).Padding(0, scrollGutter, 0, 0).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				for _, opt := range options {
+					item := sel.Item(opt).FillWidth().Padding(space1+2, space2+2).Radius(theme.Radius)
+					switch {
+					case item.Highlighted():
+						item.Background(theme.Accent).TextColor(theme.AccentText)
+					case opt == *value:
+						item.Background(theme.Surface)
+					}
+					item.Children(func() {
+						ui.Text(c, opt).SingleLine().MinWidth(0).Shrink(1)
+					})
+				}
+			})
+		})
+	})
+	return trigger
+}
+
+// searchableOption 是可搜索下拉列表中的一条候选项。
+type searchableOption struct {
+	Value  string
+	Label  string
+	Detail string
+	Badge  string
+	Search string
+}
+
+// searchableSelect 提供顶部固定搜索框与独立滚动条预留通道（scrollGutter）的可搜索下拉选框，
+// 用于软件列表、AI 模型列表等较长候选项场景，滚动时搜索框固定在顶部且滚动条绝不遮挡文字。
+func searchableSelect(
+	c *ui.Context,
+	label, display, searchLabel, searchPlaceholder, emptyText string,
+	open *bool,
+	query *string,
+	options []searchableOption,
+	selectedValue string,
+	popupWidth float32,
+	onOpen func(),
+	onChoose func(value string),
+) ui.Element {
+	theme := c.Theme()
+	p := colors(c)
+	trigger := controlSize(c, ui.ButtonBase(c), controlHeight).
+		Padding(0, 10).MinWidth(0).Radius(theme.Radius).
+		Background(theme.Surface).Border(1, theme.Border).
+		Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(space2).
+		Cursor(ui.CursorPointer).Label(label)
+	if trigger.Hovered() {
+		trigger.Background(theme.SurfaceHover)
+	}
+	var textEl ui.Element
+	trigger.Children(func() {
+		textEl = ui.Text(c, display).SingleLine().MinWidth(0).Shrink(1)
+		ui.Text(c, "▾").FontSize(textSize(c, 11)).TextColor(theme.TextMuted).Shrink(0)
+	})
+	if textEl.Truncated() {
+		trigger.Tooltip(display)
+	}
+	if trigger.Clicked() {
+		*open = !*open
+		if *open && onOpen != nil {
+			onOpen()
+		}
+	}
+	if *open {
+		ui.Popover(c, trigger, open, func() {
+			width := max(popupWidth, trigger.Bounds().W)
+			ui.Column(c).Width(width).MaxWidthPercent(100).Gap(space2).Padding(space1).Children(func() {
+				q := strings.ToLower(strings.TrimSpace(*query))
+				filtered := make([]searchableOption, 0, len(options))
+				for _, opt := range options {
+					if q == "" ||
+						strings.Contains(strings.ToLower(opt.Label), q) ||
+						strings.Contains(strings.ToLower(opt.Detail), q) ||
+						strings.Contains(strings.ToLower(opt.Value), q) ||
+						strings.Contains(strings.ToLower(opt.Search), q) {
+						filtered = append(filtered, opt)
+					}
+				}
+				// 固定顶部搜索框（位于滚动区外，随滚动保持固定）。
+				settingSearch(c, query).Label(searchLabel).Placeholder(searchPlaceholder).FillWidth().AutoFocus()
+				ui.Row(c).FillWidth().Padding(0, space1).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+					summary := fmt.Sprintf("共 %d 项", len(options))
+					if q != "" {
+						summary = fmt.Sprintf("匹配 %d / %d 项", len(filtered), len(options))
+					}
+					ui.Text(c, summary).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum")
+					if q != "" && miniAction(c, "清空").Label("清空"+searchLabel).Clicked() {
+						*query = ""
+					}
+				})
+				ui.Box(c).FillWidth().Height(1).Background(p.border)
+				if len(filtered) == 0 {
+					msg := emptyText
+					if q != "" {
+						msg = "没有匹配项"
+					}
+					ui.Column(c).FillWidth().Padding(space3, space2).AlignItems(ui.Center).Children(func() {
+						caption(c, msg)
+					})
+					return
+				}
+				// 列表滚动区右侧独立预留 scrollGutter（16px），避免滚动条压住文字或胶囊。
+				ui.Scroll(c).FillWidth().MaxHeight(260).Padding(0, scrollGutter, 0, 0).Children(func() {
+					ui.Column(c).FillWidth().Gap(2).Children(func() {
+						for _, opt := range filtered {
+							opt := opt
+							chosen := selectedValue != "" && opt.Value == selectedValue
+							item := ui.ButtonBase(c).FillWidth().Padding(space1+2, space2).Radius(theme.Radius).
+								Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(space2).
+								Cursor(ui.CursorPointer).Label(opt.Label)
+							switch {
+							case item.Hovered() || item.FocusWithin():
+								item.Background(p.cardHover)
+							case chosen:
+								item.Background(p.chosen)
+							}
+							item.Children(func() {
+								ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(2).Children(func() {
+									ui.Row(c).FillWidth().Gap(space2).AlignItems(ui.Center).Children(func() {
+										lbl := ui.Text(c, opt.Label).SingleLine().MinWidth(0).Shrink(1)
+										if chosen {
+											lbl.FontWeight(600)
+										}
+										if opt.Badge != "" {
+											statusPill(c, opt.Badge, pillNeutral)
+										}
+									})
+									if opt.Detail != "" {
+										d := ui.Text(c, opt.Detail).FontSize(textSize(c, fontCaption)).TextColor(p.muted).SingleLine().MinWidth(0).Shrink(1)
+										if d.Truncated() {
+											d.Tooltip(opt.Detail)
+										}
+									}
+								})
+							})
+							if item.Clicked() {
+								*open = false
+								if onChoose != nil {
+									onChoose(opt.Value)
+								}
+							}
+						}
+					})
+				})
+			})
+		})
+	}
+	return trigger
 }
 
 func compactGroup(c *ui.Context, build func() ui.Element) ui.Element {
@@ -620,6 +788,47 @@ func rowHighlight(c *ui.Context, item ui.Element, selected bool, left, right flo
 func applyListRowStyle(c *ui.Context, item ui.Element, padY, minHeight float32, selected bool) {
 	item.FillWidth().Padding(padY, scrollGutter+highlightPadX, padY, rowInset).MinHeight(minHeight).Gap(space3).AlignItems(ui.Center)
 	rowHighlight(c, item, selected, highlightOuterX, scrollGutter)
+}
+
+// inlineListSearchBar 在分组面板内的列表顶部放置固定搜索框和匹配计数。
+func inlineListSearchBar(c *ui.Context, label, placeholder string, query *string, shown, total int) {
+	ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		settingSearch(c, query).Label(label).Placeholder(placeholder).Width(240).MaxWidthPercent(100).Shrink(1)
+		summary := fmt.Sprintf("共 %d 条", total)
+		if strings.TrimSpace(*query) != "" {
+			summary = fmt.Sprintf("匹配 %d / %d 条", shown, total)
+		}
+		ui.Text(c, summary).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).FontFeatures("tnum")
+	})
+}
+
+// applyInlineListRowStyle 统一面板内嵌可滚动列表的行留白与滚动条预留通道：
+// 右侧预留 scrollGutter + highlightPadX（28px），底色块右缘停在 scrollGutter（16px）之外，
+// 确保滚动条绝不遮挡文字、按钮或悬停底色。
+func applyInlineListRowStyle(c *ui.Context, item ui.Element, padY, minHeight float32, selected bool) {
+	item.FillWidth().Padding(padY, scrollGutter+highlightPadX, padY, highlightPadX).MinHeight(minHeight).Gap(space3).AlignItems(ui.Center)
+	rowHighlight(c, item, selected, 0, scrollGutter)
+}
+
+// inlineListDivider 是面板内嵌可滚动列表中的分隔细线，右侧同样避开 scrollGutter。
+func inlineListDivider(c *ui.Context) {
+	ui.Box(c).FillWidth().Padding(0, scrollGutter, 0, 0).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(colors(c).border)
+	})
+}
+
+// blockHeader 为分组面板内的复杂表单块提供与其他设置行一致的标题与说明，避免无标题块突兀悬浮。
+func blockHeader(c *ui.Context, title, desc string, sub bool) {
+	weight := 500
+	if sub {
+		weight = 400
+	}
+	ui.Column(c).FillWidth().Gap(space1).Children(func() {
+		ui.Text(c, title).FontSize(textSize(c, fontBody)).FontWeight(weight).LineHeight(1.4).Wrap()
+		if desc != "" {
+			ui.Text(c, desc).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
+		}
+	})
 }
 
 func listText(c *ui.Context, value string) ui.Element {

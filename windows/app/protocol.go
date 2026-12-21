@@ -109,6 +109,7 @@ type Config struct {
 	VoiceMouseHold         bool             `json:"voice_mouse_hold"`
 	VoiceMouseHoldMS       int              `json:"voice_mouse_hold_ms"`
 	VoiceMicrophone        string           `json:"voice_microphone"`
+	VoiceKeepMicWarm       bool             `json:"voice_keep_mic_warm"`
 	VoiceModelAutoUpdate   bool             `json:"voice_model_auto_update"`
 	VoiceTailMS            int              `json:"voice_tail_ms"`
 	VoiceModelDir          string           `json:"voice_model_dir"`
@@ -193,7 +194,7 @@ func defaultConfig() Config {
 	return Config{
 		ThemeMode:        "system",
 		CandidateSpacing: defaultCandidateSpacing(),
-		VoiceModel:       "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500, VoiceTailMS: 150,
+		VoiceModel:       "x-asr-zh-en-streaming", HotkeyVoice: "off", VoiceSound: true, VoiceMouseHoldMS: 500, VoiceKeepMicWarm: true, VoiceTailMS: 150,
 		VoiceAiProvider: "openai", VoiceAiApiMode: "chat", VoiceAiPreset: "proofread", VoiceAiTimeoutMS: 15000, VoiceAiMaxTokens: 4096, VoiceAiSendAppName: true, HotkeyAiEdit: "off", VoiceAiAppRules: []VoiceAiAppRule{},
 		EnglishCorrection: true, EnglishSpace: true, EnglishGloss: true, HotkeyEnglish: "off", HotkeyRadical: "off",
 		PageSize: 7, Horizontal: true, FontSize: 18, FontFamily: "Microsoft YaHei", CandidateStyle: "pink", CandidateSkin: defaultCandidateSkin(), BrandIcon: "default", PinBadge: "pushpin",
@@ -300,10 +301,21 @@ type VoiceVocabulary struct {
 	Rules []VoiceRule `json:"rules"`
 }
 
-// VoiceAiKeyStatus 仅报告本机是否已保存 DPAPI 加密的 AI API Key。
+// VoiceAiKeyEntry 是本机 DPAPI 加密保存的单条 AI API 密钥元信息（默认仅含脱敏摘要）。
+type VoiceAiKeyEntry struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Provider string `json:"provider"`
+	Masked   string `json:"masked"`
+	Enabled  bool   `json:"enabled"`
+}
+
+// VoiceAiKeyStatus 报告本机 DPAPI 加密保存的 AI API 密钥列表与多密钥调度策略。
 type VoiceAiKeyStatus struct {
-	HasKey bool   `json:"has_key"`
-	Masked string `json:"masked"`
+	HasKey   bool              `json:"has_key"`
+	Masked   string            `json:"masked"`
+	Strategy string            `json:"strategy,omitempty"`
+	Keys     []VoiceAiKeyEntry `json:"keys,omitempty"`
 }
 
 // QuickPhrase 是一条快捷短语。
@@ -428,6 +440,7 @@ type Response struct {
 	ShuangpinExample     string                  `json:"shuangpin_example,omitempty"`
 	VoiceVocabulary      *VoiceVocabulary        `json:"voice_vocabulary,omitempty"`
 	VoiceAiKey           *VoiceAiKeyStatus       `json:"voice_ai_key,omitempty"`
+	VoiceAiRevealedKey   string                  `json:"voice_ai_revealed_key,omitempty"`
 }
 
 type CandidateDiagnostics struct {

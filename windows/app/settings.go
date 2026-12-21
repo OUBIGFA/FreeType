@@ -46,10 +46,22 @@ type settings struct {
 	voiceAiKeyLoaded, voiceAiKeyLoading                    bool
 	voiceAiKeyStatus                                       VoiceAiKeyStatus
 	voiceAiKeyDraft                                        string
+	voiceAiKeyLabel                                        string
+	voiceAiKeyScope                                        string
+	voiceAiKeyDraftVisible                                 bool
+	voiceAiKeysQuery                                       string
+	revealedAiKeys                                         map[string]string
 	voiceAiModels                                          []string
+	voiceAiModelPickerOpen                                 bool
+	voiceAiModelPickerQuery                                string
 	voiceAiBusy                                            bool
 	voiceAiTestNote                                        string
 	newVoiceAiApp, newVoiceAiPreset, newVoiceAiInstruction string
+	voiceVocabQuery, voiceRulesQuery, voiceAiAppsQuery     string
+	presetAppsQuery, vimAppsQuery                          string
+	presetPickerOpen, vimPickerOpen, voiceAiPickerOpen     bool
+	presetPickerQuery, vimPickerQuery, voiceAiPickerQuery  string
+	dictsQuery, syncDevicesQuery, syncPreviewQuery         string
 	appSearch                                              string
 	pickDirectory                                          func(title string) string
 	checkShortcut                                          func(string) error

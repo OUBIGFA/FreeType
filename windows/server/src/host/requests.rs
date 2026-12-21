@@ -492,6 +492,87 @@ impl Host {
                     Response::ok()
                 }
             }
+            Request::UpsertVoiceAiKey {
+                id,
+                label,
+                provider,
+                api_key,
+                enabled,
+            } => {
+                #[cfg(windows)]
+                {
+                    match crate::voice::ai::upsert_api_key(
+                        self.store.dir(),
+                        &id,
+                        &label,
+                        &provider,
+                        &api_key,
+                        enabled,
+                    ) {
+                        Ok(status) => Response {
+                            voice_ai_key: Some(status),
+                            ..Response::ok()
+                        },
+                        Err(error) => Response::error(error),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (id, label, provider, api_key, enabled);
+                    Response::ok()
+                }
+            }
+            Request::DeleteVoiceAiKey { id } => {
+                #[cfg(windows)]
+                {
+                    match crate::voice::ai::delete_api_key(self.store.dir(), &id) {
+                        Ok(status) => Response {
+                            voice_ai_key: Some(status),
+                            ..Response::ok()
+                        },
+                        Err(error) => Response::error(error),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = id;
+                    Response::ok()
+                }
+            }
+            Request::RevealVoiceAiKey { id } => {
+                #[cfg(windows)]
+                {
+                    match crate::voice::ai::reveal_api_key(self.store.dir(), &id) {
+                        Ok(plain) => Response {
+                            voice_ai_revealed_key: Some(plain),
+                            ..Response::ok()
+                        },
+                        Err(error) => Response::error(error),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = id;
+                    Response::ok()
+                }
+            }
+            Request::SetVoiceAiKeyStrategy { strategy } => {
+                #[cfg(windows)]
+                {
+                    match crate::voice::ai::set_key_strategy(self.store.dir(), &strategy) {
+                        Ok(status) => Response {
+                            voice_ai_key: Some(status),
+                            ..Response::ok()
+                        },
+                        Err(error) => Response::error(error),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = strategy;
+                    Response::ok()
+                }
+            }
             Request::PollVoice { token } | Request::ReleaseVoice { token } => {
                 #[cfg(windows)]
                 {

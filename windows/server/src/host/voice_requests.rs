@@ -29,6 +29,7 @@ impl Host {
                     || config.voice_stream_preview != self.config.voice_stream_preview
                     || config.hotkey_voice != self.config.hotkey_voice
                     || config.voice_microphone != self.config.voice_microphone
+                    || config.voice_keep_mic_warm != self.config.voice_keep_mic_warm
             }
             Request::Reload | Request::Shutdown => true,
             _ => false,
@@ -95,12 +96,50 @@ impl Host {
             root: self.voice_root(),
             model: self.config.voice_model.clone(),
             microphone: self.config.voice_microphone.clone(),
+            keep_mic_warm: self.config.voice_keep_mic_warm,
             sound: self.config.voice_sound,
             tail_ms: self.config.voice_tail_ms,
             stream_preview: self.config.voice_stream_preview,
             vocabulary,
             ai,
             selection,
+        }
+    }
+
+    /// 当开启语音输入且所选模型已安装时，在后台预热 `--voice-host`（含模型与可选热待命麦克风），
+    /// 让首次按下快捷键即可零等待开麦识别；关闭语音输入时立即释放子进程和音频资源。
+    /// 该方法只在真实桌面会话中预热，避免无音频设备的单元测试拉起多余子进程。
+    pub(super) fn sync_voice_prewarm(&mut self) {
+        if !self.config.voice_enabled {
+            self.voice.release_child();
+            return;
+        }
+        if self.desktop.is_none() {
+            return;
+        }
+        let root = self.voice_root();
+        let options = crate::voice::Options {
+            root: root.clone(),
+            model: self.config.voice_model.clone(),
+            microphone: self.config.voice_microphone.clone(),
+            keep_mic_warm: self.config.voice_keep_mic_warm,
+            sound: self.config.voice_sound,
+            tail_ms: self.config.voice_tail_ms,
+            stream_preview: self.config.voice_stream_preview,
+            vocabulary: freetype_protocol::VoiceVocabulary::default(),
+            ai: None,
+            selection: None,
+        };
+        if self.voice.is_warm_for(&options) {
+            return;
+        }
+        let catalog = crate::voice::catalog::catalog();
+        let ready = crate::voice::catalog::model(&options.model)
+            .and_then(|asset| crate::voice::catalog::ready(&root, asset))
+            .and_then(|_| crate::voice::catalog::ready(&root, &catalog.runtime))
+            .is_ok();
+        if ready {
+            self.voice.prepare(&options);
         }
     }
 

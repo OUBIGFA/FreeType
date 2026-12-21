@@ -24,6 +24,48 @@ type fakeBackend struct {
 	words       []UserWord
 	mode        string
 	failRequest string
+	aiKeys      []fakeAiKey
+	aiStrategy  string
+}
+
+type fakeAiKey struct {
+	entry VoiceAiKeyEntry
+	plain string
+}
+
+func (f *fakeBackend) aiKeyStatus() VoiceAiKeyStatus {
+	strategy := f.aiStrategy
+	if strategy == "" {
+		strategy = "failover"
+	}
+	entries := make([]VoiceAiKeyEntry, 0, len(f.aiKeys))
+	for _, item := range f.aiKeys {
+		entries = append(entries, item.entry)
+	}
+	masked := ""
+	for _, item := range entries {
+		if item.Enabled {
+			masked = item.Masked
+			break
+		}
+	}
+	if masked == "" && len(entries) > 0 {
+		masked = entries[0].Masked
+	}
+	return VoiceAiKeyStatus{
+		HasKey:   len(entries) > 0,
+		Masked:   masked,
+		Strategy: strategy,
+		Keys:     entries,
+	}
+}
+
+func fakeMaskKey(raw string) string {
+	runes := []rune(strings.TrimSpace(raw))
+	if len(runes) <= 8 {
+		return "••••"
+	}
+	return string(runes[:4]) + "…" + string(runes[len(runes)-4:])
 }
 
 func (f *fakeBackend) Call(r Request) (Response, error) {
@@ -157,6 +199,85 @@ func (f *fakeBackend) Call(r Request) (Response, error) {
 		w := UserWord{Word: r["word"].(string), Pinyin: "shuang pin ge", Freq: 50000}
 		f.words = append([]UserWord{w}, f.words...)
 		return Response{OK: true, UserWords: f.words, Report: &ImportReport{Added: 1, Note: "霜频阁（shuang pin ge）"}}, nil
+	case "get_voice_ai_key_status":
+		st := f.aiKeyStatus()
+		return Response{OK: true, VoiceAiKey: &st}, nil
+	case "upsert_voice_ai_key":
+		id, _ := r["id"].(string)
+		label, _ := r["label"].(string)
+		provider, _ := r["provider"].(string)
+		apiKey, _ := r["api_key"].(string)
+		enabled, _ := r["enabled"].(bool)
+		if id != "" {
+			for i := range f.aiKeys {
+				if f.aiKeys[i].entry.ID == id {
+					if label != "" {
+						f.aiKeys[i].entry.Label = label
+					}
+					f.aiKeys[i].entry.Provider = provider
+					f.aiKeys[i].entry.Enabled = enabled
+					if strings.TrimSpace(apiKey) != "" {
+						f.aiKeys[i].plain = strings.TrimSpace(apiKey)
+						f.aiKeys[i].entry.Masked = fakeMaskKey(apiKey)
+					}
+				}
+			}
+		} else {
+			parts := strings.FieldsFunc(apiKey, func(ch rune) bool {
+				return ch == ',' || ch == '，' || ch == ';' || ch == '；' || ch == '\n' || ch == '\r'
+			})
+			for idx, part := range parts {
+				trimmed := strings.TrimSpace(part)
+				if trimmed == "" {
+					continue
+				}
+				entryLabel := strings.TrimSpace(label)
+				if entryLabel == "" {
+					entryLabel = fmt.Sprintf("密钥 #%d", len(f.aiKeys)+1)
+				} else if len(parts) > 1 {
+					entryLabel = fmt.Sprintf("%s #%d", entryLabel, idx+1)
+				}
+				f.aiKeys = append(f.aiKeys, fakeAiKey{
+					entry: VoiceAiKeyEntry{
+						ID:       fmt.Sprintf("key-%d", len(f.aiKeys)+1),
+						Label:    entryLabel,
+						Provider: provider,
+						Masked:   fakeMaskKey(trimmed),
+						Enabled:  enabled,
+					},
+					plain: trimmed,
+				})
+			}
+		}
+		st := f.aiKeyStatus()
+		return Response{OK: true, VoiceAiKey: &st}, nil
+	case "delete_voice_ai_key":
+		id, _ := r["id"].(string)
+		if id == "" {
+			f.aiKeys = nil
+		} else {
+			keep := f.aiKeys[:0]
+			for _, item := range f.aiKeys {
+				if item.entry.ID != id {
+					keep = append(keep, item)
+				}
+			}
+			f.aiKeys = keep
+		}
+		st := f.aiKeyStatus()
+		return Response{OK: true, VoiceAiKey: &st}, nil
+	case "reveal_voice_ai_key":
+		id, _ := r["id"].(string)
+		for _, item := range f.aiKeys {
+			if item.entry.ID == id {
+				return Response{OK: true, VoiceAiRevealedKey: item.plain}, nil
+			}
+		}
+		return Response{OK: false, Error: "未找到对应的密钥"}, nil
+	case "set_voice_ai_key_strategy":
+		f.aiStrategy, _ = r["strategy"].(string)
+		st := f.aiKeyStatus()
+		return Response{OK: true, VoiceAiKey: &st}, nil
 	}
 	return Response{OK: true}, nil
 }

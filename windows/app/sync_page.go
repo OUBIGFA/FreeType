@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -197,21 +198,44 @@ func (s *settings) syncPage(c *ui.Context) {
 					ui.Text(c, "云端还没有备份").FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).Wrap().Padding(space2, 0)
 					return
 				}
-				for _, device := range s.syncDevices {
-					device := device
-					name := deviceName(device)
-					if device.ID == s.sync.DeviceID {
-						name += " · 这台电脑"
+				subContent(c, func() {
+					q := strings.ToLower(strings.TrimSpace(s.syncDevicesQuery))
+					shown := make([]syncDevice, 0, len(s.syncDevices))
+					for _, device := range s.syncDevices {
+						name := deviceName(device)
+						if q == "" || strings.Contains(strings.ToLower(name), q) || strings.Contains(strings.ToLower(device.ID), q) {
+							shown = append(shown, device)
+						}
 					}
-					detail := "最近上传：" + time.Unix(device.Uploaded, 0).Format("2006-01-02 15:04") + " · " + sizeText(device.Size)
-					ui.Column(c).Key("device-" + device.ID).FillWidth().Children(func() {
-						subRow(c, name, detail, func() {
-							if actionButton(c, "恢复").Label("恢复 " + name).Disabled(busy).Clicked() {
-								s.previewSync(device)
+					inlineListSearchBar(c, "搜索云端设备", "搜索设备名称", &s.syncDevicesQuery, len(shown), len(s.syncDevices))
+					if len(shown) == 0 {
+						caption(c, "没有匹配的设备")
+						return
+					}
+					ui.List(c, nil, len(shown), func(k int) {
+						device := shown[k]
+						name := deviceName(device)
+						if device.ID == s.sync.DeviceID {
+							name += " · 这台电脑"
+						}
+						detail := "最近上传：" + time.Unix(device.Uploaded, 0).Format("2006-01-02 15:04") + " · " + sizeText(device.Size)
+						ui.Column(c).Key("device-" + device.ID).FillWidth().Children(func() {
+							if k > 0 {
+								inlineListDivider(c)
 							}
+							item := ui.Row(c)
+							applyInlineListRowStyle(c, item, space2, subRowMin, false)
+							item.Children(func() {
+								subTexts(c, name, detail)
+								controls(c, func() {
+									if actionButton(c, "恢复").Label("恢复 " + name).Disabled(busy).Clicked() {
+										s.previewSync(device)
+									}
+								})
+							})
 						})
-					})
-				}
+					}).MaxHeight(subRowMin * 5)
+				})
 			})
 		})
 	})
@@ -236,9 +260,21 @@ func (s *settings) syncPage(c *ui.Context) {
 				ui.Text(c, fmt.Sprintf("新增 %d 项；更新 %d 项；删除 %d 项；冲突 %d 项", preview.Added, preview.Updated, preview.Deleted, preview.Conflicts)).FontWeight(500).Wrap()
 				caption(c, "冲突按较新的记录处理；同一时间删除优先；下方最多显示 100 条影响项")
 				if len(preview.Details) > 0 {
+					q := strings.ToLower(strings.TrimSpace(s.syncPreviewQuery))
+					shown := make([]string, 0, len(preview.Details))
+					for _, detail := range preview.Details {
+						if q == "" || strings.Contains(strings.ToLower(detail), q) {
+							shown = append(shown, detail)
+						}
+					}
+					inlineListSearchBar(c, "搜索恢复预览项", "搜索变更项内容", &s.syncPreviewQuery, len(shown), len(preview.Details))
 					ui.Scroll(c).FillWidth().MaxHeight(220).Padding(space2, scrollGutter, space2, 0).BorderWidth(1, 0, 1, 0).BorderColor(colors(c).border).Children(func() {
 						ui.Column(c).FillWidth().Gap(space1).Children(func() {
-							for _, detail := range preview.Details {
+							if len(shown) == 0 {
+								caption(c, "没有匹配的变更项")
+								return
+							}
+							for _, detail := range shown {
 								ui.Text(c, detail).Wrap().FontSize(textSize(c, fontCaption))
 							}
 						})

@@ -148,6 +148,7 @@
   "voice_ai_send_window_title": false,
   "voice_ai_timeout_ms": 15000,
   "voice_enabled": false,
+  "voice_keep_mic_warm": true,
   "voice_microphone": "",
   "voice_model": "x-asr-zh-en-streaming",
   "voice_model_auto_update": false,

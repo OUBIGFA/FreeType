@@ -526,11 +526,11 @@ pub use hotkey::{normalize_hotkey, Hotkey};
 mod config;
 pub use config::{
     normalize_app_name, normalize_hex_color, parse_hex_rgb, AppPreset, AppWindow, CandidateSkin,
-    CandidateSpacing, Config, DefaultMode, VoiceAiAppRule, VoiceAiKeyStatus, VoiceRule, VoiceTerm,
-    VoiceVocabulary, ARROW_KEYS, CANDIDATE_STYLES, HINT_POSITIONS, HOTKEYS_EMOJI, HOTKEYS_MODE,
-    HOTKEYS_PUNCT, HOTKEYS_TRADITIONAL, MAX_APP_PRESETS, MODE_SCOPES, SELECT_KEYS, SHIFT_TOGGLES,
-    SHUANGPIN_SCHEMES, VOICE_AI_API_MODES, VOICE_AI_MAX_TOKENS, VOICE_AI_PRESETS,
-    VOICE_AI_PROVIDERS, VOICE_AI_TIMEOUT_MS, VOICE_TAIL_MS,
+    CandidateSpacing, Config, DefaultMode, VoiceAiAppRule, VoiceAiKeyEntry, VoiceAiKeyStatus,
+    VoiceRule, VoiceTerm, VoiceVocabulary, ARROW_KEYS, CANDIDATE_STYLES, HINT_POSITIONS,
+    HOTKEYS_EMOJI, HOTKEYS_MODE, HOTKEYS_PUNCT, HOTKEYS_TRADITIONAL, MAX_APP_PRESETS, MODE_SCOPES,
+    SELECT_KEYS, SHIFT_TOGGLES, SHUANGPIN_SCHEMES, VOICE_AI_API_MODES, VOICE_AI_MAX_TOKENS,
+    VOICE_AI_PRESETS, VOICE_AI_PROVIDERS, VOICE_AI_TIMEOUT_MS, VOICE_TAIL_MS,
 };
 mod request;
 pub use request::{

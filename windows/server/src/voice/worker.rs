@@ -7,7 +7,9 @@
 //! V01: 支持松键短延录（`tail_ms`，默认 150 ms）。
 //! V02: 推理异常时退出坏子进程，由宿主下次干净重建；VAD fail-open。
 //! V03: 识别完成后执行本地个人词典与替换规则纠错。
-//! V04: 开麦提示音时间窗置零（防外放/蓝牙提示音串入首字）与设置页麦克风电平测试。
+//! V04: 设置页麦克风电平测试与低延迟轻提示音（移除 180 ms 强制置零，避免吞掉首字）。
+//! V07: 参考 cjpais/Handy（MIT）常驻麦克风与环形预录缓冲模式，支持热待命零延迟开麦，
+//!      激活瞬间立即拼接最近 300 ms 预录 PCM，按下即说不漏开头音节。
 //! V06: 可选流式预览 + 整句高精度二次出字。
 //! AI: 在子进程内完成可选 LLM 润色/翻译/选区语音改写，失败时语音听写 Fail-Open 回退原文。
 
@@ -19,11 +21,12 @@ use super::{
 use freetype_protocol::VoiceVocabulary;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::VecDeque,
     io::{BufRead, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -31,8 +34,231 @@ use std::{
 
 type Audio = Result<Vec<i16>, String>;
 
-/// V04: 播完开始提示音后对开麦前 180 ms（16 kHz 下 2880 样本）做静默保护，避免提示音串入首字。
-const CUE_MASK_SAMPLES: usize = 16_000 * 180 / 1000;
+/// V07: 热待命环形预录缓冲长度（16 kHz 单声道下 300 ms = 4800 样本，约 9.6 KB），
+/// 确保按键与开口几乎同步时，开头音节完整保留。
+const PRE_ROLL_SAMPLES: usize = 16_000 * 300 / 1000;
+
+/// 固定容量环形预录缓冲（16 kHz 单声道 i16 PCM）。
+struct PreRollBuffer {
+    cap: usize,
+    samples: VecDeque<i16>,
+}
+
+impl PreRollBuffer {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            samples: VecDeque::with_capacity(cap),
+        }
+    }
+
+    fn push(&mut self, pcm: &[i16]) {
+        if self.cap == 0 || pcm.is_empty() {
+            return;
+        }
+        if pcm.len() >= self.cap {
+            self.samples.clear();
+            self.samples.extend(&pcm[pcm.len() - self.cap..]);
+            return;
+        }
+        let overflow = (self.samples.len() + pcm.len()).saturating_sub(self.cap);
+        if overflow > 0 {
+            self.samples.drain(..overflow);
+        }
+        self.samples.extend(pcm.iter().copied());
+    }
+
+    fn drain_all(&mut self) -> Vec<i16> {
+        self.samples.drain(..).collect()
+    }
+}
+
+struct ActiveRecording {
+    controls: Controls,
+    audio: mpsc::SyncSender<Audio>,
+    failed: Arc<AtomicBool>,
+    loudness: Arc<AtomicU32>,
+    detector: wowtype_voice::vad::Vad,
+    last_voice: Instant,
+    count: usize,
+}
+
+impl ActiveRecording {
+    fn push_pcm(&mut self, pcm: Vec<i16>, check_limits: bool) {
+        if pcm.is_empty() {
+            return;
+        }
+        self.count += pcm.len();
+        self.loudness.store(level(&pcm), Ordering::Relaxed);
+        for frame in pcm.chunks(320) {
+            if self.detector.push(frame) {
+                self.last_voice = Instant::now();
+                self.controls.heard.store(true, Ordering::Relaxed);
+            }
+        }
+        if check_limits
+            && (self.count >= 16_000 * 120
+                || (self.controls.tap.load(Ordering::Relaxed)
+                    && self.last_voice.elapsed() >= Duration::from_millis(1500)))
+        {
+            self.controls.stop.store(true, Ordering::Relaxed);
+        }
+        if self.audio.try_send(Ok(pcm)).is_err() {
+            self.failed.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+struct CaptureHub {
+    pre_roll: PreRollBuffer,
+    active: Option<ActiveRecording>,
+    stream_broken: bool,
+}
+
+/// 复用 cjpais/Handy（MIT）常驻音频流设计：空闲时持续写入 300 ms 环形缓冲，
+/// 收到 `start` 时在 < 1 ms 内拼接预录并切换为实录状态，彻底消除 WASAPI 冷开麦等待与吞首字。
+struct WarmCapture {
+    device: Option<String>,
+    hub: Arc<Mutex<CaptureHub>>,
+    _stream: wowtype_voice::capture::Capture,
+}
+
+impl WarmCapture {
+    fn open(device: Option<String>) -> Result<Self, String> {
+        let hub = Arc::new(Mutex::new(CaptureHub {
+            pre_roll: PreRollBuffer::new(PRE_ROLL_SAMPLES),
+            active: None,
+            stream_broken: false,
+        }));
+        let pcm_hub = hub.clone();
+        let err_hub = hub.clone();
+        let stream = wowtype_voice::capture::start_with_error(
+            device.as_deref(),
+            move |pcm| {
+                if let Ok(mut guard) = pcm_hub.lock() {
+                    if let Some(active) = guard.active.as_mut() {
+                        active.push_pcm(pcm, true);
+                    } else {
+                        guard.pre_roll.push(&pcm);
+                    }
+                }
+            },
+            move |error| {
+                if let Ok(mut guard) = err_hub.lock() {
+                    guard.stream_broken = true;
+                    if let Some(active) = guard.active.as_mut() {
+                        let _ = active.audio.try_send(Err(format!("录音设备出错：{error}")));
+                        active.failed.store(true, Ordering::Relaxed);
+                    }
+                }
+            },
+        )
+        .map_err(|e| microphone_error(&format!("{e:#}")))?;
+        Ok(Self {
+            device,
+            hub,
+            _stream: stream,
+        })
+    }
+
+    fn matches_and_healthy(&self, device: &Option<String>) -> bool {
+        self.device == *device
+            && self
+                .hub
+                .lock()
+                .map(|guard| !guard.stream_broken)
+                .unwrap_or(false)
+    }
+}
+
+fn wait_recording_loop(
+    controls: &Controls,
+    tail_ms: u32,
+    failed: &Arc<AtomicBool>,
+    loudness: &Arc<AtomicU32>,
+) -> Result<(), String> {
+    let id = controls.id;
+    emit(id, "recording", "", "")?;
+    let mut reported = Instant::now();
+    while !controls.stop.load(Ordering::Relaxed) && !failed.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(10));
+        if reported.elapsed() >= Duration::from_millis(40) {
+            send(&Snapshot {
+                state: "level".into(),
+                level: loudness.load(Ordering::Relaxed),
+                session: id,
+                ..Snapshot::default()
+            })?;
+            reported = Instant::now();
+        }
+    }
+    // V01: 非取消的正常松键后继续延录 tail_ms（默认 150 ms），防止快语速吞掉末字。
+    let effective_tail = tail_ms.min(500);
+    if effective_tail > 0
+        && !controls.cancel.load(Ordering::Relaxed)
+        && !failed.load(Ordering::Relaxed)
+        && !controls.tap.load(Ordering::Relaxed)
+    {
+        let tail_deadline = Instant::now() + Duration::from_millis(u64::from(effective_tail));
+        while Instant::now() < tail_deadline
+            && !controls.cancel.load(Ordering::Relaxed)
+            && !failed.load(Ordering::Relaxed)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    Ok(())
+}
+
+/// 在已热待命的音频流上零延迟开始一次录音（拼接 300 ms 预录缓冲）。
+fn record_from_warm(
+    controls: Controls,
+    hub: Arc<Mutex<CaptureHub>>,
+    tail_ms: u32,
+    audio: mpsc::SyncSender<Audio>,
+) -> Result<(), String> {
+    responsive_thread();
+    let failed = Arc::new(AtomicBool::new(false));
+    let loudness = Arc::new(AtomicU32::new(0));
+    {
+        let mut guard = hub.lock().map_err(|_| "热待命录音流状态异常".to_string())?;
+        if guard.stream_broken {
+            return Err("录音设备已断开，请重试".into());
+        }
+        let pre_roll = guard.pre_roll.drain_all();
+        let mut active = ActiveRecording {
+            controls: controls.clone(),
+            audio,
+            failed: failed.clone(),
+            loudness: loudness.clone(),
+            detector: wowtype_voice::vad::Vad::default(),
+            last_voice: Instant::now(),
+            count: 0,
+        };
+        if !pre_roll.is_empty() {
+            active.push_pcm(pre_roll, false);
+        }
+        guard.active = Some(active);
+    }
+    let loop_res = wait_recording_loop(&controls, tail_ms, &failed, &loudness);
+    if let Ok(mut guard) = hub.lock() {
+        if guard
+            .active
+            .as_ref()
+            .is_some_and(|a| a.controls.id == controls.id)
+        {
+            guard.active = None;
+        }
+    }
+    loop_res?;
+    if failed.load(Ordering::Relaxed) {
+        return Err("录音中断；请检查麦克风或使用较小的模型".into());
+    }
+    if !controls.cancel.load(Ordering::Relaxed) {
+        emit(controls.id, "recognizing", "", "")?;
+    }
+    Ok(())
+}
 
 /// 父进程发给 `--voice-host` 的 `start` 负载（单行 JSON）。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -159,7 +385,6 @@ fn record(
     controls: Controls,
     microphone: Option<String>,
     tail_ms: u32,
-    mask_cue: bool,
     audio: mpsc::SyncSender<Audio>,
 ) -> Result<(), String> {
     responsive_thread();
@@ -168,7 +393,6 @@ fn record(
     let (tx, overflow) = (audio.clone(), failed.clone());
     let (errors, broken) = (audio.clone(), failed.clone());
     let mut count = 0usize;
-    let mut masked_remaining = if mask_cue { CUE_MASK_SAMPLES } else { 0 };
     let mut detector = wowtype_voice::vad::Vad::default();
     let mut last_voice = Instant::now();
     let loudness = Arc::new(AtomicU32::new(0));
@@ -176,13 +400,7 @@ fn record(
     let flags = controls.clone();
     let stream = wowtype_voice::capture::start_with_error(
         microphone.as_deref(),
-        move |mut pcm| {
-            // V04: 开麦初期将提示音落入窗口的采样置零，防止外放/蓝牙提示音被录进首字。
-            if masked_remaining > 0 {
-                let to_zero = masked_remaining.min(pcm.len());
-                pcm[..to_zero].fill(0);
-                masked_remaining -= to_zero;
-            }
+        move |pcm| {
             count += pcm.len();
             meter.store(level(&pcm), Ordering::Relaxed);
             for frame in pcm.chunks(320) {
@@ -207,36 +425,9 @@ fn record(
         },
     )
     .map_err(|e| microphone_error(&format!("{e:#}")))?;
-    emit(id, "recording", "", "")?;
-    let mut reported = Instant::now();
-    while !controls.stop.load(Ordering::Relaxed) && !failed.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(10));
-        if reported.elapsed() >= Duration::from_millis(40) {
-            send(&Snapshot {
-                state: "level".into(),
-                level: loudness.load(Ordering::Relaxed),
-                session: id,
-                ..Snapshot::default()
-            })?;
-            reported = Instant::now();
-        }
-    }
-    // V01: 非取消的正常松键后继续延录 tail_ms（默认 150 ms），防止快语速吞掉末字。
-    let effective_tail = tail_ms.min(500);
-    if effective_tail > 0
-        && !controls.cancel.load(Ordering::Relaxed)
-        && !failed.load(Ordering::Relaxed)
-        && !controls.tap.load(Ordering::Relaxed)
-    {
-        let tail_deadline = Instant::now() + Duration::from_millis(u64::from(effective_tail));
-        while Instant::now() < tail_deadline
-            && !controls.cancel.load(Ordering::Relaxed)
-            && !failed.load(Ordering::Relaxed)
-        {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
+    let loop_res = wait_recording_loop(&controls, tail_ms, &failed, &loudness);
     drop(stream);
+    loop_res?;
     if failed.load(Ordering::Relaxed) {
         return Err("录音中断；请检查麦克风或使用较小的模型".into());
     }
@@ -361,16 +552,39 @@ fn finish(session: Session, result: Result<Option<String>, String>) -> Result<bo
 /// Long-lived child: loads the model at once, then serves sessions from stdin
 /// commands `start <json>` (or legacy `start <id> <microphone>`), `tap <id>`,
 /// `stop <id>` and `cancel <id>`.
-pub fn serve(root: &Path, model: &str, stream_preview: bool) -> Result<(), String> {
+pub fn serve(
+    root: &Path,
+    model: &str,
+    stream_preview: bool,
+    warm_mic: bool,
+    default_microphone: Option<String>,
+) -> Result<(), String> {
     let (sessions_tx, sessions) = mpsc::channel::<Session>();
     let (root_path, model_id) = (root.to_path_buf(), model.to_string());
-    std::thread::spawn(move || commands(root_path, model_id, sessions_tx));
+    let installed_ready = Arc::new(AtomicBool::new(false));
+    let cmd_installed = installed_ready.clone();
+    std::thread::spawn(move || {
+        commands(
+            root_path,
+            model_id,
+            warm_mic,
+            default_microphone,
+            cmd_installed,
+            sessions_tx,
+        )
+    });
     let mut recognizer =
         check_installed(root, model).and_then(|_| Recognizer::new(root, model, stream_preview));
+    if recognizer.is_ok() {
+        installed_ready.store(true, Ordering::Relaxed);
+    }
     for session in sessions {
         if recognizer.is_err() {
             recognizer = check_installed(root, model)
                 .and_then(|_| Recognizer::new(root, model, stream_preview));
+            if recognizer.is_ok() {
+                installed_ready.store(true, Ordering::Relaxed);
+            }
         }
         let result = match recognizer.as_mut() {
             Ok(recognizer) => recognize(recognizer, &session),
@@ -403,8 +617,21 @@ fn parse_start(rest: &str) -> Option<StartPayload> {
     }
 }
 
-fn commands(root: PathBuf, model: String, sessions: mpsc::Sender<Session>) {
+fn commands(
+    root: PathBuf,
+    model: String,
+    warm_mic: bool,
+    default_microphone: Option<String>,
+    installed_ready: Arc<AtomicBool>,
+    sessions: mpsc::Sender<Session>,
+) {
     responsive_thread();
+    let mut warm: Option<WarmCapture> = if warm_mic {
+        let dev = default_microphone.filter(|m| !m.trim().is_empty());
+        WarmCapture::open(dev).ok()
+    } else {
+        None
+    };
     let mut active: Option<Controls> = None;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -418,9 +645,11 @@ fn commands(root: PathBuf, model: String, sessions: mpsc::Sender<Session>) {
             if let Some(old) = active.take() {
                 old.cancel();
             }
-            if let Err(error) = check_installed(&root, &model) {
-                let _ = emit(payload.id, "error", "", &error);
-                continue;
+            if !installed_ready.load(Ordering::Relaxed) {
+                if let Err(error) = check_installed(&root, &model) {
+                    let _ = emit(payload.id, "error", "", &error);
+                    continue;
+                }
             }
             let microphone = (!payload.microphone.trim().is_empty())
                 .then(|| payload.microphone.trim().to_string());
@@ -428,9 +657,23 @@ fn commands(root: PathBuf, model: String, sessions: mpsc::Sender<Session>) {
             let (audio_tx, audio) = audio_channel();
             let flags = controls.clone();
             let tail_ms = payload.tail_ms;
-            let mask_cue = payload.sound;
+            if warm_mic {
+                let usable = warm
+                    .as_ref()
+                    .is_some_and(|w| w.matches_and_healthy(&microphone));
+                if !usable {
+                    warm = WarmCapture::open(microphone.clone()).ok();
+                }
+            } else {
+                warm = None;
+            }
             let capture =
-                std::thread::spawn(move || record(flags, microphone, tail_ms, mask_cue, audio_tx));
+                if let Some(w) = warm.as_ref().filter(|w| w.matches_and_healthy(&microphone)) {
+                    let hub = w.hub.clone();
+                    std::thread::spawn(move || record_from_warm(flags, hub, tail_ms, audio_tx))
+                } else {
+                    std::thread::spawn(move || record(flags, microphone, tail_ms, audio_tx))
+                };
             active = Some(controls.clone());
             let session = Session {
                 controls,
@@ -555,4 +798,43 @@ pub fn run(root: &Path, model: &str, wav: Option<&Path>, check: bool) -> Result<
     let failed = result.as_ref().err().cloned();
     let _ = finish(session, result)?;
     failed.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pre_roll_ring_buffer_keeps_latest_300ms_in_order() {
+        let mut buf = PreRollBuffer::new(PRE_ROLL_SAMPLES);
+        let first: Vec<i16> = (0..3000).map(|i| i as i16).collect();
+        let second: Vec<i16> = (3000..6500).map(|i| i as i16).collect();
+        buf.push(&first);
+        buf.push(&second);
+        let drained = buf.drain_all();
+        assert_eq!(drained.len(), PRE_ROLL_SAMPLES);
+        assert_eq!(drained[0], (6500 - PRE_ROLL_SAMPLES) as i16);
+        assert_eq!(*drained.last().unwrap(), 6499);
+        assert!(buf.drain_all().is_empty());
+    }
+
+    #[test]
+    fn active_recording_preserves_opening_samples_without_zero_masking() {
+        let controls = Controls::new(7);
+        let (tx, rx) = audio_channel();
+        let mut active = ActiveRecording {
+            controls: controls.clone(),
+            audio: tx,
+            failed: Arc::new(AtomicBool::new(false)),
+            loudness: Arc::new(AtomicU32::new(0)),
+            detector: wowtype_voice::vad::Vad::default(),
+            last_voice: Instant::now(),
+            count: 0,
+        };
+        let opening = vec![2400i16; 1600];
+        active.push_pcm(opening.clone(), false);
+        let got = rx.recv().unwrap().unwrap();
+        assert_eq!(got, opening, "开麦前段音频不得被静默置零吞字");
+        assert!(active.loudness.load(Ordering::Relaxed) > 0);
+    }
 }

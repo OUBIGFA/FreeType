@@ -79,12 +79,29 @@ pub struct VoiceVocabulary {
     pub rules: Vec<VoiceRule>,
 }
 
-/// 本机 DPAPI 加密保存的语音 AI 密钥状态（从不返回明文）。
+/// 本机 DPAPI 加密保存的单条语音 AI 密钥元信息（默认仅返回脱敏摘要）。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceAiKeyEntry {
+    pub id: String,
+    pub label: String,
+    /// 绑定服务商 ID；空串表示所有服务商通用。
+    pub provider: String,
+    pub masked: String,
+    pub enabled: bool,
+}
+
+/// 本机 DPAPI 加密保存的语音 AI 密钥集合与调度策略状态。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VoiceAiKeyStatus {
     pub has_key: bool,
     #[serde(default)]
     pub masked: String,
+    #[serde(default)]
+    pub strategy: String,
+    #[serde(default)]
+    pub keys: Vec<VoiceAiKeyEntry>,
 }
 
 /// 默认状态和正在输入的状态分开：Global 是记忆策略，不能作为中/英文状态发给 DLL。
@@ -390,6 +407,8 @@ pub struct Config {
     pub voice_mouse_hold_ms: u32,
     /// 录音设备名称；空串使用系统默认麦克风，设备不在时也回到默认。
     pub voice_microphone: String,
+    /// 语音输入启用时保持麦克风低占用热待命并保留 300 毫秒预录缓冲（默认开启），按下即录不漏首字。
+    pub voice_keep_mic_warm: bool,
     /// 每七天检查已安装语音识别模型更新并自动替换（默认关闭）。
     pub voice_model_auto_update: bool,
     /// 松开语音热键后延录时长（毫秒，默认 150），避免提前松键丢尾字。
@@ -595,6 +614,7 @@ impl Default for Config {
             voice_mouse_hold: false,
             voice_mouse_hold_ms: 500,
             voice_microphone: String::new(),
+            voice_keep_mic_warm: true,
             voice_model_auto_update: false,
             voice_tail_ms: 150,
             voice_model_dir: String::new(),

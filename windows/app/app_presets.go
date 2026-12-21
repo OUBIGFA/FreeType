@@ -77,7 +77,8 @@ func (s *settings) vimSection(c *ui.Context) {
 	section(c, "Vim 模式", func() {
 		s.settingBlock(c, "features/Vim 程序", func() {
 			subContent(c, func() {
-				s.appPickerBar(c, &s.newVimApp, func(app string) bool {
+				blockHeader(c, "Vim 程序", "在这些程序里按 Esc 自动切回英文状态", false)
+				s.appPickerBar(c, &s.vimPickerOpen, &s.vimPickerQuery, &s.newVimApp, func(app string) bool {
 					for _, existing := range s.config.VimModeApps {
 						if existing == app {
 							return true
@@ -94,20 +95,55 @@ func (s *settings) vimSection(c *ui.Context) {
 				})
 			})
 		})
-		remove := -1
-		for i, app := range s.config.VimModeApps {
-			row(c, app, "Esc 切英文", func() {
-				if actionButton(c, "移除").Label("移除 Vim 程序 " + app).Clicked() {
-					remove = i
+		if len(s.config.VimModeApps) > 0 {
+			subContent(c, func() {
+				q := strings.ToLower(strings.TrimSpace(s.vimAppsQuery))
+				shown := make([]int, 0, len(s.config.VimModeApps))
+				for i, app := range s.config.VimModeApps {
+					if q == "" || strings.Contains(strings.ToLower(app), q) {
+						shown = append(shown, i)
+					}
+				}
+				inlineListSearchBar(c, "搜索 Vim 程序", "搜索已添加的 Vim 程序", &s.vimAppsQuery, len(shown), len(s.config.VimModeApps))
+				if len(shown) == 0 {
+					row(c, "没有匹配的 Vim 程序", "换个关键词试试，或清空当前筛选", func() {
+						if actionButton(c, "清空搜索").Clicked() {
+							s.vimAppsQuery = ""
+						}
+					})
+					return
+				}
+				remove := -1
+				ui.List(c, nil, len(shown), func(k int) {
+					i := shown[k]
+					app := s.config.VimModeApps[i]
+					ui.Column(c).FillWidth().Children(func() {
+						if k > 0 {
+							inlineListDivider(c)
+						}
+						item := ui.Row(c)
+						applyInlineListRowStyle(c, item, space2, subRowMin, false)
+						item.Children(func() {
+							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(2).Children(func() {
+								listText(c, app).FontWeight(500)
+								caption(c, "Esc 切英文")
+							})
+							onIntent(c, item, func() {
+								if miniAction(c, "移除").Label("移除 Vim 程序 " + app).Clicked() {
+									remove = i
+								}
+							})
+						})
+					})
+				}).MaxHeight(subRowMin * 5)
+				if remove >= 0 {
+					s.config.VimModeApps = append(s.config.VimModeApps[:remove], s.config.VimModeApps[remove+1:]...)
+					if s.config.VimModeApps == nil {
+						s.config.VimModeApps = []string{}
+					}
+					s.saveConfig()
 				}
 			})
-		}
-		if remove >= 0 {
-			s.config.VimModeApps = append(s.config.VimModeApps[:remove], s.config.VimModeApps[remove+1:]...)
-			if s.config.VimModeApps == nil {
-				s.config.VimModeApps = []string{}
-			}
-			s.saveConfig()
 		}
 	})
 	hint(c, "取消组字后，再按一次 Esc 切英文；Esc 仍交给程序；同一程序的所有窗口都生效；终端内其他程序也会受到影响")
@@ -143,34 +179,66 @@ func (s *settings) refreshApps() {
 	})
 }
 
-// appPickerBar 渲染 W02 统一程序选择器：支持按名称/EXE/路径即时搜索与标注来源。
-func (s *settings) appPickerBar(c *ui.Context, target *string, isConfigured func(string) bool, onPick func()) {
+// appPickerBar 渲染 W02 统一程序选择器：弹窗列表顶部固定搜索框并独立预留滚动条通道，支持按名称、EXE 或路径即时搜索。
+func (s *settings) appPickerBar(c *ui.Context, open *bool, query *string, target *string, isConfigured func(string) bool, onPick func()) {
 	ui.Row(c).FillWidth().Gap(space3).Wrap().AlignItems(ui.Center).Children(func() {
-		if len(s.apps) > 0 {
-			settingInput(c, &s.appSearch).Label("搜索程序").Placeholder("按名称、EXE 或路径筛选").
-				Width(180).MaxWidthPercent(100).Shrink(1)
-			filtered := filterDiscoveredApps(s.apps, s.appSearch)
-			options := []string{"从列表挑选"}
-			selected := "从列表挑选"
-			for i, app := range filtered {
-				configured := isConfigured != nil && isConfigured(app.App)
-				options = append(options, appOptionLabel(app, configured))
-				if normalized, valid := normalizePresetApp(*target); valid && normalized == app.App {
-					selected = options[i+1]
-				}
+		options := make([]searchableOption, 0, len(s.apps))
+		selectedValue := ""
+		display := "从列表挑选程序"
+		if normalized, valid := normalizePresetApp(*target); valid {
+			selectedValue = normalized
+		}
+		for _, app := range s.apps {
+			configured := isConfigured != nil && isConfigured(app.App)
+			var tags []string
+			if configured {
+				tags = append(tags, "已设置")
 			}
-			if settingSelect(c, &selected, options).Label("发现的程序").Width(280).MaxWidthPercent(100).Shrink(1).Changed() && selected != "从列表挑选" {
-				for i, app := range filtered {
-					if options[i+1] == selected {
-						*target = app.App
-						if onPick != nil {
-							onPick()
-						}
-						break
-					}
-				}
+			if src := appSourceLabel(app.Source); src != "" {
+				tags = append(tags, src)
+			}
+			detail := ""
+			if app.Title != "" && !strings.EqualFold(app.Title, app.App) {
+				detail = app.Title
+			} else if app.Path != "" {
+				detail = app.Path
+			}
+			opt := searchableOption{
+				Value:  app.App,
+				Label:  app.App,
+				Detail: detail,
+				Badge:  strings.Join(tags, " · "),
+				Search: app.Path + " " + app.Title,
+			}
+			options = append(options, opt)
+			if selectedValue != "" && selectedValue == app.App {
+				display = appOptionLabel(app, configured)
 			}
 		}
+		searchableSelect(
+			c,
+			"从列表挑选程序",
+			display,
+			"搜索程序",
+			"搜索软件名称、EXE 或路径",
+			"还没有扫描到程序，点击右侧刷新程序列表",
+			open,
+			query,
+			options,
+			selectedValue,
+			360,
+			func() {
+				if len(s.apps) == 0 {
+					s.refreshApps()
+				}
+			},
+			func(value string) {
+				*target = value
+				if onPick != nil {
+					onPick()
+				}
+			},
+		).Width(280).MaxWidthPercent(100).Shrink(1)
 		if actionButton(c, "刷新程序列表").Clicked() {
 			s.refreshApps()
 		}
@@ -219,8 +287,8 @@ func (s *settings) appPresetSection(c *ui.Context) {
 		}, showSub, func() {
 			s.settingBlock(c, "features/指定软件规则", func() {
 				subContent(c, func() {
-					caption(c, "其他程序和全局状态不受影响；重启后保留规则")
-					s.appPickerBar(c, &s.newPresetApp, func(app string) bool {
+					blockHeader(c, "添加软件规则", "其他程序和全局状态不受影响；重启后保留规则", true)
+					s.appPickerBar(c, &s.presetPickerOpen, &s.presetPickerQuery, &s.newPresetApp, func(app string) bool {
 						for _, rule := range s.config.AppPresetRules {
 							if rule.App == app {
 								return true
@@ -254,43 +322,66 @@ func (s *settings) appPresetSection(c *ui.Context) {
 				})
 			})
 			s.settingBlock(c, "features/指定软件规则列表", func() {
-				remove := -1
-				change := -1
-				changeMode := ""
-				if len(s.config.AppPresetRules) == 0 {
-					caption(c, "还没有指定软件规则").Padding(space3, 0)
-					return
-				}
-				p := colors(c)
-				ui.Column(c).FillWidth().Gap(1).Dividers(1, p.border).Children(func() {
+				subContent(c, func() {
+					if len(s.config.AppPresetRules) == 0 {
+						caption(c, "还没有指定软件规则")
+						return
+					}
+					q := strings.ToLower(strings.TrimSpace(s.presetAppsQuery))
+					shown := make([]int, 0, len(s.config.AppPresetRules))
 					for i, rule := range s.config.AppPresetRules {
-						mode := rule.Mode
-						item := ui.Row(c).FillWidth().Padding(space2, 0).MinHeight(subRowMin).Gap(space3).AlignItems(ui.Center)
-						rowHighlight(c, item, false, -highlightPadX, -highlightPadX)
-						item.Children(func() {
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
-								listText(c, rule.App)
-							})
-							if choose(c, "模式", presetModes, &mode, 130) {
-								change, changeMode = i, mode
+						modeName := nameOf(presetModes, rule.Mode)
+						if q == "" || strings.Contains(strings.ToLower(rule.App), q) || strings.Contains(strings.ToLower(modeName), q) {
+							shown = append(shown, i)
+						}
+					}
+					inlineListSearchBar(c, "搜索指定软件规则", "搜索程序名或中英文模式", &s.presetAppsQuery, len(shown), len(s.config.AppPresetRules))
+					if len(shown) == 0 {
+						row(c, "没有匹配的软件规则", "换个关键词试试，或清空当前筛选", func() {
+							if actionButton(c, "清空搜索").Clicked() {
+								s.presetAppsQuery = ""
 							}
-							onIntent(c, item, func() {
-								if actionButton(c, "删除").Label("删除 " + rule.App).Clicked() {
-									remove = i
+						})
+						return
+					}
+					remove := -1
+					change := -1
+					changeMode := ""
+					ui.List(c, nil, len(shown), func(k int) {
+						i := shown[k]
+						rule := s.config.AppPresetRules[i]
+						mode := rule.Mode
+						ui.Column(c).FillWidth().Children(func() {
+							if k > 0 {
+								inlineListDivider(c)
+							}
+							item := ui.Row(c)
+							applyInlineListRowStyle(c, item, space2, subRowMin, false)
+							item.Children(func() {
+								ui.Column(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).Gap(space1).Children(func() {
+									listText(c, rule.App)
+								})
+								if choose(c, "模式", presetModes, &mode, 130) {
+									change, changeMode = i, mode
 								}
+								onIntent(c, item, func() {
+									if miniAction(c, "删除").Label("删除 " + rule.App).Clicked() {
+										remove = i
+									}
+								})
 							})
 						})
+					}).MaxHeight(subRowMin * 6)
+					if change >= 0 {
+						rules := append([]AppPreset(nil), s.config.AppPresetRules...)
+						rules[change].Mode = changeMode
+						s.savePresetRules(rules)
+					} else if remove >= 0 {
+						rules := append([]AppPreset(nil), s.config.AppPresetRules[:remove]...)
+						rules = append(rules, s.config.AppPresetRules[remove+1:]...)
+						s.savePresetRules(rules)
 					}
 				})
-				if change >= 0 {
-					rules := append([]AppPreset(nil), s.config.AppPresetRules...)
-					rules[change].Mode = changeMode
-					s.savePresetRules(rules)
-				} else if remove >= 0 {
-					rules := append([]AppPreset(nil), s.config.AppPresetRules[:remove]...)
-					rules = append(rules, s.config.AppPresetRules[remove+1:]...)
-					s.savePresetRules(rules)
-				}
 			})
 		})
 	})

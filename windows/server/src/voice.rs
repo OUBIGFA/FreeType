@@ -25,7 +25,7 @@ use wowtype_voice::hotkey::{Action, TriggerConfig, VoiceTrigger};
 
 /// A loaded model stays in memory this long after the last recording, so the
 /// next one starts and finishes without waiting for it to load again.
-const IDLE_RELEASE: Duration = Duration::from_secs(180);
+const IDLE_RELEASE: Duration = Duration::from_secs(900);
 
 /// V05: 解析语音模型根目录；配置了有效自定义绝对目录时优先使用，否则落回默认 `data_dir/voice`。
 pub fn resolve_voice_root(data_dir: &Path, custom_dir: &str) -> PathBuf {
@@ -60,6 +60,7 @@ pub struct Options {
     pub model: String,
     /// Empty selects the system default microphone.
     pub microphone: String,
+    pub keep_mic_warm: bool,
     pub sound: bool,
     pub tail_ms: u32,
     pub stream_preview: bool,
@@ -74,6 +75,8 @@ pub struct Options {
 struct Child {
     root: PathBuf,
     model: String,
+    microphone: String,
+    keep_mic_warm: bool,
     sound: bool,
     stream_preview: bool,
     open: Arc<Mutex<bool>>,
@@ -86,9 +89,11 @@ impl Child {
         let (commands, inbox) = mpsc::channel();
         let (output, events) = mpsc::channel();
         let open = Arc::new(Mutex::new(true));
-        let (root, model, sound, stream_preview, gate) = (
+        let (root, model, microphone, keep_mic_warm, sound, stream_preview, gate) = (
             options.root.clone(),
             options.model.clone(),
+            options.microphone.clone(),
+            options.keep_mic_warm,
             options.sound,
             options.stream_preview,
             open.clone(),
@@ -98,6 +103,8 @@ impl Child {
             if let Err(error) = supervise(
                 &root,
                 &model,
+                &microphone,
+                keep_mic_warm,
                 sound,
                 stream_preview,
                 &gate,
@@ -120,12 +127,18 @@ impl Child {
         Self {
             root: options.root.clone(),
             model: options.model.clone(),
+            microphone: options.microphone.clone(),
+            keep_mic_warm: options.keep_mic_warm,
             sound: options.sound,
             stream_preview: options.stream_preview,
             open,
             commands,
             events,
         }
+    }
+
+    fn is_open(&self) -> bool {
+        self.open.lock().is_ok_and(|open| *open)
     }
 
     fn send(&self, command: String) -> bool {
@@ -175,6 +188,8 @@ impl Worker {
         let fits = self.child.as_ref().is_some_and(|c| {
             c.root == options.root
                 && c.model == options.model
+                && c.microphone == options.microphone
+                && c.keep_mic_warm == options.keep_mic_warm
                 && c.sound == options.sound
                 && c.stream_preview == options.stream_preview
         });
@@ -189,6 +204,25 @@ impl Worker {
     /// Starts the recognizer ahead of a likely recording (mouse held at a caret).
     pub fn prepare(&mut self, options: &Options) {
         self.command(options, String::new());
+    }
+
+    /// Returns whether a warm child matching these voice options is already alive.
+    pub fn is_warm_for(&self, options: &Options) -> bool {
+        self.child.as_ref().is_some_and(|c| {
+            c.is_open()
+                && c.root == options.root
+                && c.model == options.model
+                && c.microphone == options.microphone
+                && c.keep_mic_warm == options.keep_mic_warm
+                && c.sound == options.sound
+                && c.stream_preview == options.stream_preview
+        })
+    }
+
+    /// Releases the warm child immediately (for example when voice input is disabled).
+    pub fn release_child(&mut self) {
+        self.cancel();
+        self.child = None;
     }
 
     pub fn press(&mut self, owner: u64, key: u32, options: Options) {
@@ -214,9 +248,6 @@ impl Worker {
             session: self.token,
             ..Snapshot::default()
         };
-        if options.sound {
-            cue::play(cue::Cue::Start);
-        }
         let payload = worker::StartPayload {
             id: self.token,
             microphone: options.microphone.replace(['\r', '\n'], " "),
@@ -425,6 +456,8 @@ fn command_session_id(command: &str) -> Option<(&str, u64)> {
 fn supervise(
     root: &Path,
     model: &str,
+    microphone: &str,
+    keep_mic_warm: bool,
     sound: bool,
     stream_preview: bool,
     open: &Mutex<bool>,
@@ -436,6 +469,12 @@ fn supervise(
     cmd.arg("--voice-host").arg(model).arg(root);
     if stream_preview {
         cmd.arg("--stream-preview");
+    }
+    if keep_mic_warm {
+        cmd.arg("--warm-mic");
+    }
+    if !microphone.trim().is_empty() {
+        cmd.arg("--microphone").arg(microphone.trim());
     }
     let mut child = cmd
         .creation_flags(0x08000000 | 0x00000020)
@@ -449,14 +488,14 @@ fn supervise(
     let busy = Arc::new(Mutex::new(HashSet::<u64>::new()));
     let pending = busy.clone();
     let reader = std::thread::spawn(move || {
-        let (mut cued, mut stopped) = (0, false);
+        let (mut cued, mut started, mut stopped) = (0, false, false);
         for line in BufReader::new(stream).lines() {
             let Ok(line) = line else { break };
             let Ok(event) = serde_json::from_str::<Snapshot>(&line) else {
                 continue;
             };
             if event.session != cued {
-                (cued, stopped) = (event.session, false);
+                (cued, started, stopped) = (event.session, false, false);
             }
             if matches!(event.state.as_str(), "done" | "error") {
                 if let Ok(mut busy) = pending.lock() {
@@ -466,6 +505,9 @@ fn supervise(
             if sound {
                 if event.state == "error" {
                     cue::play(cue::Cue::Error);
+                } else if !started && event.state == "recording" {
+                    started = true;
+                    cue::play(cue::Cue::Start);
                 } else if !stopped && matches!(event.state.as_str(), "recognizing" | "done") {
                     stopped = true;
                     cue::play(cue::Cue::Stop);
@@ -547,8 +589,14 @@ pub fn run(root: &Path, model: &str, wav: Option<&Path>, check: bool) -> Result<
 }
 
 /// `--voice-host`: the long-lived recognition child, see `worker::serve`.
-pub fn serve(root: &Path, model: &str, stream_preview: bool) -> Result<(), String> {
-    worker::serve(root, model, stream_preview)
+pub fn serve(
+    root: &Path,
+    model: &str,
+    stream_preview: bool,
+    warm_mic: bool,
+    microphone: Option<String>,
+) -> Result<(), String> {
+    worker::serve(root, model, stream_preview, warm_mic, microphone)
 }
 
 /// V04: `--voice-mic-test [microphone]`: streams loudness JSON lines for Settings.

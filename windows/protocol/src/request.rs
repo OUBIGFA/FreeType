@@ -286,10 +286,36 @@ pub enum Request {
     SetVoiceVocabulary {
         vocabulary: VoiceVocabulary,
     },
-    /// 查询与保存本机 DPAPI 加密的 AI API Key（空串表示清除；从不返回明文）。
+    /// 查询与保存本机 DPAPI 加密的 AI API Key（空串表示清除；兼容单密钥调用）。
     GetVoiceAiKeyStatus,
     SetVoiceAiKey {
         api_key: String,
+    },
+    /// 新增或更新一条本机 DPAPI 加密的 AI API Key（`id` 为空时新增，支持逗号或换行批量导入）。
+    UpsertVoiceAiKey {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        provider: String,
+        #[serde(default)]
+        api_key: String,
+        #[serde(default = "default_true_request")]
+        enabled: bool,
+    },
+    /// 删除指定 `id` 的 AI API Key（`id` 为空时清除全部密钥）。
+    DeleteVoiceAiKey {
+        #[serde(default)]
+        id: String,
+    },
+    /// 按用户显式点击解密并返回指定 `id` 的 AI API Key 明文（仅通过本用户命名管道返回，不落盘）。
+    RevealVoiceAiKey {
+        id: String,
+    },
+    /// 设置多密钥调度策略：`failover`（顺序故障切换，默认）或 `round_robin`（轮询均衡 + 故障切换）。
+    SetVoiceAiKeyStrategy {
+        strategy: String,
     },
     /// 松开语音快捷键；不触发其他按键处理。
     ReleaseVoice {
@@ -473,4 +499,8 @@ pub enum Request {
     Reload,
     /// 存好用户词库后退出（安装、卸载前用）。
     Shutdown,
+}
+
+fn default_true_request() -> bool {
+    true
 }

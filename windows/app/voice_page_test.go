@@ -49,6 +49,7 @@ func TestVoicePageGathersTriggersAndModels(t *testing.T) {
 	view.Frame()
 	view.Frame()
 	for _, label := range []string{"语音输入快捷键", "录入语音输入快捷键", "鼠标长按", "提示音", "麦克风",
+		"麦克风热待命",
 		"下载 " + offline.Title, "删除 " + sense.Title, "取消下载 " + streaming.Title, streaming.Title + " 下载进度",
 		"检查语音模型更新", "自动更新模型", "导入语音模型文件"} {
 		if _, ok := view.Find(label); !ok {
@@ -273,22 +274,37 @@ func TestVoiceAiAndVocabularyExpandedLayout(t *testing.T) {
 		s.config.VoiceAiAppRules = []VoiceAiAppRule{
 			{App: "wechat.exe", Preset: "chat", Instruction: "简短自然"},
 		}
-		s.voiceAiKeyStatus = VoiceAiKeyStatus{HasKey: true, Masked: "sk-••••1234"}
+		s.voiceAiKeyStatus = VoiceAiKeyStatus{
+			HasKey:   true,
+			Masked:   "sk-p…1234",
+			Strategy: "failover",
+			Keys: []VoiceAiKeyEntry{
+				{ID: "key-1", Label: "主账号", Provider: "openai", Masked: "sk-p…1234", Enabled: true},
+				{ID: "key-2", Label: "备用额度", Provider: "", Masked: "sk-b…5678", Enabled: true},
+			},
+		}
+		s.voiceAiKeyLoaded = true
+		s.voiceVocabLoaded = true
 		s.voiceVocab = VoiceVocabulary{
 			Terms: []VoiceTerm{{Term: "FreeType", Aliases: []string{"飞泰普"}}},
 			Rules: []VoiceRule{{Pattern: "git hub", Replacement: "GitHub", Enabled: true}},
 		}
-		view := ui.NewTester(s.view, 1000, 3200)
+		view := ui.NewTester(s.view, 1000, 3800)
 		view.SetDark(dark)
 		view.Frame()
 		view.Frame()
 		for _, label := range []string{
 			"测试麦克风",
+			"麦克风热待命",
 			"添加词条",
+			"搜索个人词典",
 			"添加规则",
+			"搜索替换规则",
 			"AI 服务商",
 			"AI 接口地址",
 			"AI API 密钥",
+			"搜索 AI 密钥",
+			"多密钥策略",
 			"AI 模型名",
 			"获取模型",
 			"测试连接",
@@ -296,7 +312,9 @@ func TestVoiceAiAndVocabularyExpandedLayout(t *testing.T) {
 			"自定义 AI 提示词",
 			"AI 接口形态",
 			"选区 AI 改写快捷键",
+			"从列表挑选程序",
 			"添加应用 AI 规则",
+			"搜索应用 AI 规则",
 		} {
 			r, ok := view.Find(label)
 			if !ok || r.W <= 1 || r.X < 236 || r.X+r.W > 980 {
@@ -304,5 +322,67 @@ func TestVoiceAiAndVocabularyExpandedLayout(t *testing.T) {
 			}
 		}
 		saveUIFrame(t, "voice-ai-expanded-"+map[bool]string{false: "light", true: "dark"}[dark], view)
+	}
+}
+
+func TestVoiceAiMultiKeyRevealCopyAndStrategy(t *testing.T) {
+	s, b := voiceTestSettings(t)
+	s.config.VoiceAiEnabled = true
+	s.config.VoiceAiProvider = "openai"
+	var copied string
+	s.copyText = func(text string) error {
+		copied = text
+		return nil
+	}
+	// 批量添加两个密钥。
+	s.upsertVoiceAiKey("", "主池", "openai", "sk-first-11112222, sk-second-33334444", true)
+	if len(s.voiceAiKeyStatus.Keys) != 2 {
+		t.Fatalf("应批量保存 2 个密钥：%+v", s.voiceAiKeyStatus)
+	}
+	view := ui.NewTester(s.view, 1000, 3800)
+	view.Frame()
+	view.Frame()
+
+	// 默认仅显示脱敏摘要，不显示明文。
+	if view.HasText("sk-first-11112222") {
+		t.Fatal("未点击查看前不应显示密钥明文")
+	}
+	// 点击查看后立即显示明文，再次点击隐藏后清除明文。
+	if err := view.Click("查看密钥 主池 #1"); err != nil {
+		t.Fatalf("点击查看密钥失败：%v", err)
+	}
+	view.Frame()
+	if !view.HasText("sk-first-11112222") {
+		t.Fatal("点击查看后应显示完整密钥明文")
+	}
+	if err := view.Click("隐藏密钥 主池 #1"); err != nil {
+		t.Fatalf("点击隐藏密钥失败：%v", err)
+	}
+	view.Frame()
+	if view.HasText("sk-first-11112222") {
+		t.Fatal("点击隐藏后不应继续显示密钥明文")
+	}
+	// 点击复制应通过剪贴板复制完整明文。
+	if err := view.Click("复制密钥 主池 #2"); err != nil {
+		t.Fatalf("点击复制密钥失败：%v", err)
+	}
+	if copied != "sk-second-33334444" {
+		t.Fatalf("复制的密钥明文不对：%q", copied)
+	}
+	// 切换多密钥策略为轮询均衡并持久化到后端。
+	s.setVoiceAiKeyStrategy("round_robin")
+	if b.aiStrategy != "round_robin" || s.voiceAiKeyStatus.Strategy != "round_robin" {
+		t.Fatalf("多密钥策略未保存：backend=%q ui=%q", b.aiStrategy, s.voiceAiKeyStatus.Strategy)
+	}
+	// 验证麦克风热待命默认开启且可正常关闭保存。
+	if !s.config.VoiceKeepMicWarm {
+		t.Fatal("麦克风热待命应默认开启")
+	}
+	if err := view.Click("麦克风热待命"); err != nil {
+		t.Fatalf("切换麦克风热待命失败：%v", err)
+	}
+	view.Frame()
+	if b.config.VoiceKeepMicWarm {
+		t.Fatal("关闭麦克风热待命后未保存")
 	}
 }

@@ -96,6 +96,7 @@ func (s *settings) body(c *ui.Context, p palette) {
 							s.page = pg.ID
 							if pg.ID != "voice" {
 								s.stopMicTest()
+								s.clearRevealedAiKeys()
 							}
 							s.settingQuery, s.locatedSetting, s.revealSetting = "", "", false
 							if pg.ID == "stats" {
@@ -1453,33 +1454,66 @@ func (s *settings) dictsPage(c *ui.Context) {
 				row(c, "还没有导入词库", "", nil)
 				return
 			}
-			ui.Column(c).FillWidth().Gap(1).Dividers(1, colors(c).border).Children(func() {
+			subContent(c, func() {
+				q := strings.ToLower(strings.TrimSpace(s.dictsQuery))
+				shown := make([]Dictionary, 0, len(s.dicts))
 				for _, d := range s.dicts {
-					name := d.Name
-					desc := strings.TrimSpace(d.Description)
-					rowWithMeta(c, name, func() {
-						statusPill(c, fmt.Sprintf("%d 条", d.Entries), pillNeutral)
-						if !d.Enabled {
-							statusPill(c, "已停用", pillWarning)
-						}
-						if s.dictionaryName == name {
-							statusPill(c, "浏览中", pillActive)
-						}
-					}, desc, "", func() {
-						enabled := d.Enabled
-						if settingsSwitch(c, &enabled).Label("启用 " + name).Disabled(s.dictionaryBusy).Changed() {
-							s.changeDictionary(d, d.Name, enabled, d.Description)
-						}
-						if actionButton(c, "浏览").Label("浏览 " + name).Disabled(s.dictionaryBusy).Clicked() {
-							s.dictionaryName, s.dictionaryRename, s.dictionaryDescription = name, name, d.Description
-							s.dictionaryQuery = ""
-							s.queryDictionary(0)
-						}
-						if actionButton(c, "删除").Label("删除 " + name).Disabled(s.dictionaryBusy).Clicked() {
-							s.removeDictionary(name)
+					if q == "" || strings.Contains(strings.ToLower(d.Name), q) || strings.Contains(strings.ToLower(d.Description), q) {
+						shown = append(shown, d)
+					}
+				}
+				inlineListSearchBar(c, "搜索已导入词库", "搜索词库名称或说明", &s.dictsQuery, len(shown), len(s.dicts))
+				if len(shown) == 0 {
+					row(c, "没有匹配的词库", "换个关键词试试，或清空当前筛选", func() {
+						if actionButton(c, "清空搜索").Clicked() {
+							s.dictsQuery = ""
 						}
 					})
+					return
 				}
+				ui.List(c, nil, len(shown), func(k int) {
+					d := shown[k]
+					name := d.Name
+					desc := strings.TrimSpace(d.Description)
+					ui.Column(c).FillWidth().Children(func() {
+						if k > 0 {
+							inlineListDivider(c)
+						}
+						item := ui.Row(c)
+						applyInlineListRowStyle(c, item, space2, rowMinHeight, s.dictionaryName == name)
+						item.Children(func() {
+							ui.Column(c).Grow(1).Basis(max(180, textSize(c, 150))).MinWidth(140).Shrink(1).Gap(space1).Children(func() {
+								ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
+									ui.Text(c, name).FontSize(textSize(c, fontBody)).FontWeight(500).LineHeight(1.4).Wrap()
+									statusPill(c, fmt.Sprintf("%d 条", d.Entries), pillNeutral)
+									if !d.Enabled {
+										statusPill(c, "已停用", pillWarning)
+									}
+									if s.dictionaryName == name {
+										statusPill(c, "浏览中", pillActive)
+									}
+								})
+								if desc != "" {
+									ui.Text(c, desc).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
+								}
+							})
+							controls(c, func() {
+								enabled := d.Enabled
+								if settingsSwitch(c, &enabled).Label("启用 " + name).Disabled(s.dictionaryBusy).Changed() {
+									s.changeDictionary(d, d.Name, enabled, d.Description)
+								}
+								if actionButton(c, "浏览").Label("浏览 " + name).Disabled(s.dictionaryBusy).Clicked() {
+									s.dictionaryName, s.dictionaryRename, s.dictionaryDescription = name, name, d.Description
+									s.dictionaryQuery = ""
+									s.queryDictionary(0)
+								}
+								if actionButton(c, "删除").Label("删除 " + name).Disabled(s.dictionaryBusy).Clicked() {
+									s.removeDictionary(name)
+								}
+							})
+						})
+					})
+				}).MaxHeight(rowMinHeight * 6)
 			})
 		})
 	})

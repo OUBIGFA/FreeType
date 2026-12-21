@@ -113,11 +113,19 @@ mod app {
         match args.first().map(String::as_str) {
             Some("--voice-host") => {
                 let stream_preview = args.iter().any(|a| a == "--stream-preview");
+                let warm_mic = args.iter().any(|a| a == "--warm-mic");
+                let microphone = args
+                    .iter()
+                    .position(|a| a == "--microphone")
+                    .and_then(|idx| args.get(idx + 1))
+                    .cloned();
                 let result = match args.as_slice() {
                     [_, model, root, ..] => freetype_server::voice::serve(
                         std::path::Path::new(root),
                         model,
                         stream_preview,
+                        warm_mic,
+                        microphone,
                     ),
                     _ => Err("需要模型名称和语音模型目录".into()),
                 };
@@ -150,10 +158,14 @@ mod app {
                             return 1;
                         }
                     };
-                if job.api_key.trim().is_empty() {
+                if job.api_key.trim().is_empty() && job.api_keys.is_empty() {
                     let dir = data_dir();
-                    if let Some(saved) = freetype_server::voice::ai::load_api_key(&dir) {
-                        job.api_key = saved;
+                    let (keys, strategy) =
+                        freetype_server::voice::ai::load_api_keys_for_provider(&dir, &job.provider);
+                    if !keys.is_empty() {
+                        job.api_key = keys[0].clone();
+                        job.api_keys = keys;
+                        job.key_strategy = strategy;
                     }
                 }
                 let is_models = args.first().map(String::as_str) == Some("--voice-ai-models");

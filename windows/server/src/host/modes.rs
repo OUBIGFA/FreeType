@@ -414,6 +414,10 @@ impl Host {
                 frame.hint = Some(self.hint_text(frame.mode));
             }
         }
+        #[cfg(windows)]
+        if active {
+            self.sync_voice_prewarm();
+        }
         self.notify_bar();
         response
     }

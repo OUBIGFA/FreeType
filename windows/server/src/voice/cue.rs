@@ -18,6 +18,10 @@ const RATE: u32 = 44_100;
 
 /// 16-bit mono PCM WAV of consecutive notes (Hz, ms) with soft edges.
 fn tones(notes: &[(f32, u32)]) -> Vec<u8> {
+    tones_with_gain(notes, 0.22)
+}
+
+fn tones_with_gain(notes: &[(f32, u32)], gain: f32) -> Vec<u8> {
     let mut samples = Vec::new();
     for &(frequency, ms) in notes {
         let count = (RATE * ms / 1000) as usize;
@@ -27,7 +31,7 @@ fn tones(notes: &[(f32, u32)]) -> Vec<u8> {
             // Exponential decay keeps the cue light, like a soft chime.
             let decay = (-3.0 * i as f32 / count as f32).exp();
             let value = (std::f32::consts::TAU * frequency * i as f32 / RATE as f32).sin();
-            samples.push((value * fade * decay * 0.22 * i16::MAX as f32) as i16);
+            samples.push((value * fade * decay * gain * i16::MAX as f32) as i16);
         }
     }
     let data = (samples.len() * 2) as u32;
@@ -72,9 +76,10 @@ fn sound(cue: Cue) {
     static STOP: OnceLock<Vec<u8>> = OnceLock::new();
     static ERROR: OnceLock<Vec<u8>> = OnceLock::new();
     let sound = match cue {
-        // Under 100 ms, so the cue is over before the first word is spoken.
-        Cue::Start => START.get_or_init(|| tones(&[(880.0, 35), (1175.0, 55)])),
-        Cue::Stop => STOP.get_or_init(|| tones(&[(1175.0, 35), (880.0, 55)])),
+        // Ultra-short, soft chime (55 ms) so it signals recording start cleanly
+        // without requiring a destructive silence mask that clips opening words.
+        Cue::Start => START.get_or_init(|| tones_with_gain(&[(880.0, 22), (1175.0, 33)], 0.14)),
+        Cue::Stop => STOP.get_or_init(|| tones_with_gain(&[(1175.0, 25), (880.0, 40)], 0.16)),
         Cue::Error => ERROR.get_or_init(|| tones(&[(330.0, 90), (262.0, 120)])),
     };
     // A later cue replaces an unfinished one; failures only lose the sound.
