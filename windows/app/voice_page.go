@@ -528,6 +528,7 @@ func (s *settings) voicePage(c *ui.Context) {
 		})
 		changed = s.settingSwitch(c, "voice/麦克风热待命", false, &s.config.VoiceKeepMicWarm) || changed
 		changed = s.settingSwitch(c, "voice/流式实时预览", false, &s.config.VoiceStreamPreview) || changed
+		changed = s.settingSwitch(c, "voice/自动移除句末句号", false, &s.config.VoiceStripTrailingPeriod) || changed
 	})
 	// 开启后还缺的前提只提示一条，缺什么写什么。
 	if s.config.VoiceEnabled {

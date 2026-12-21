@@ -245,6 +245,44 @@ fn finished_speech_reports_errors_and_follows_traditional_output() {
 }
 
 #[test]
+fn finished_speech_strips_trailing_period_by_default_and_respects_setting_and_selection_edit() {
+    let mut h = host("voice-strip-period");
+    assert!(h.config.voice_strip_trailing_period);
+
+    pending_voice(&mut h);
+    h.voice.snapshot.text = "今天天气不错。".into();
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert_eq!(frame.commit.as_deref(), Some("今天天气不错"));
+
+    pending_voice(&mut h);
+    h.voice.snapshot.text = "第一句。第二句。".into();
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert_eq!(frame.commit.as_deref(), Some("第一句。第二句"));
+
+    pending_voice(&mut h);
+    h.voice.snapshot.text = "Wait...".into();
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert_eq!(frame.commit.as_deref(), Some("Wait..."));
+
+    // 选区改写保持原有句子标点，不受语音听写移除句末句号影响。
+    pending_voice(&mut h);
+    h.voice.replace_selection = true;
+    h.voice.snapshot.text = "改写后的完整句子。".into();
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert_eq!(frame.commit.as_deref(), Some("改写后的完整句子。"));
+    assert!(frame.replace_selection);
+
+    // 关闭开关后，常规语音听写保留句末句号。
+    configure(&mut h, |config| config.voice_strip_trailing_period = false);
+    pending_voice(&mut h);
+    h.voice.replace_selection = false;
+    h.voice.snapshot.text = "今天天气不错。".into();
+    let frame = h.handle(1, Request::PollVoice { token: 37 }).frame.unwrap();
+    assert_eq!(frame.commit.as_deref(), Some("今天天气不错。"));
+    cleanup(&h);
+}
+
+#[test]
 fn escape_cancels_speech_with_visible_feedback() {
     let mut h = host("voice-escape");
     pending_voice(&mut h);

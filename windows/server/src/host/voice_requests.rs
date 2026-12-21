@@ -293,11 +293,18 @@ impl Host {
         let key = self.voice.key;
         let replace_selection = self.voice.replace_selection;
         let finished = matches!(status.state.as_str(), "done" | "error");
-        let text = match self.engine.as_deref() {
+        let mut text = match self.engine.as_deref() {
             // Speech follows the same simplified/traditional output as typing.
             Some(engine) if self.config.traditional => engine.to_traditional(&status.text),
             _ => status.text.clone(),
         };
+        if finished
+            && status.state == "done"
+            && !replace_selection
+            && self.config.voice_strip_trailing_period
+        {
+            text = crate::voice::strip_trailing_period(&text);
+        }
         let mut response =
             self.with_client(id, |state, env| state.current(changed || finished, env));
         if let Some(frame) = &mut response.frame {

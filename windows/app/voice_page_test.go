@@ -49,7 +49,7 @@ func TestVoicePageGathersTriggersAndModels(t *testing.T) {
 	view.Frame()
 	view.Frame()
 	for _, label := range []string{"语音输入快捷键", "录入语音输入快捷键", "鼠标长按", "提示音", "麦克风",
-		"麦克风热待命",
+		"麦克风热待命", "自动移除句末句号",
 		"下载 " + offline.Title, "删除 " + sense.Title, "取消下载 " + streaming.Title, streaming.Title + " 下载进度",
 		"检查语音模型更新", "自动更新模型", "导入语音模型文件"} {
 		if _, ok := view.Find(label); !ok {
@@ -384,5 +384,23 @@ func TestVoiceAiMultiKeyRevealCopyAndStrategy(t *testing.T) {
 	view.Frame()
 	if b.config.VoiceKeepMicWarm {
 		t.Fatal("关闭麦克风热待命后未保存")
+	}
+	// 验证自动移除句末句号默认开启且可正常关闭并重新开启保存。
+	if !s.config.VoiceStripTrailingPeriod {
+		t.Fatal("自动移除句末句号应默认开启")
+	}
+	if err := view.Click("自动移除句末句号"); err != nil {
+		t.Fatalf("关闭自动移除句末句号失败：%v", err)
+	}
+	view.Frame()
+	if b.config.VoiceStripTrailingPeriod {
+		t.Fatal("关闭自动移除句末句号后未保存")
+	}
+	if err := view.Click("自动移除句末句号"); err != nil {
+		t.Fatalf("重新开启自动移除句末句号失败：%v", err)
+	}
+	view.Frame()
+	if !b.config.VoiceStripTrailingPeriod {
+		t.Fatal("重新开启自动移除句末句号后未保存")
 	}
 }

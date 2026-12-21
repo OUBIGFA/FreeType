@@ -101,6 +101,21 @@ fn old_configs_keep_both_symbol_options_off_and_save_them_independently() {
 }
 
 #[test]
+fn voice_strip_trailing_period_defaults_on_for_old_configs_and_round_trips() {
+    let old: Config = serde_json::from_str("{}").unwrap();
+    assert!(old.voice_strip_trailing_period);
+    for enabled in [false, true] {
+        let config = Config {
+            voice_strip_trailing_period: enabled,
+            ..old.clone()
+        };
+        let saved = serde_json::to_string(&config.sanitized()).unwrap();
+        let restored: Config = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.voice_strip_trailing_period, enabled);
+    }
+}
+
+#[test]
 fn default_config_matches_the_shared_fixture() {
     let actual = serde_json::to_value(Config::default()).unwrap();
     let text = serde_json::to_string_pretty(&actual).unwrap() + "\n";

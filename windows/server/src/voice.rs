@@ -39,6 +39,46 @@ pub fn resolve_voice_root(data_dir: &Path, custom_dir: &str) -> PathBuf {
     data_dir.join("voice")
 }
 
+/// 移除常规语音听写结果末尾的单个句号（`。`、`.`、`．`）。
+/// 仅去掉整段结尾的句末句号，保留句中句号、省略号、英文多段单字母缩写（如 `U.S.`、`e.g.`）
+/// 以及仅含句号本身的结果。
+pub fn strip_trailing_period(text: &str) -> String {
+    let trimmed = text.trim_end();
+    let Some(last) = trimmed.chars().next_back() else {
+        return text.to_string();
+    };
+    if !matches!(last, '。' | '.' | '．') {
+        return text.to_string();
+    }
+    let prefix = &trimmed[..trimmed.len() - last.len_utf8()];
+    if prefix.trim().is_empty() {
+        return text.to_string();
+    }
+    if prefix
+        .chars()
+        .next_back()
+        .is_some_and(|ch| matches!(ch, '。' | '.' | '．'))
+    {
+        return text.to_string();
+    }
+    if matches!(last, '.' | '．') && ends_with_dotted_abbreviation(prefix) {
+        return text.to_string();
+    }
+    prefix.to_string()
+}
+
+fn ends_with_dotted_abbreviation(prefix: &str) -> bool {
+    let last_word = prefix
+        .rsplit(|ch: char| ch.is_whitespace())
+        .next()
+        .unwrap_or("");
+    let Some((_, tail)) = last_word.rsplit_once(['.', '．']) else {
+        return false;
+    };
+    let mut chars = tail.chars();
+    chars.next().is_some_and(|ch| ch.is_ascii_alphabetic()) && chars.next().is_none()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub state: String,
@@ -656,5 +696,49 @@ mod tests {
         assert_eq!(worker.hint(), "正在润色");
         worker.replace_selection = true;
         assert_eq!(worker.hint(), "正在改写");
+    }
+
+    #[test]
+    fn strip_trailing_period_removes_single_sentence_period_and_preserves_edges() {
+        assert_eq!(strip_trailing_period("今天天气不错。"), "今天天气不错");
+        assert_eq!(strip_trailing_period("今天天气不错。  "), "今天天气不错");
+        assert_eq!(strip_trailing_period("第一句。第二句。"), "第一句。第二句");
+        assert_eq!(
+            strip_trailing_period("第一句。\n第二句。"),
+            "第一句。\n第二句"
+        );
+        assert_eq!(strip_trailing_period("Hello world."), "Hello world");
+        assert_eq!(strip_trailing_period("打开 GitHub."), "打开 GitHub");
+        assert_eq!(
+            strip_trailing_period("Visit github.com."),
+            "Visit github.com"
+        );
+        assert_eq!(strip_trailing_period("今天天气不错．"), "今天天气不错");
+        assert_eq!(strip_trailing_period("好。"), "好");
+
+        for preserved in [
+            "",
+            "。",
+            ".",
+            "．",
+            "今天天气不错？",
+            "太棒了！",
+            "你好，",
+            "等等……",
+            "Wait...",
+            "Wait..",
+            "好吧。。",
+            "See e.g.",
+            "Made in U.S.",
+            "She has a Ph.D.",
+            "他说“你好。”",
+            "3.14",
+        ] {
+            assert_eq!(
+                strip_trailing_period(preserved),
+                preserved,
+                "should preserve {preserved:?}"
+            );
+        }
     }
 }

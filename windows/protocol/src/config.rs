@@ -417,6 +417,8 @@ pub struct Config {
     pub voice_model_dir: String,
     /// 使用整句模型时同时用已装的流式模型做实时预览（默认关闭）。
     pub voice_stream_preview: bool,
+    /// 语音听写上屏前自动移除句末句号（默认开启）；不影响句中标点和选区改写。
+    pub voice_strip_trailing_period: bool,
     /// 语音 AI 后处理总开关（默认关闭、完全离线）；开启后将识别文字发往用户配置的接口或本机 Ollama。
     pub voice_ai_enabled: bool,
     /// 服务商预设（openai / deepseek / siliconflow / dashscope / zhipu / kimi / volcengine / gemini / groq / openrouter / ollama / custom）。
@@ -619,6 +621,7 @@ impl Default for Config {
             voice_tail_ms: 150,
             voice_model_dir: String::new(),
             voice_stream_preview: false,
+            voice_strip_trailing_period: true,
             voice_ai_enabled: false,
             voice_ai_provider: "openai".into(),
             voice_ai_base_url: String::new(),
