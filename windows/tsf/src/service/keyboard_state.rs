@@ -35,12 +35,22 @@ pub(super) fn publish_input_mode(state: &Rc<RefCell<State>>) {
     }
 }
 
+pub(super) fn set_private(state: &Rc<RefCell<State>>, active: bool) {
+    if std::mem::replace(&mut state.borrow_mut().private_scope, active) == active {
+        return;
+    }
+    if let Some(frame) = call(state, &Request::PrivateFocus { active }) {
+        note_frame(state, &frame);
+    }
+}
+
 pub(super) fn set_sensitive(state: &Rc<RefCell<State>>, active: bool) {
     if active && state.borrow().caret_move.is_some() {
         pair::finish(state, false);
     }
     if active {
         finish_prediction_space(state, true, false);
+        state.borrow_mut().private_scope = false;
     }
     if std::mem::replace(&mut state.borrow_mut().sensitive, active) == active {
         return;
@@ -72,23 +82,35 @@ pub(super) fn check_sensitive(state: &Rc<RefCell<State>>, context: Option<&ITfCo
         let (flag, input) = (Rc::new(std::cell::Cell::new(None)), context.clone());
         let out = flag.clone();
         edit_with(context, client_id, TF_ES_SYNC | TF_ES_READ, move |ec| {
-            out.set(Some(sensitive_scope(&input, ec)));
+            out.set(Some(input_scope_kind(&input, ec)));
             Ok(())
         });
-        if let Some(active) = flag.get() {
-            state.borrow_mut().sensitive_context = active.then(|| context.clone());
+        if let Some(kind) = flag.get() {
+            let mut s = state.borrow_mut();
+            s.sensitive_context = (kind == ScopeKind::Sensitive).then(|| context.clone());
+            s.private_context = (kind == ScopeKind::Private).then(|| context.clone());
         }
     }
     // Like SampleIME/Weasel/msime, disabled compartments describe this key's
     // current context. Failure to obtain an optional read lock must not keep
     // an earlier non-editing surface disabled forever (RichEdit/CUAS).
     // A known password/PIN remains protected if its own read lock is unavailable.
-    let active = state
-        .borrow()
-        .sensitive_context
-        .as_ref()
-        .is_some_and(|owner| context.is_some_and(|context| same_object(owner, context)));
+    let (active, private) = {
+        let s = state.borrow();
+        let active = s
+            .sensitive_context
+            .as_ref()
+            .is_some_and(|owner| context.is_some_and(|context| same_object(owner, context)));
+        let private = !active
+            && s.private_context
+                .as_ref()
+                .is_some_and(|owner| context.is_some_and(|context| same_object(owner, context)));
+        (active, private)
+    };
     set_sensitive(state, active);
+    if !active {
+        set_private(state, private);
+    }
     active
 }
 

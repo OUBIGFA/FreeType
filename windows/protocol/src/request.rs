@@ -213,6 +213,11 @@ pub enum Request {
     SensitiveFocus {
         active: bool,
     },
+    /// Windows 宿主声明 `IS_PRIVATE`（如浏览器无痕/隐私窗口）时，保留正常中文输入，
+    /// 但禁用落盘学习、统计、候选诊断与语音/AI 发送。
+    PrivateFocus {
+        active: bool,
+    },
     /// TSF 已核对紧接的退格确实删除了刚上屏的字符。
     UndoCommitLearning,
     /// TSF 已验证右标点存在，先把当前输入候选上屏，不再追加一个右符号。

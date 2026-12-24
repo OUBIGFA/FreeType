@@ -140,6 +140,7 @@ fn input_request(request: &Request) -> bool {
             | Request::CandidateAction { .. }
             | Request::ClosePair
             | Request::SensitiveFocus { .. }
+            | Request::PrivateFocus { .. }
             | Request::UndoCommitLearning
             | Request::Select { .. }
             | Request::Page { .. }
@@ -154,6 +155,8 @@ fn input_request(request: &Request) -> bool {
             | Request::RefreshEnhancement { .. }
             | Request::StartVoice
             | Request::PrepareVoice
+            | Request::StartVoiceSelection { .. }
+            | Request::StartAiSelection { .. }
             | Request::ReleaseVoice { .. }
             | Request::PollVoice { .. }
     )

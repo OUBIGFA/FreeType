@@ -660,6 +660,83 @@ fn password_scope_survives_read_lock_failure_but_not_a_different_editor() {
 }
 
 #[test]
+fn private_browser_scope_keeps_chinese_input_and_candidate_window_without_learning() {
+    for transitory in [false, true] {
+        in_editor(|editor, state, sink| unsafe {
+            use_test_host(&state);
+            editor.store.transitory.set(transitory);
+            editor.store.scope.set(Some(IS_PRIVATE));
+            on_focus(&state, Some(&editor.document));
+            super::super::richedit_tests::pump();
+            assert!(!state.borrow().sensitive);
+            assert!(state.borrow().private_scope);
+
+            for vk in [0x43, 0x45, 0x53, 0x48, 0x49] {
+                assert!(
+                    sink.OnTestKeyDown(&editor.context, WPARAM(vk), LPARAM(0))
+                        .unwrap()
+                        .as_bool(),
+                    "IS_PRIVATE 网页输入框必须正常接管中文拼音输入 (transitory={transitory})"
+                );
+                assert!(sink
+                    .OnKeyDown(&editor.context, WPARAM(vk), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+            }
+            assert!(state.borrow().composition.is_some());
+            assert!(
+                state.borrow().window.as_ref().unwrap().visible(),
+                "隐私窗口组字时必须显示候选窗 (transitory={transitory})"
+            );
+            assert!(sink
+                .OnTestKeyDown(&editor.context, WPARAM(0x20), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(sink
+                .OnKeyDown(&editor.context, WPARAM(0x20), LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "测试",
+                "隐私窗口应正常上屏中文 (transitory={transitory})"
+            );
+
+            // 浏览器密码框同时声明 KEYBOARD_DISABLED（即使输入范围也是 IS_PRIVATE），仍须放行。
+            let compartments: ITfCompartmentMgr = editor.context.cast().unwrap();
+            let disabled_comp = compartments
+                .GetCompartment(&GUID_COMPARTMENT_KEYBOARD_DISABLED)
+                .unwrap();
+            disabled_comp
+                .SetValue(editor.client, &VARIANT::from(1i32))
+                .unwrap();
+            assert!(
+                !sink
+                    .OnTestKeyDown(&editor.context, WPARAM(0x43), LPARAM(0))
+                    .unwrap()
+                    .as_bool(),
+                "带 KEYBOARD_DISABLED 的浏览器密码框不得接管按键"
+            );
+            assert!(state.borrow().sensitive);
+            disabled_comp
+                .SetValue(editor.client, &VARIANT::from(0i32))
+                .unwrap();
+
+            // 切回普通输入框后，不能残留隐私状态。
+            let normal = Editor::new();
+            on_focus(&state, Some(&normal.document));
+            super::super::richedit_tests::pump();
+            assert!(!state.borrow().sensitive);
+            assert!(!state.borrow().private_scope);
+            assert!(sink
+                .OnTestKeyDown(&normal.context, WPARAM(0x43), LPARAM(0))
+                .unwrap()
+                .as_bool());
+        });
+    }
+}
+
+#[test]
 fn clear_composition_on_blur_only_when_enabled() {
     for enabled in [false, true] {
         in_editor(|editor, state, sink| unsafe {

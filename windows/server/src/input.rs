@@ -263,6 +263,11 @@ impl ClientState {
         self.session.set_no_learn(active);
     }
 
+    /// 浏览器无痕/隐私窗口（`IS_PRIVATE`）：允许正常组字与选词，但禁止落盘学习与诊断追踪。
+    pub(crate) fn set_private(&mut self, active: bool) {
+        self.session.set_no_learn(active);
+    }
+
     /// 在组字、开着面板或邮箱补全。
     pub fn busy(&self) -> bool {
         self.session.composing()

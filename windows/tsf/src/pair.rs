@@ -49,7 +49,7 @@ fn feed_selection(window: Option<HWND>) -> Result<Option<FeedSelection>> {
     .map(Option::flatten)
 }
 
-fn transitory_text(range: &ITfRange, cookie: u32) -> Result<Vec<u16>> {
+fn range_text(range: &ITfRange, cookie: u32) -> Result<Vec<u16>> {
     let (mut start, mut length) = (0, 0);
     unsafe {
         range
@@ -58,11 +58,25 @@ fn transitory_text(range: &ITfRange, cookie: u32) -> Result<Vec<u16>> {
         if start < 0 || !(1..=1024 * 1024).contains(&length) {
             return Err(E_ABORT.into());
         }
-        let mut text = vec![0; length as usize];
-        let mut read = 0;
-        range.GetText(cookie, 0, &mut text, &mut read)?;
-        if read as usize != text.len() {
-            return Err(E_ABORT.into());
+        // 部分宿主（如 Firefox TSFTextStore::GetText）为末尾 NUL 预留 1 个槽位，
+        // 每次最多写入 `capacity - 1` 个 UTF-16 单元；使用副本按段推进读取，兼顾单次分块返回。
+        let expected = length as usize;
+        let cursor = range.Clone()?;
+        let mut text = Vec::with_capacity(expected);
+        let mut chunk = vec![0u16; expected.min(4096) + 1];
+        while text.len() < expected {
+            let mut read = 0;
+            cursor.GetText(
+                cookie,
+                windows::Win32::UI::TextServices::TF_TF_MOVESTART,
+                &mut chunk,
+                &mut read,
+            )?;
+            let got = read as usize;
+            if got == 0 || text.len() + got > expected {
+                return Err(E_ABORT.into());
+            }
+            text.extend_from_slice(&chunk[..got]);
         }
         Ok(text)
     }
@@ -112,9 +126,13 @@ impl Wrap {
             move |cookie| {
                 let selection = single_selection(&document, cookie)?;
                 if !unsafe { selection.IsEmpty(cookie)? }.as_bool() {
-                    let text = super::transitory(&document)
-                        .then(|| transitory_text(&selection, cookie))
-                        .transpose()?;
+                    let text = if super::transitory(&document) {
+                        Some(range_text(&selection, cookie)?)
+                    } else {
+                        // 预先读取一份纯文本副本，供 QueryInsert 展开长度的非临时宿主
+                        // （如 Firefox TSFTextStore）回退到单次选区替换时复核。
+                        range_text(&selection, cookie).ok()
+                    };
                     *output.borrow_mut() = Some(Self {
                         target: document,
                         selection: Selection::Tsf(selection, text),
@@ -160,9 +178,11 @@ impl Wrap {
             {
                 return Ok(());
             }
-            if let Some(expected) = text {
-                if super::transitory(&live) && transitory_text(&selection, cookie)? == *expected {
-                    return self.replace_selection(cookie, expected);
+            if super::transitory(&live) {
+                if let Some(expected) = text {
+                    if range_text(&selection, cookie)? == *expected {
+                        return self.replace_selection(cookie, expected);
+                    }
                 }
                 return Ok(());
             }
@@ -170,13 +190,28 @@ impl Wrap {
             let right = selection.Clone()?;
             left.Collapse(cookie, TF_ANCHOR_START)?;
             right.Collapse(cookie, TF_ANCHOR_END)?;
+            let mut in_place = true;
             for (edge, anchor) in [(&left, TF_ANCHOR_START), (&right, TF_ANCHOR_END)] {
                 if !edge.AdjustForInsert(cookie, 1)?.as_bool()
-                    || !edge.IsEmpty(cookie)?.as_bool()
                     || edge.CompareStart(cookie, &selection, anchor)? != 0
                 {
                     return Err(windows::Win32::Foundation::E_FAIL.into());
                 }
+                if !edge.IsEmpty(cookie)?.as_bool() {
+                    in_place = false;
+                }
+            }
+            if !in_place {
+                // 非临时文档但 QueryInsert(start, end, cch) 返回 [start, start + cch]
+                // （如 Firefox TSFTextStore）：两端 AdjustForInsert 后不再为空。复核选区正文未变后，
+                // 改用单次 InsertTextAtSelection 提交带标点的文字，避免两次 SetText/临时组字相互覆盖。
+                let Some(expected) = text else {
+                    return Err(windows::Win32::Foundation::E_FAIL.into());
+                };
+                if range_text(&selection, cookie)? != *expected {
+                    return Ok(());
+                }
+                return self.replace_selection(cookie, expected);
             }
             if let Some(document) = rich_document(&live) {
                 return self.wrap_rich(&document, &selection);

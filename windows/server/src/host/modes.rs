@@ -368,7 +368,7 @@ impl Host {
                 ..Out::default()
             },
         };
-        let mut response = self.finish(mode, out);
+        let mut response = self.finish(id, mode, out);
         if let Some(frame) = response.frame.as_mut() {
             frame.hint = hint;
         }

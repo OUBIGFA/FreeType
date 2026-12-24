@@ -61,6 +61,9 @@ struct Store {
     /// Chromium and CUAS both advertise this; it does not describe text visibility.
     transitory: Cell<bool>,
     composition_start: Cell<Option<i32>>,
+    /// Firefox TSFTextStore: 非临时文档，但 QueryInsert 返回 `[start, start + cch]`，
+    /// GetText 保留 1 个 NUL 槽位，且每次 SetText/InsertTextAtSelection 都会移动选区到插入末尾。
+    firefox_text_store: Cell<bool>,
     deny_read: Cell<bool>,
     deny_next_write: Cell<bool>,
     deny_sync_write: Cell<bool>,
@@ -227,6 +230,11 @@ impl ITextStoreACP_Impl for Store_Impl {
                 *out_end = end.max(position).min(limit) + size as i32;
                 return Ok(());
             }
+            if self.firefox_text_store.get() {
+                *out_start = start;
+                *out_end = start + size as i32;
+                return Ok(());
+            }
             *out_start = start;
             *out_end = end;
         }
@@ -280,16 +288,28 @@ impl ITextStoreACP_Impl for Store_Impl {
             return Err(TS_E_INVALIDPOS.into());
         }
         let slice = &buffer[start as usize..end];
-        let size = slice.len().min(capacity as usize);
+        let limit = if self.firefox_text_store.get() && capacity > 0 {
+            (capacity - 1) as usize
+        } else {
+            capacity as usize
+        };
+        let size = slice.len().min(limit);
         unsafe {
             if size != 0 {
                 std::ptr::copy_nonoverlapping(slice.as_ptr(), text.0, size);
+                if self.firefox_text_store.get() && capacity > 0 {
+                    *text.0.add(size) = 0;
+                }
             }
             *read = size as u32;
             *run_count = u32::from(run_capacity > 0 && !slice.is_empty());
             if *run_count > 0 {
                 *runs = TS_RUNINFO {
-                    uCount: slice.len() as u32,
+                    uCount: if self.firefox_text_store.get() && capacity > 0 {
+                        size as u32
+                    } else {
+                        slice.len() as u32
+                    },
                     r#type: TS_RT_PLAIN,
                 };
             }
@@ -314,7 +334,7 @@ impl ITextStoreACP_Impl for Store_Impl {
             unsafe { std::slice::from_raw_parts(text.0, count as usize) }
         };
         let change = self.replace(start, end, text);
-        if self.composition_start.get().is_some() {
+        if self.composition_start.get().is_some() || self.firefox_text_store.get() {
             self.selection.set(TS_SELECTION_ACP {
                 acpStart: change.acpNewEnd,
                 acpEnd: change.acpNewEnd,

@@ -17,6 +17,7 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
                 .as_ref()
                 .is_some_and(|c| same_object(c, &task.context))
                 || check_sensitive(&state, Some(&task.context))
+                || state.borrow().private_scope
             {
                 return;
             }
@@ -59,7 +60,10 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
             let Some(context) = context.filter(|c| !disabled(Some(c))) else {
                 return;
             };
-            if composing(&state) || check_sensitive(&state, Some(&context)) {
+            if composing(&state)
+                || check_sensitive(&state, Some(&context))
+                || state.borrow().private_scope
+            {
                 return;
             }
             if let Some(frame) = call(&state, &Request::StartVoice) {

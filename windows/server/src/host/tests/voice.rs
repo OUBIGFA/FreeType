@@ -198,6 +198,54 @@ fn password_fields_never_start_speech() {
 }
 
 #[test]
+fn private_focus_allows_chinese_typing_without_learning_stats_diagnostics_or_voice() {
+    let mut h = host("private-focus");
+    configure(&mut h, |config| {
+        config.typing_stats = true;
+        config.candidate_diagnostics = true;
+        config.voice_enabled = true;
+        config.hotkey_voice = "f8".into();
+        config.voice_ai_enabled = true;
+        config.hotkey_ai_edit = "ctrl+alt+r".into();
+    });
+    assert!(h.handle(1, Request::PrivateFocus { active: true }).ok);
+    let frame = typing(&mut h, "nihao");
+    assert_eq!(frame.candidates.first().map(String::as_str), Some("你好"));
+    let committed = press(&mut h, 0x20);
+    assert_eq!(committed.commit.as_deref(), Some("你好"));
+    assert!(!h.dirty, "隐私窗口上屏不得标记学习脏位或触发同步");
+    assert!(
+        h.handle(1, Request::ListTypingStats)
+            .typing_stats
+            .unwrap_or_default()
+            .is_empty(),
+        "隐私窗口输入不得写入按键统计"
+    );
+    assert_eq!(
+        h.handle(1, Request::GetCandidateDiagnostics)
+            .candidate_diagnostics
+            .unwrap()
+            .bytes,
+        0,
+        "隐私窗口输入不得写入候选诊断"
+    );
+    let voice_frame = press(&mut h, keysym::F1 + 7);
+    assert_eq!(voice_frame.voice_token, 0);
+    assert!(h.voice.owner.is_none());
+    let ai_frame = key_with(&mut h, 1, b'r' as u32, modifier::CTRL | modifier::ALT);
+    assert!(!ai_frame.capture_ai_selection);
+    assert!(h.voice.owner.is_none());
+
+    // 离开隐私窗口后恢复正常学习与语音能力。
+    assert!(h.handle(1, Request::PrivateFocus { active: false }).ok);
+    let _ = typing(&mut h, "nihao");
+    let committed = press(&mut h, 0x20);
+    assert_eq!(committed.commit.as_deref(), Some("你好"));
+    assert!(h.dirty);
+    cleanup(&h);
+}
+
+#[test]
 fn mouse_long_press_starts_speech_only_when_enabled() {
     let mut h = host("voice-mouse");
     enable_voice(&mut h, |_| {});

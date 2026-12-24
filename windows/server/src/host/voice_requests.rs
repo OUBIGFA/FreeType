@@ -18,6 +18,7 @@ impl Host {
             }
             Request::Reset { .. }
             | Request::SensitiveFocus { active: true }
+            | Request::PrivateFocus { active: true }
             | Request::CapsLock { .. }
             | Request::Command { .. }
             | Request::ToggleMode { .. }

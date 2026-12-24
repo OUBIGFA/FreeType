@@ -63,6 +63,61 @@ fn wrap_selection_uses_the_selected_range_in_a_chromium_text_store() {
 }
 
 #[test]
+fn wrap_selection_works_in_a_firefox_text_store_including_private_browsing() {
+    for private_scope in [false, true] {
+        in_editor(|editor, state, keys| {
+            editor.store.transitory.set(false);
+            editor.store.firefox_text_store.set(true);
+            if private_scope {
+                editor.store.scope.set(Some(IS_PRIVATE));
+            }
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.app_insert("前文😀字后");
+            editor.store.select(1, 5);
+            press_opening(editor, &keys);
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "前【文😀字】后",
+                "Firefox TSFTextStore 非临时文档应支持选区两端添加标点 (private={private_scope})"
+            );
+            let at = editor.store.selection.get();
+            assert_eq!((at.acpStart, at.acpEnd), (7, 7));
+            assert!(state.borrow().caret_move.is_none());
+            assert!(state.borrow().pairs.is_empty());
+            editor.store.app_insert("续");
+            assert_eq!(
+                String::from_utf16_lossy(&editor.store.text.borrow()),
+                "前【文😀字】续后"
+            );
+        });
+    }
+}
+
+#[test]
+fn wrap_selection_in_firefox_text_store_does_not_overwrite_changed_text() {
+    in_editor(|editor, state, keys| {
+        editor.store.transitory.set(false);
+        editor.store.firefox_text_store.set(true);
+        use_test_host(&state);
+        enable_wrap_selection(&state);
+        editor.store.app_insert("原文");
+        editor.store.select(0, 2);
+        editor.store.deny_sync_write.set(true);
+        editor.store.defer_write.set(true);
+        press_opening(editor, &keys);
+        editor.store.app_replace(0, 2, "新文");
+        editor.store.select(0, 2);
+        finish_deferred_write(editor);
+        assert_eq!(
+            String::from_utf16_lossy(&editor.store.text.borrow()),
+            "新文"
+        );
+        assert!(state.borrow().caret_move.is_none());
+    });
+}
+
+#[test]
 fn wrap_selection_uses_the_imm32_app_range_instead_of_the_empty_bridge() {
     in_editor(|editor, state, keys| unsafe {
         let _host = Imm32Host::new(editor, true);

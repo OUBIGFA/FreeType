@@ -158,6 +158,7 @@ struct State {
     caret_move: Option<keys::CaretMove>,
     pair_delivery: pair::Delivery,
     sensitive: bool,
+    private_scope: bool,
     /// 发起录音的任务、按键和输入框；异步结果不可改投新焦点。
     voice: Option<VoiceTask>,
     /// 鼠标长按触发语音的时长；零表示未开启（不装鼠标钩子）。
@@ -165,6 +166,9 @@ struct State {
     /// Only an observed password/PIN scope is cached, and only for its context.
     /// A temporary EMPTYCONTEXT/KEYBOARD_DISABLED flag is never sticky.
     sensitive_context: Option<ITfContext>,
+    /// 仅对已观测到 `IS_PRIVATE` 的上下文按对象缓存，避免读锁暂时不可用时放开隐私保护，
+    /// 且绝不跨输入框继承。
+    private_context: Option<ITfContext>,
     undo: Option<CommitWatch>,
     predict_double_space: bool,
     space: Option<PredictionSpace>,
@@ -267,9 +271,11 @@ impl TextService {
                 caret_move: None,
                 pair_delivery: Default::default(),
                 sensitive: false,
+                private_scope: false,
                 voice: None,
                 voice_press_ms: 0,
                 sensitive_context: None,
+                private_context: None,
                 undo: None,
                 predict_double_space: false,
                 space: None,

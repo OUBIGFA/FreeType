@@ -23,7 +23,7 @@ impl Host {
             recent_emoji: &self.recent_emoji,
         };
         let out = f(&mut client.state, &env);
-        self.finish(mode, out)
+        self.finish(id, mode, out)
     }
 
     /// 只带提示的应答（快捷键、命令）。
@@ -47,12 +47,18 @@ impl Host {
     }
 
     /// 补上候选窗的样式和状态；记下有没有学到东西。
-    pub(super) fn finish(&mut self, mode: Mode, out: Out) -> Response {
-        if let Some(emoji) = out.emoji {
-            self.remember_emoji(&emoji);
+    pub(super) fn finish(&mut self, id: ClientId, mode: Mode, out: Out) -> Response {
+        let private = self
+            .clients
+            .get(&id)
+            .is_some_and(|client| client.state.session.learning_disabled());
+        if !private {
+            if let Some(emoji) = out.emoji {
+                self.remember_emoji(&emoji);
+            }
         }
         let mut frame = out.frame;
-        if frame.commit.is_some() {
+        if frame.commit.is_some() && !private {
             self.dirty = true;
             self.mark_sync_change();
         }
@@ -198,14 +204,14 @@ impl Host {
             if pending == real && before.is_none() && state.session.accept_preview() {
                 out.frame.enhancement_pending = state.session.enhancement_pending();
                 client.state = state;
-                return self.finish(mode, out);
+                return self.finish(id, mode, out);
             }
         }
         if let Some(before) = &before {
             client.state.set_before(before);
         }
         let out = client.state.key(&real, &env);
-        self.finish(mode, out)
+        self.finish(id, mode, out)
     }
 
     pub(super) fn candidate_action(

@@ -426,7 +426,7 @@ pub(super) fn apply(
     if frame.capture_ai_selection || frame.capture_voice_selection {
         let is_ai = frame.capture_ai_selection;
         let voice_key = frame.voice_key;
-        if check_sensitive(state, context) {
+        if check_sensitive(state, context) || state.borrow().private_scope {
             return;
         }
         let client_id = state.borrow().client_id;

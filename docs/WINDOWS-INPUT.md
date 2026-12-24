@@ -2,6 +2,15 @@
 
 FreeType 使用单个 Windows Text Services Framework（TSF）入口，复用现有候选窗和独立服务进程。本文说明当前分支，正式版是否包含修复以发布说明为准。
 
+## Issue #55：浏览器隐私窗口输入与 Firefox 选区加标点
+
+浏览器无痕/隐私窗口（Chromium 系与 Firefox）会在普通网页输入框上声明 TSF 输入范围 `IS_PRIVATE`，用于提示输入法不要持久化学习记录；密码框则由浏览器另行通过 `GUID_COMPARTMENT_KEYBOARD_DISABLED`（Chromium 另附 `GUID_COMPARTMENT_EMPTYCONTEXT`）禁用输入法。现在 `IS_PRIVATE` 与密码/PIN 区分处理：
+
+- 隐私窗口保留正常中文组字、候选窗和标点补全，同时通知服务进程进入 `PrivateFocus`，禁止学习、按键统计、候选诊断、最近表情持久化以及语音/AI 选区发送；
+- 密码/PIN 范围及 `GUID_COMPARTMENT_KEYBOARD_DISABLED` / `GUID_COMPARTMENT_EMPTYCONTEXT` 仍直接放行按键。
+
+Firefox 的 `TSFTextStore` 是非临时文档（无 `TF_SS_TRANSITORY`），但其 `QueryInsert(start, end, cch)` 对第三方输入法返回 `[start, start + cch]`，且 `GetText` 为末尾 NUL 预留 1 个槽位。原位检查 `AdjustForInsert(cookie, 1)` 后范围不再为空，导致选区包裹取消。现在非临时文档若 `AdjustForInsert` 展开范围，按完整长度分段读取并复核选区正文未变后，改用 `InsertTextAtSelection` 一次提交带标点的文字；标准完整文档与 RichEdit 原有行为保持不变。
+
 ## Issue #52：在选中文字两端添加标点
 
 只有启用该选项并直接输入成对中文标点时，服务进程才通知输入法检查选区。拼音选词后附带的标点不触发包裹。输入法在应用内处理选中文字，不使用剪贴板，也不把选中内容发送给服务进程。成功后光标停在右标点后，不发送空对补全使用的左移键。撤销分组由应用决定。

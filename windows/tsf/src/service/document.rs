@@ -131,10 +131,26 @@ pub(super) fn read_selected_text(context: &ITfContext, client_id: u32) -> Option
                     if range.IsEmpty(ec)?.as_bool() {
                         return Ok(());
                     }
-                    let mut buf = vec![0u16; MAX_SELECTION_UNITS];
-                    let mut len = 0u32;
-                    range.GetText(ec, 0, &mut buf, &mut len)?;
-                    let text = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+                    let cursor = range.Clone()?;
+                    let mut buf = vec![0u16; 4096 + 1];
+                    let mut collected = Vec::new();
+                    while collected.len() < MAX_SELECTION_UNITS {
+                        let remaining = MAX_SELECTION_UNITS - collected.len();
+                        let cap = (remaining + 1).min(buf.len());
+                        let mut len = 0u32;
+                        cursor.GetText(
+                            ec,
+                            windows::Win32::UI::TextServices::TF_TF_MOVESTART,
+                            &mut buf[..cap],
+                            &mut len,
+                        )?;
+                        let got = (len as usize).min(cap).min(remaining);
+                        if got == 0 {
+                            break;
+                        }
+                        collected.extend_from_slice(&buf[..got]);
+                    }
+                    let text = String::from_utf16_lossy(&collected);
                     if !text.trim().is_empty() {
                         *slot.borrow_mut() = Some(text);
                     }
@@ -372,19 +388,28 @@ pub(super) fn disabled(context: Option<&ITfContext>) -> bool {
         || compartment_value(&mgr, &GUID_COMPARTMENT_EMPTYCONTEXT).is_some_and(|v| v != 0)
 }
 
-/// 输入范围由宿主声明；读取密码、数字密码、PIN 及隐私输入框，只读取范围，不读取文字。
-pub(super) fn sensitive_scope(context: &ITfContext, ec: u32) -> bool {
+/// 输入范围分类：密码/PIN 禁用输入法，隐私窗口（`IS_PRIVATE`）允许输入但不学习、不统计、不外发。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum ScopeKind {
+    #[default]
+    Normal,
+    Private,
+    Sensitive,
+}
+
+/// 输入范围由宿主声明；区分密码/PIN（禁用）与隐私窗口（`IS_PRIVATE`），只读取范围，不读取文字。
+pub(super) fn input_scope_kind(context: &ITfContext, ec: u32) -> ScopeKind {
     unsafe {
         let Some(selection) = selection_range(context, ec) else {
-            return false;
+            return ScopeKind::Normal;
         };
         // InputScope belongs to the host's ITextStoreACP/ITfContextOwner;
         // Microsoft specifies GetAppProperty, not the service-owned GetProperty.
         let Ok(property) = context.GetAppProperty(&GUID_PROP_INPUTSCOPE) else {
-            return false;
+            return ScopeKind::Normal;
         };
         let Ok(mut value) = property.GetValue(ec, &selection) else {
-            return false;
+            return ScopeKind::Normal;
         };
         let inner = &*value.Anonymous.Anonymous;
         let scopes = if inner.vt == VT_UNKNOWN {
@@ -398,27 +423,35 @@ pub(super) fn sensitive_scope(context: &ITfContext, ec: u32) -> bool {
         };
         let _ = VariantClear(&mut value);
         let Some(scopes) = scopes else {
-            return false;
+            return ScopeKind::Normal;
         };
         let mut data = std::ptr::null_mut();
         let mut count = 0;
         if scopes.GetInputScopes(&mut data, &mut count).is_err() || data.is_null() {
-            return false;
+            return ScopeKind::Normal;
         }
-        let sensitive = std::slice::from_raw_parts(data, count as usize)
-            .iter()
-            .any(|scope| {
-                matches!(
-                    *scope,
-                    IS_PASSWORD
-                        | IS_NUMERIC_PASSWORD
-                        | IS_NUMERIC_PIN
-                        | IS_ALPHANUMERIC_PIN
-                        | IS_ALPHANUMERIC_PIN_SET
-                        | IS_PRIVATE
-                )
-            });
+        let mut kind = ScopeKind::Normal;
+        for scope in std::slice::from_raw_parts(data, count as usize) {
+            if matches!(
+                *scope,
+                IS_PASSWORD
+                    | IS_NUMERIC_PASSWORD
+                    | IS_NUMERIC_PIN
+                    | IS_ALPHANUMERIC_PIN
+                    | IS_ALPHANUMERIC_PIN_SET
+            ) {
+                kind = ScopeKind::Sensitive;
+                break;
+            }
+            if *scope == IS_PRIVATE {
+                kind = ScopeKind::Private;
+            }
+        }
         CoTaskMemFree(Some(data.cast()));
-        sensitive
+        kind
     }
+}
+
+pub(super) fn sensitive_scope(context: &ITfContext, ec: u32) -> bool {
+    input_scope_kind(context, ec) == ScopeKind::Sensitive
 }

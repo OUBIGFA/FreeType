@@ -85,7 +85,9 @@ impl Host {
         );
         if matches!(
             &request,
-            Request::SensitiveFocus { active: true } | Request::Focus { active: false, .. }
+            Request::SensitiveFocus { active: true }
+                | Request::PrivateFocus { active: true }
+                | Request::Focus { active: false, .. }
         ) {
             self.stats.break_activity();
         }
@@ -245,6 +247,10 @@ impl Host {
                 self.notify_bar();
                 response
             }
+            Request::PrivateFocus { active } => self.with_client(id, |state, env| {
+                state.set_private(active);
+                state.current(false, env)
+            }),
             Request::ClosePair => self.with_client(id, |state, env| state.close_pair(env)),
             Request::UndoCommitLearning => {
                 let changed = self.clients.get_mut(&id).is_some_and(|client| {

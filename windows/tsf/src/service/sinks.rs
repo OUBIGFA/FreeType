@@ -56,6 +56,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         s.composition = None;
         s.context = None;
         s.sensitive_context = None;
+        s.private_context = None;
+        s.sensitive = false;
+        s.private_scope = false;
         s.key_preview = None;
         s.ctrl_space_toggled = None;
         s.shift.cancel();

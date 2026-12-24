@@ -210,12 +210,19 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
             {
                 return Ok(());
             }
-            let sensitive = sensitive_scope(&context2, ec);
-            state2.borrow_mut().sensitive_context = sensitive.then(|| context2.clone());
+            let kind = input_scope_kind(&context2, ec);
+            let sensitive = kind == ScopeKind::Sensitive;
+            let private = kind == ScopeKind::Private;
+            {
+                let mut s = state2.borrow_mut();
+                s.sensitive_context = sensitive.then(|| context2.clone());
+                s.private_context = private.then(|| context2.clone());
+            }
             set_sensitive(&state2, sensitive);
             if sensitive {
                 return Ok(());
             }
+            set_private(&state2, private);
             // A queued focus read can arrive after the first commit in this field.
             if prediction_in(&state2.borrow(), &context2) {
                 return Ok(());
