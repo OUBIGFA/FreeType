@@ -640,7 +640,7 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
         std::sync::Arc::new(lexicon),
         std::sync::Arc::new(wowtype_core::BigramLm::default()),
     );
-    engine.load_english_str("GPT\ngpt\nfoo\n");
+    engine.load_english_str("GPT\ngpt\nfoo\nmygo\n");
     host.install_engine(Ok(engine));
     host.handle(
         1,
@@ -673,9 +673,16 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
         config.autospace = false;
         config.symbol_input = true;
         config.symbol_input_double_press = double;
-        for (sample, text) in ["GPT-4", "gpt-4", "foo_bar", "nihao-4", "GPT-4.1"]
-            .into_iter()
-            .enumerate()
+        for (sample, text) in [
+            "GPT-4",
+            "gpt-4",
+            "foo_bar",
+            "nihao-4",
+            "GPT-4.1",
+            "mygo-type",
+        ]
+        .into_iter()
+        .enumerate()
         {
             host.handle(1, Request::Reset { commit: false });
             config.email_completion = !text.contains('.');
@@ -691,6 +698,7 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
             let mut pinyin_frame: Option<Frame> = None;
             let mut pinyin_bounds = RECT::default();
             let mut pinyin_items = Vec::new();
+            let mut word_baseline = None;
             let mut typed = String::new();
             for ch in text.chars() {
                 typed.push(ch);
@@ -755,6 +763,18 @@ fn symbol_input_keeps_the_normal_candidate_layout_on_a_private_desktop() {
                     continue;
                 }
                 assert_eq!(frame.candidates, [typed.as_str()]);
+                let body = data
+                    .layout
+                    .parts
+                    .iter()
+                    .find(|p| p.part == Part::Candidate(0))
+                    .unwrap();
+                let baseline = body.at.1 + body.text.baseline();
+                assert_eq!(
+                    *word_baseline.get_or_insert(baseline),
+                    baseline,
+                    "{typed} 改变了英文基线"
+                );
                 let before = first_item.unwrap();
                 assert_eq!(
                     (bounds.left, bounds.top),
@@ -1942,7 +1962,78 @@ fn pixel_at(layout: &Layout, pixels: &[u8], x: i32, y: i32) -> [i32; 3] {
 }
 
 #[test]
-fn selected_candidate_ink_is_centered_in_its_block_for_any_font() {
+fn english_candidates_keep_the_same_letters_level() {
+    let _desktop = PrivateDesktop::new();
+    for family in [
+        "MiSans",
+        "Microsoft YaHei",
+        "Segoe UI",
+        "SimSun",
+        "Consolas",
+    ] {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for vertical in [false, true] {
+                let mut view = View {
+                    candidates: [
+                        "的",
+                        "m",
+                        "my",
+                        "mygo",
+                        "model",
+                        "mType",
+                        "m_2",
+                        "me\u{301}tro",
+                        "或",
+                    ]
+                    .map(str::to_string)
+                    .to_vec(),
+                    cursor: Some(0),
+                    font_size: 20,
+                    font_family: family.into(),
+                    font_face: "Normal".into(),
+                    theme_mode: if vertical { "dark" } else { "light" }.into(),
+                    vertical,
+                    ..View::default()
+                };
+                if vertical {
+                    view.candidate_spacing.item_y = 0;
+                    view.labels = vec![String::new(); view.candidates.len()];
+                }
+                let (layout, pixels) = rendered(view, scale);
+                save_render(
+                    &format!("english-{family}-{scale}-{vertical}"),
+                    &layout,
+                    &pixels,
+                );
+                // 只比较首字母 m 的左半边，避免后面的升部、降部影响测量。
+                let mut positions = Vec::new();
+                let body = |i| {
+                    layout
+                        .parts
+                        .iter()
+                        .find(|p| p.part == Part::Candidate(i))
+                        .unwrap()
+                        .ink
+                };
+                let width = (body(1).right - body(1).left) / 2;
+                for i in 1..layout.items.len() - 1 {
+                    let item = layout.items[i];
+                    let ground = pixel_at(&layout, &pixels, item.left + 1, item.top + 1);
+                    let strip = rect(body(i).left, item.top, width, item.bottom - item.top);
+                    let ink = ink_bounds(&layout, &pixels, strip, ground).unwrap();
+                    positions.push((ink.top - item.top, ink.bottom - item.top));
+                }
+                assert!(
+                    positions.windows(2).all(|p| p[0] == p[1]),
+                    "{family} x{scale} vertical={vertical}: {positions:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn selected_candidate_text_is_aligned_in_its_block_for_any_font() {
     let _desktop = PrivateDesktop::new();
     // 行框、基线位置各不相同的字体：中文黑体、宋体、楷体、仿宋，西文无衬线、等宽、衬线，日文、韩文。
     // 没装的字体系统会换成别的，同样要居中。
@@ -1984,7 +2075,7 @@ fn selected_candidate_ink_is_centered_in_its_block_for_any_font() {
             for (sample, word) in samples.into_iter().enumerate() {
                 let view = View {
                     preedit: "zi't".into(),
-                    candidates: [word, "姿态", "字帖", "自体", "自他"]
+                    candidates: [word, "姿态", "字帖", "H", "x"]
                         .map(str::to_string)
                         .to_vec(),
                     labels: vec![
@@ -2013,9 +2104,8 @@ fn selected_candidate_ink_is_centered_in_its_block_for_any_font() {
                         .iter()
                         .find(|piece| piece.part == wanted)
                         .unwrap()
-                        .ink
                 };
-                let (label, body) = (part(Part::Label(0)), part(Part::Candidate(0)));
+                let (label, body) = (part(Part::Label(0)).ink, part(Part::Candidate(0)).ink);
                 // 避开色块四个圆角：深色主题下，圆角外的底色也可能被识别为墨迹。
                 let inset = (4.0 * scale).ceil() as i32;
                 let ground = pixel_at(
@@ -2037,7 +2127,28 @@ fn selected_candidate_ink_is_centered_in_its_block_for_any_font() {
                 };
                 let top_diff = |ink: RECT| ink.top + ink.bottom - item.top - item.bottom;
                 let side_diff = label_ink.left + body_ink.right - item.left - item.right;
-                let body_diff = top_diff(body_ink);
+                // 英文按字母主体对齐。用同一行实绘的大写和小写字母测量主体中心，
+                // 不能再要求带降部的整个单词墨迹居中，否则会把单词向上推。
+                let body_diff = if word.chars().all(|c| c.is_ascii_alphabetic()) {
+                    assert!(body_ink.top > item.top && body_ink.bottom < item.bottom);
+                    let reference = |i| {
+                        let area = layout.items[i];
+                        let body = part(Part::Candidate(i)).ink;
+                        let strip = strip(body.left, area.right - inset);
+                        let ground = pixel_at(&layout, &pixels, area.left + 1, area.top + 1);
+                        let ink = ink_bounds(&layout, &pixels, strip, ground).unwrap();
+                        top_diff(ink)
+                    };
+                    let baseline = |i| {
+                        let piece = part(Part::Candidate(i));
+                        piece.at.1 + piece.text.baseline()
+                    };
+                    assert_eq!(baseline(0), baseline(3));
+                    assert_eq!(baseline(0), baseline(4));
+                    ((reference(3) + reference(4)) as f32 / 2.0).round() as i32
+                } else {
+                    top_diff(body_ink)
+                };
                 let label_diff = top_diff(label_ink);
                 // 以半个像素为单位，允许字体栅格化和抗锯齿的边缘造成轻微误差。
                 if body_diff.abs() > 3 || label_diff.abs() > 3 || side_diff.abs() > 2 {

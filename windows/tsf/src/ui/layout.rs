@@ -65,7 +65,8 @@ pub(super) fn layout_with_overflow(
                 }
                 let area = rect(x, y, w, height);
                 out.sentence_hits.push((area, b.to));
-                let (tx, ty) = text.centered_in(&area);
+                let tx = text.centered_x(&area);
+                let ty = text.word_y(&area, None);
                 out.parts
                     .push(Piece::new(Part::Sentence(i), text.clone(), tx, ty));
                 width = width.max(area.right - pad);
@@ -115,7 +116,7 @@ pub(super) fn layout_with_overflow(
                 }
                 let area = rect(x, y, w, box_h);
                 out.letter_hits.push((area, at + ch.len_utf8()));
-                let lx = text.centered_in(&area).0;
+                let lx = text.centered_x(&area);
                 let ly = text.top_on_baseline_of(&raw_row, &area);
                 out.parts.push(Piece::new(Part::Letter(at), text, lx, ly));
                 if in_focus {
@@ -267,7 +268,7 @@ pub(super) fn layout_with_overflow(
                 Ok((label, fonts.main.text(&display)?, badge_icon))
             })
             .collect::<Result<_>>()?;
-        // 序号和正文分别按实际字形居中，只需为最高的墨迹留出空间。
+        // 序号和正文分别定位，只需为最高的墨迹留出空间。
         let ink_height = |text: &Text| text.ink.bottom - text.ink.top;
         let tallest = texts.iter().fold(0, |height, (label, body, _)| {
             height
@@ -300,6 +301,7 @@ pub(super) fn layout_with_overflow(
             |item: &(Option<Text>, Text, Option<BadgeIcon>)| item_pad + content(item) + item_pad;
         // 格子里（表情面板）色块比内容宽，内容放中间；横排时色块正好包住内容；竖排靠左
         let centered = view.panel == Panel::Grid;
+        let first_label = texts.iter().find_map(|(label, _, _)| label.as_ref());
         let place = |out: &mut Layout, i: usize, x: i32, y: i32, w: i32| {
             let (label, body, icon) = &texts[i];
             let item = rect(x, y, w, h);
@@ -326,7 +328,7 @@ pub(super) fn layout_with_overflow(
                 Part::Candidate(i),
                 body.clone(),
                 left,
-                body.centered_y(&item),
+                body.word_y(&item, first_label),
             ));
             if let Some(icon) = *icon {
                 let ix = (left + body.ink.right as f32).round() as i32 + icon_gap;

@@ -11,7 +11,7 @@ pub fn list(family: &str) -> Result<Value> {
         let default = selected(&faces, "").map(|f| &f.name);
         let mut options = Vec::new();
         for face in &faces {
-            let mut option = json!({"name": face.name, "weight": face.weight.0});
+            let mut option = json!({"name": face.name, "weight": face.weight().0});
             if let Some(reference) = &face.exact {
                 let file = reference.GetFontFile()?;
                 let loader: IDWriteLocalFontFileLoader = file.GetLoader()?.cast()?;

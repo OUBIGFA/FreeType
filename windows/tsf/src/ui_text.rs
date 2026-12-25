@@ -17,10 +17,10 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFactory3, IDWriteFontCollection,
     IDWriteFontFallback, IDWriteTextFormat, IDWriteTextLayout, IDWriteTextLayout2,
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_LINE_METRICS, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_UNICODE_RANGE,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_LINE_METRICS, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_UNICODE_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::HDC;
@@ -31,6 +31,7 @@ pub struct Font {
     format: IDWriteTextFormat,
     fallback: Option<IDWriteFontFallback>,
     isolated_face: bool,
+    letter_height: Option<f32>,
 }
 
 pub struct Fonts {
@@ -41,7 +42,12 @@ pub struct Fonts {
     pub caption: Font,
 }
 
-type FaceFormat = (Option<IDWriteFontCollection>, DWRITE_FONT_WEIGHT);
+#[derive(Clone)]
+struct FaceFormat {
+    collection: Option<IDWriteFontCollection>,
+    weight: DWRITE_FONT_WEIGHT,
+    letter_height_em: Option<f32>,
+}
 
 // Reuse the selected face on subsequent keystrokes and across candidate/editor layouts.
 thread_local! {
@@ -56,15 +62,30 @@ fn face_format(factory: &IDWriteFactory, family: &str, name: &str) -> Result<Fac
             }
         }
         let faces = crate::font_faces::installed(factory, family)?;
-        let mut result = (None, DWRITE_FONT_WEIGHT_NORMAL);
+        let mut result = FaceFormat {
+            collection: None,
+            weight: DWRITE_FONT_WEIGHT_NORMAL,
+            letter_height_em: None,
+        };
         if let Some(face) = crate::font_faces::selected(&faces, name) {
-            result.1 = face.weight;
+            let mut metrics = DWRITE_FONT_METRICS::default();
+            result.weight = face.weight();
+            unsafe {
+                face.font.GetMetrics(&mut metrics);
+            }
+            // 取大写和小写主体的平均高度，随所选字面缓存，不在按键时另排样本文字。
+            if metrics.designUnitsPerEm > 0 && metrics.capHeight > 0 && metrics.xHeight > 0 {
+                result.letter_height_em = Some(
+                    (f32::from(metrics.capHeight) + f32::from(metrics.xHeight))
+                        / (2.0 * f32::from(metrics.designUnitsPerEm)),
+                );
+            }
             if let Some(reference) = &face.exact {
                 let factory: IDWriteFactory3 = factory.cast()?;
                 unsafe {
                     let builder = factory.CreateFontSetBuilder()?;
                     builder.AddFontFaceReference2(reference)?;
-                    result.0 = Some(
+                    result.collection = Some(
                         factory
                             .CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?
                             .cast()?,
@@ -102,7 +123,11 @@ impl Fonts {
         } else {
             Some(font_fallback(&factory, fallbacks)?)
         };
-        let (collection, weight) = face_format(&factory, family, face)?;
+        let FaceFormat {
+            collection,
+            weight,
+            letter_height_em,
+        } = face_format(&factory, family, face)?;
         let make = |size, weight: DWRITE_FONT_WEIGHT| -> Result<Font> {
             let format = unsafe {
                 factory.CreateTextFormat(
@@ -123,6 +148,7 @@ impl Fonts {
                 format,
                 fallback: fallback.clone(),
                 isolated_face: collection.is_some(),
+                letter_height: letter_height_em.map(|height| height * size),
             })
         };
         Ok(Self {
@@ -193,13 +219,20 @@ pub struct Text {
     baseline: f32,
     /// 墨迹上下的中线在框里的高度。
     middle: f32,
+    /// 字母主体的中线。没有字高数据时，优先参照同页序号，再用行框中线。
+    letter_middle: Option<f32>,
+    use_label_baseline: bool,
 }
 
 impl Text {
+    pub fn centered_x(&self, area: &RECT) -> f32 {
+        let x = (area.left + area.right - self.ink.left - self.ink.right) as f32 / 2.0;
+        x.round()
+    }
+
     /// 墨迹在 `area` 里上下左右都居中时，框的左上角该在哪。
     pub fn centered_in(&self, area: &RECT) -> (f32, f32) {
-        let x = (area.left + area.right - self.ink.left - self.ink.right) as f32 / 2.0;
-        (x.round(), self.centered_y(area))
+        (self.centered_x(area), self.centered_y(area))
     }
 
     /// 对齐本段墨迹的中线；不拿汉字样本的基线套用到英文、标点和回退字形。
@@ -207,6 +240,20 @@ impl Text {
         let middle = (area.top + area.bottom) as f32 / 2.0;
         // Direct2D 绘制时会对齐基线，先在这里吸附到同一个像素网格。
         (middle + self.baseline - self.middle).round() - self.baseline
+    }
+
+    /// 让同一字体的单词共用基线，升部和降部不参与居中。紧凑间距下仍须容纳全部笔画。
+    pub fn word_y(&self, area: &RECT, label: Option<&Text>) -> f32 {
+        let Some(middle) = self.letter_middle else {
+            return self.centered_y(area);
+        };
+        let y = (area.top + area.bottom) as f32 / 2.0 - middle;
+        let y = label
+            .filter(|_| self.use_label_baseline)
+            .map_or(y, |label| self.top_on_baseline_of(label, area));
+        let top = (area.top - self.ink.top) as f32;
+        let bottom = (area.bottom - self.ink.bottom) as f32;
+        (y.max(top).min(bottom) + self.baseline).round() - self.baseline
     }
 
     /// 与 `row` 同一基线时框的上边。逐字排开的同一行共用整行的基线，
@@ -228,6 +275,10 @@ impl Text {
 
 #[cfg(test)]
 impl Text {
+    pub(super) fn baseline(&self) -> f32 {
+        self.baseline
+    }
+
     pub(super) fn cluster_lengths(&self, capacity: usize) -> Result<Vec<u16>> {
         use windows::Win32::Graphics::DirectWrite::DWRITE_CLUSTER_METRICS;
 
@@ -259,6 +310,8 @@ impl Font {
             // 部分中文字体也收录数字和组合框；系统默认回退会把 8 + VS16 + keycap
             // 分到不同字体。按完整字素指定 Emoji 字体，正文仍保留用户选择的字体。
             let mut start = 0;
+            let mut cased = false;
+            let mut mixed = false;
             for cluster in text.graphemes(true) {
                 let length = cluster.encode_utf16().count() as u32;
                 let emoji = !cluster.contains('\u{fe0e}')
@@ -266,6 +319,15 @@ impl Font {
                         || cluster
                             .chars()
                             .any(|c| ('\u{1f000}'..='\u{1faff}').contains(&c)));
+                // 混排汉字或表情时保留整段墨迹居中，组合音标跟随所在字素。
+                if !mixed {
+                    let base = cluster.chars().next().unwrap();
+                    if base.is_lowercase() || base.is_uppercase() {
+                        cased = true;
+                    } else if emoji || base.is_alphabetic() {
+                        mixed = true;
+                    }
+                }
                 if emoji {
                     if self.isolated_face {
                         layout.SetFontCollection(
@@ -334,6 +396,13 @@ impl Font {
                     }
                 },
                 baseline,
+                use_label_baseline: self.letter_height.is_none(),
+                letter_middle: (cased && !mixed).then(|| {
+                    // 字体标注的字高可能偏大，基线不低于行框居中时的位置。
+                    let line_middle = top + height / 2.0;
+                    self.letter_height
+                        .map_or(line_middle, |h| (baseline - h / 2.0).max(line_middle))
+                }),
                 middle: if blank {
                     size.cy as f32 / 2.0
                 } else {

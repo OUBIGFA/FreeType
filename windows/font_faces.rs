@@ -4,10 +4,16 @@ use windows::Win32::Graphics::DirectWrite::*;
 
 pub struct Face {
     pub name: String,
-    pub weight: DWRITE_FONT_WEIGHT,
+    pub font: IDWriteFont,
     // Only ambiguous faces need an isolated collection. Ordinary and variable fonts use
     // their system collection, including its native weight matching and fallback.
     pub exact: Option<IDWriteFontFaceReference>,
+}
+
+impl Face {
+    pub fn weight(&self) -> DWRITE_FONT_WEIGHT {
+        unsafe { self.font.GetWeight() }
+    }
 }
 
 pub fn installed(factory: &IDWriteFactory, name: &str) -> Result<Vec<Face>> {
@@ -46,11 +52,7 @@ pub fn installed(factory: &IDWriteFactory, name: &str) -> Result<Vec<Face>> {
             let face: IDWriteFont3 = font.cast()?;
             ambiguous |= !matched.Equals(&font).as_bool();
             let exact = Some(face.GetFontFaceReference()?);
-            faces.push(Face {
-                name,
-                weight,
-                exact,
-            });
+            faces.push(Face { name, font, exact });
         }
         // Registering one aliased file can also shadow the system family in the preview.
         // Bind every choice in such a family explicitly, including the first matching face.
@@ -79,6 +81,6 @@ pub fn selected<'a>(faces: &'a [Face], name: &str) -> Option<&'a Face> {
         .or_else(|| {
             faces
                 .iter()
-                .min_by_key(|f| (f.weight.0.abs_diff(400), f.exact.is_some()))
+                .min_by_key(|f| (f.weight().0.abs_diff(400), f.exact.is_some()))
         })
 }
