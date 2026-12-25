@@ -311,6 +311,73 @@ fn shift_combinations_the_key_sink_never_sees_do_not_switch() {
 }
 
 #[test]
+fn shift_tap_survives_non_combo_and_pre_stuck_async_keys() {
+    in_editor(|editor, state, keys| unsafe {
+        use_test_host(&state);
+        let shift = WPARAM(0xa0);
+        let start = state.borrow().mode;
+        let toggled = |mode: Mode| match mode {
+            Mode::Chinese => Mode::English,
+            Mode::English => Mode::Chinese,
+        };
+        let tap_with = |at_down: &dyn Fn(u16) -> bool, during: &dyn Fn(u16) -> bool| {
+            note_key_down_with(&state, shift, LPARAM(0), at_down);
+            note_key_down_with(&state, shift, LPARAM(0), during);
+            watch_shift_with(&state, during);
+            assert!(!keys
+                .OnTestKeyUp(&editor.context, shift, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(!keys
+                .OnKeyUp(&editor.context, shift, LPARAM(0))
+                .unwrap()
+                .as_bool());
+            assert!(!state.borrow().shift_watch);
+            state.borrow().mode
+        };
+        // 未分配/OEM/IME/媒体音量/手柄虚键常驻按下时，单按 Shift 照常切换
+        let phantom = |vk: u16| matches!(vk, 0x10 | 0xa0 | 0x07 | 0x15 | 0xad | 0xc3 | 0xe8 | 0xfe);
+        let after_phantom = tap_with(&phantom, &phantom);
+        assert_eq!(
+            after_phantom,
+            toggled(start),
+            "非组合虚键不应阻断单按 Shift"
+        );
+
+        // 按下 Shift 前已残留粘滞态的非修饰真实键（如鼠标侧键、F13、空格）不阻断单按 Shift
+        let stuck = |vk: u16| matches!(vk, 0x10 | 0xa0 | 0x05 | 0x7c | 0x20);
+        let after_stuck = tap_with(&stuck, &stuck);
+        assert_eq!(
+            after_stuck,
+            toggled(after_phantom),
+            "按下前已粘滞的非修饰键不应阻断单按 Shift"
+        );
+
+        // 即使存在粘滞键，Shift 按下后新按的其它真实键仍判定为组合键、不切换
+        let stuck_plus_a = |vk: u16| stuck(vk) || vk == 0x41;
+        assert_eq!(
+            tap_with(&stuck, &stuck_plus_a),
+            after_stuck,
+            "Shift 按下后新按的真实键仍取消切换"
+        );
+        let stuck_plus_ctrl = |vk: u16| stuck(vk) || vk == 0x11;
+        assert_eq!(
+            tap_with(&stuck, &stuck_plus_ctrl),
+            after_stuck,
+            "Shift+Ctrl 仍取消切换"
+        );
+
+        // 按下 Shift 前已按着鼠标左键（拖选+Shift）仍判定为组合键、不切换
+        let drag_shift = |vk: u16| matches!(vk, 0x10 | 0xa0 | 0x01);
+        assert_eq!(
+            tap_with(&drag_shift, &drag_shift),
+            after_stuck,
+            "按住鼠标左键拖选再按 Shift 不切换"
+        );
+    });
+}
+
+#[test]
 fn ctrl_space_next_press_switches_even_when_the_host_omits_key_up() {
     in_editor(|editor, state, sink| unsafe {
         enable_ctrl_space(&state);

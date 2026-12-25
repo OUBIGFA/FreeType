@@ -314,22 +314,38 @@ fn wide(text: &str) -> Vec<u16> {
 /// 看此刻键盘上的状态（GetAsyncKeyState），不看「处理到这条按键消息时」的状态（GetKeyState）：
 /// 有的程序（Word）不在取消息的时候把按键报给输入法，那时消息里记的还是上一个键的状态，
 /// 刚按过 Ctrl+S 再单按 Shift 就会被当成 Ctrl 还按着，切换不了。
-fn moment() -> Moment {
-    unsafe {
-        let down = |vk: i32| GetAsyncKeyState(vk) < 0;
-        Moment {
-            other_modifiers: down(0x11) || down(0x12) || down(0x5b) || down(0x5c),
-        }
+fn moment_with(down: impl Fn(u16) -> bool) -> Moment {
+    Moment {
+        other_modifiers: down(0x11)
+            || down(0xa2)
+            || down(0xa3)
+            || down(0x12)
+            || down(0xa4)
+            || down(0xa5)
+            || down(0x5b)
+            || down(0x5c),
     }
 }
 
-fn ctrl_moment() -> Moment {
-    unsafe {
-        let down = |vk: i32| GetAsyncKeyState(vk) < 0;
-        Moment {
-            other_modifiers: down(0x10) || down(0x12) || down(0x5b) || down(0x5c),
-        }
+fn ctrl_moment_with(down: impl Fn(u16) -> bool) -> Moment {
+    Moment {
+        other_modifiers: down(0x10)
+            || down(0xa0)
+            || down(0xa1)
+            || down(0x12)
+            || down(0xa4)
+            || down(0xa5)
+            || down(0x5b)
+            || down(0x5c),
     }
+}
+
+fn moment() -> Moment {
+    moment_with(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
+}
+
+fn ctrl_moment() -> Moment {
+    ctrl_moment_with(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
 }
 
 fn now_ms() -> u64 {

@@ -139,21 +139,40 @@ impl Side {
 /// 还会先看一眼消息再取走，多问一遍）。所以按下可以重复报，松开只有第一次报到时算数。
 #[derive(Default)]
 pub struct ShiftTap {
-    /// Shift 按下了，之后还没按过别的键。
-    down: Option<Moment>,
+    /// Shift 按下了，之后还没按过别的键；记着按下那一刻已残留按下的非修饰键。
+    down: Option<KeyMask>,
 }
 
 impl ShiftTap {
     /// 有键按下（`repeat`：按住不放的自动重复）。
-    pub fn key_down(&mut self, vk: u16, at: Moment, repeat: bool) {
+    /// 本次新开启一段单按判定时返回 true。
+    pub fn key_down(&mut self, vk: u16, at: Moment, repeat: bool) -> bool {
         if is_shift(vk) {
             if repeat || self.down.is_some() {
-                return;
+                return false;
             }
-            self.down = (!at.other_modifiers).then_some(at);
-        } else {
-            self.down = None;
+            if !at.other_modifiers {
+                self.down = Some(KeyMask::default());
+                return true;
+            }
+            return false;
         }
+        if is_ignored_keydown(vk) {
+            return false;
+        }
+        self.down = None;
+        false
+    }
+
+    /// 记录本次按下开始时已处于按下态的非修饰键基线（不豁免修饰键与鼠标主按键）。
+    pub fn set_baseline(&mut self, baseline: KeyMask) {
+        if let Some(current) = self.down.as_mut() {
+            *current = baseline;
+        }
+    }
+
+    pub fn baseline(&self) -> Option<KeyMask> {
+        self.down
     }
 
     /// 有键松开：是一次干净的单按 Shift 返回 true。同一次松开再报，返回 false。
@@ -185,22 +204,51 @@ fn is_ctrl(vk: u16) -> bool {
     matches!(vk, 0x11 | 0xa2 | 0xa3)
 }
 
+fn is_ignored_keydown(vk: u16) -> bool {
+    matches!(vk, 0x00 | 0xe5 | 0xff)
+}
+
+pub fn is_shift_held(down: impl Fn(u16) -> bool) -> bool {
+    down(0x10) || down(0xa0) || down(0xa1)
+}
+
+pub fn is_ctrl_held(down: impl Fn(u16) -> bool) -> bool {
+    down(0x11) || down(0xa2) || down(0xa3)
+}
+
 /// 认单按 Ctrl（仅用于开启「左右 Ctrl 选词」时在有候选期间选第 2、3 项）。
 #[derive(Default)]
 pub struct CtrlTap {
-    down: Option<Moment>,
+    down: Option<KeyMask>,
 }
 
 impl CtrlTap {
-    pub fn key_down(&mut self, vk: u16, at: Moment, repeat: bool) {
+    pub fn key_down(&mut self, vk: u16, at: Moment, repeat: bool) -> bool {
         if is_ctrl(vk) {
             if repeat || self.down.is_some() {
-                return;
+                return false;
             }
-            self.down = (!at.other_modifiers).then_some(at);
-        } else {
-            self.down = None;
+            if !at.other_modifiers {
+                self.down = Some(KeyMask::default());
+                return true;
+            }
+            return false;
         }
+        if is_ignored_keydown(vk) {
+            return false;
+        }
+        self.down = None;
+        false
+    }
+
+    pub fn set_baseline(&mut self, baseline: KeyMask) {
+        if let Some(current) = self.down.as_mut() {
+            *current = baseline;
+        }
+    }
+
+    pub fn baseline(&self) -> Option<KeyMask> {
+        self.down
     }
 
     pub fn key_up(&mut self, vk: u16, at: Moment) -> bool {
@@ -222,8 +270,82 @@ impl CtrlTap {
     }
 }
 
-fn other_input_held_except(down: impl Fn(u16) -> bool, ignore: fn(u16) -> bool) -> bool {
-    (0x01u16..0xff).any(|vk| !ignore(vk) && !matches!(vk, 0xe5 | 0xe7) && down(vk))
+/// 256 个虚拟键的位掩码，用于记录按下 Shift/Ctrl 那一刻系统异步按键表里已残留按下的非修饰键。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyMask([u64; 4]);
+
+impl KeyMask {
+    pub fn contains(&self, vk: u16) -> bool {
+        if vk >= 256 {
+            return false;
+        }
+        let idx = usize::from(vk >> 6);
+        let bit = 1u64 << (vk & 63);
+        self.0[idx] & bit != 0
+    }
+
+    fn insert(&mut self, vk: u16) {
+        if vk < 256 {
+            let idx = usize::from(vk >> 6);
+            let bit = 1u64 << (vk & 63);
+            self.0[idx] |= bit;
+        }
+    }
+
+    /// 仅记录按下前已经处于按下态的非修饰/非鼠标主按键组合虚拟键。
+    /// Ctrl/Alt/Win/Shift 与鼠标左右键永不进入基线：先按修饰键或拖选再按 Shift 仍视为组合键。
+    pub fn capture_non_always(down: impl Fn(u16) -> bool) -> Self {
+        let mut mask = Self::default();
+        for vk in 0x01u16..0xff {
+            if is_combo_vk(vk) && !is_always_combo_vk(vk) && down(vk) {
+                mask.insert(vk);
+            }
+        }
+        mask
+    }
+}
+
+/// 属于真实键盘或鼠标组合输入的虚拟键。
+/// 排除未分配/保留位、IME 内部码、OEM 专有码、手柄键、睡眠与媒体/音量/浏览器键、
+/// `VK_CANCEL`、`VK_PROCESSKEY`、`VK_PACKET`，避免外设驱动或系统虚键误取消单按判定。
+fn is_combo_vk(vk: u16) -> bool {
+    matches!(
+        vk,
+        0x01 | 0x02 | 0x04..=0x06
+            | 0x08 | 0x09 | 0x0c | 0x0d
+            | 0x10..=0x14
+            | 0x1b
+            | 0x20..=0x2e
+            | 0x30..=0x39
+            | 0x41..=0x5d
+            | 0x60..=0x87
+            | 0x90 | 0x91
+            | 0xa0..=0xa5
+            | 0xba..=0xc0
+            | 0xdb..=0xdf
+            | 0xe2
+    )
+}
+
+/// 永不由基线豁免的虚拟键：修饰键与鼠标左右主按键。
+fn is_always_combo_vk(vk: u16) -> bool {
+    matches!(
+        vk,
+        0x01 | 0x02 | 0x10 | 0x11 | 0x12 | 0x5b | 0x5c | 0xa0..=0xa5
+    )
+}
+
+fn other_input_held_except(
+    down: impl Fn(u16) -> bool,
+    ignore: fn(u16) -> bool,
+    baseline: KeyMask,
+) -> bool {
+    (0x01u16..0xff).any(|vk| {
+        is_combo_vk(vk)
+            && !ignore(vk)
+            && (is_always_combo_vk(vk) || !baseline.contains(vk))
+            && down(vk)
+    })
 }
 
 /// Shift 以外还有没有别的键或鼠标键按着（`down` 报告虚拟键此刻是否按着）。
@@ -231,14 +353,23 @@ fn other_input_held_except(down: impl Fn(u16) -> bool, ignore: fn(u16) -> bool) 
 /// 按键回调认不全 Shift 组合键：系统的「输入语言」热键（如 Ctrl+Shift）和输入法热键
 /// （如 Shift+空格）在文本服务之前吃掉按键，Shift+点击、点到别的窗口也不经过按键回调。
 /// 系统的按键状态表照样记着这些键，Shift 按着期间看它就能认出来。
-/// `VK_PROCESSKEY`、`VK_PACKET` 只是软件发的记号，不算。
 pub fn other_input_held(down: impl Fn(u16) -> bool) -> bool {
-    other_input_held_except(down, is_shift)
+    other_input_held_since(down, KeyMask::default())
+}
+
+/// 相对按下 Shift 时的基线，是否有其它真实键或鼠标键处于组合按下态。
+pub fn other_input_held_since(down: impl Fn(u16) -> bool, baseline: KeyMask) -> bool {
+    other_input_held_except(down, is_shift, baseline)
 }
 
 /// Ctrl 以外还有没有别的键或鼠标键按着（判定单按 Ctrl 选词用）。
 pub fn other_input_held_except_ctrl(down: impl Fn(u16) -> bool) -> bool {
-    other_input_held_except(down, is_ctrl)
+    other_input_held_except_ctrl_since(down, KeyMask::default())
+}
+
+/// 相对按下 Ctrl 时的基线，是否有其它真实键或鼠标键处于组合按下态。
+pub fn other_input_held_except_ctrl_since(down: impl Fn(u16) -> bool, baseline: KeyMask) -> bool {
+    other_input_held_except(down, is_ctrl, baseline)
 }
 
 /// 哪边的 Ctrl：虚拟键分得出就用它，分不出（0x11）看 lParam 扩展键位（第 24 位，右 Ctrl 为 true）。
@@ -461,10 +592,61 @@ mod tests {
         assert!(!held(&[]));
         assert!(!held(&[0x10, 0xa0, 0xa1]), "只按着左右 Shift");
         assert!(!held(&[0x10, 0xe5, 0xe7]), "软件发的记号不是按键");
+        // 未分配/保留、IME 内部、媒体音量、手柄与 OEM 虚键不算 Shift 组合
+        for ignored in [
+            0x03, 0x07, 0x15, 0x19, 0x5f, 0x88, 0x92, 0xad, 0xb3, 0xc3, 0xe8, 0xfc, 0xfe,
+        ] {
+            assert!(
+                !held(&[0x10, ignored]),
+                "非组合虚键 {ignored:#x} 不应误取消单按 Shift"
+            );
+        }
         // Ctrl、左 Ctrl、Alt、Win、空格、字母、鼠标左右键和侧键
         for other in [0x11, 0xa2, 0x12, 0x5b, 0x20, 0x41, 0x01, 0x02, 0x05] {
             assert!(held(&[0xa0, other]), "Shift 和 {other:#x} 一起按着");
         }
+    }
+
+    #[test]
+    fn stuck_non_modifier_keys_in_baseline_do_not_break_shift_or_ctrl_tap() {
+        // 鼠标侧键、F13、ScrollLock 或游戏漏发 key-up 残留的普通键已在按下前处于按下态
+        let stuck = |vk: u16| matches!(vk, 0x05 | 0x7c | 0x91 | 0x20 | 0x57);
+        let baseline = KeyMask::capture_non_always(stuck);
+        assert!(!other_input_held_since(
+            |vk| matches!(vk, 0x10 | 0xa0) || stuck(vk),
+            baseline
+        ));
+        assert!(!other_input_held_except_ctrl_since(
+            |vk| matches!(vk, 0x11 | 0xa2) || stuck(vk),
+            baseline
+        ));
+        // 在此基础上新按下其它组合键（如 A、鼠标右键、Ctrl）仍能识别为组合
+        for added in [0x41, 0x01, 0x02, 0x11, 0x12, 0x5b, 0x06] {
+            assert!(
+                other_input_held_since(
+                    |vk| matches!(vk, 0x10 | 0xa0) || stuck(vk) || vk == added,
+                    baseline
+                ),
+                "基线外新增 {added:#x} 仍应取消单按 Shift"
+            );
+        }
+        // 修饰键和鼠标左右主按键不会被基线豁免
+        for always in [0x01, 0x02, 0x11, 0xa2, 0x12, 0x5b] {
+            let bad_baseline = KeyMask::capture_non_always(|vk| vk == always);
+            assert!(
+                other_input_held_since(
+                    |vk| matches!(vk, 0x10 | 0xa0) || vk == always,
+                    bad_baseline
+                ),
+                "修饰键或鼠标主按键 {always:#x} 不应被基线豁免"
+            );
+        }
+        // 虚拟哨兵键码不会打断正在判定的单按
+        let mut tap = ShiftTap::default();
+        assert!(tap.key_down(0x10, PLAIN, false));
+        assert!(!tap.key_down(0xe5, PLAIN, false));
+        assert!(!tap.key_down(0xff, PLAIN, false));
+        assert!(tap.key_up(0x10, PLAIN));
     }
 
     #[test]

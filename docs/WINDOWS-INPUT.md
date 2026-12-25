@@ -2,6 +2,16 @@
 
 FreeType 使用单个 Windows Text Services Framework（TSF）入口，复用现有候选窗和独立服务进程。本文说明当前分支，正式版是否包含修复以发布说明为准。
 
+## Issue #57：存在虚键或粘滞按键态时单按 Shift 无法切换中英文
+
+0.2.12 起，为避免系统热键或鼠标组合（如 `Ctrl+Shift`、`Shift+空格`、`Shift+点击`）误触中英文切换，TSF 在 Shift 按下及按住期间调用 `GetAsyncKeyState` 检查 `0x01..0xff` 内是否存在其它按下的虚拟键。此前该检查未排除未分配、保留、OEM、IME 内部、媒体/音量和手柄虚拟键，也未区分按下 Shift 前已残留的粘滞按键态。若外设驱动、耳麦/键鼠控制软件或游戏漏发松开事件导致系统异步按键表内任意非目标键持续处于按下态，单按左/右 Shift 会被立即取消，而普通打字与 `Ctrl+空格` 不受影响。
+
+现在 `windows/tsf/src/keys.rs` 与 `windows/tsf/src/service/key_input.rs` 仅检查真实键盘与鼠标组合虚拟键，并在单按 Shift / Ctrl 开始时记录已处于按下态的非修饰、非鼠标左右键基线：
+
+- 非组合虚键及按下前已粘滞的非修饰键不再取消单按 Shift / Ctrl 判定；
+- 修饰键（Ctrl、Alt、Win）与鼠标左右键永不进入基线，按下 Shift 后新增的任意真实键、鼠标按下或滚轮仍按组合键取消切换；
+- 失焦、切换上下文或按住 Shift 点选候选时立即停止单按监视定时器和本线程鼠标钩子。
+
 ## Issue #55：浏览器隐私窗口输入与 Firefox 选区加标点
 
 浏览器无痕/隐私窗口（Chromium 系与 Firefox）会在普通网页输入框上声明 TSF 输入范围 `IS_PRIVATE`，用于提示输入法不要持久化学习记录；密码框则由浏览器另行通过 `GUID_COMPARTMENT_KEYBOARD_DISABLED`（Chromium 另附 `GUID_COMPARTMENT_EMPTYCONTEXT`）禁用输入法。现在 `IS_PRIVATE` 与密码/PIN 区分处理：

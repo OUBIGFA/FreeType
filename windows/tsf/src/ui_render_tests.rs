@@ -1654,29 +1654,33 @@ impl Drop for PrivateDesktop {
     }
 }
 
-/// 系统 TSF 会在用到它的线程上按需建一个封送用的消息窗口（`CicMarshalWndClass`），
-/// 停用和 `CoUninitialize` 后也不一定销毁。它不属于用例，却会让切回原桌面返回
-/// ERROR_BUSY（0x800700AA），使测试随机失败。只销毁本线程的这一类窗口；
+/// 系统 TSF / IMM32 会在用到它的线程上按需建封送或默认 IME 隐藏窗口
+/// （`CicMarshalWndClass`、`MSCTFIME UI`、`IME`），停用和 `CoUninitialize` 后也不一定销毁。
+/// 它们不属于用例，却会让切回原桌面返回 ERROR_BUSY（0x800700AA），使测试随机失败。
+/// 只销毁本线程的这几类系统窗口；
 /// 用例自己遗留的窗口和钩子仍会让上面的切换报错。
 fn destroy_tsf_marshal_windows() {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, HWND_MESSAGE};
     unsafe {
         let thread = GetCurrentThreadId();
         let mut found = Vec::new();
-        let mut after = None;
-        while let Ok(hwnd) = FindWindowExW(
-            Some(HWND_MESSAGE),
-            after,
-            windows::core::w!("CicMarshalWndClass"),
-            PCWSTR::null(),
-        ) {
-            if hwnd.is_invalid() {
-                break;
+        for parent in [Some(HWND_MESSAGE), None] {
+            for class in [
+                windows::core::w!("CicMarshalWndClass"),
+                windows::core::w!("MSCTFIME UI"),
+                windows::core::w!("IME"),
+            ] {
+                let mut after = None;
+                while let Ok(hwnd) = FindWindowExW(parent, after, class, PCWSTR::null()) {
+                    if hwnd.is_invalid() {
+                        break;
+                    }
+                    if GetWindowThreadProcessId(hwnd, None) == thread {
+                        found.push(hwnd);
+                    }
+                    after = Some(hwnd);
+                }
             }
-            if GetWindowThreadProcessId(hwnd, None) == thread {
-                found.push(hwnd);
-            }
-            after = Some(hwnd);
         }
         for hwnd in found {
             let _ = DestroyWindow(hwnd);

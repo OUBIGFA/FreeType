@@ -163,6 +163,7 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
         s.undo = None;
         s.last_caret = None;
     }
+    stop_shift_watch(state);
     clear_composition_if_configured(state);
     candidate_ui::end(state);
     with_window(state, |window| window.hide());

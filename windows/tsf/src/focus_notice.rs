@@ -134,6 +134,7 @@ impl ITfThreadFocusSink_Impl for TextService_Impl {
             service.shift.cancel();
             service.ctrl.cancel();
         }
+        stop_shift_watch(&self.state);
         if !panel {
             clear_composition_if_configured(&self.state);
         }

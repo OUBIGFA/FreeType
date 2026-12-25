@@ -177,6 +177,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 s.shift.cancel();
                 s.ctrl.cancel();
             }
+            stop_shift_watch(&self.state);
             clear_composition_if_configured(&self.state);
             candidate_ui::end(&self.state);
             with_window(&self.state, |window| window.hide());

@@ -122,6 +122,7 @@ pub(super) fn on_click(state: &Weak<RefCell<State>>, click: Click) {
                 freetype_protocol::CandidateAction::ShiftSelect { .. }
             ) {
                 state.borrow_mut().shift.cancel();
+                stop_shift_watch(&state);
             }
             Request::CandidateAction { revision, action }
         }

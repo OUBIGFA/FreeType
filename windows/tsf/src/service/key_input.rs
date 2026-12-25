@@ -225,15 +225,32 @@ pub(super) fn caps_changed(state: &Rc<RefCell<State>>, context: Option<&ITfConte
 ///
 /// 导航、删除或快捷键可能换了插入点；普通字母的预询问不表示光标已移动。
 pub(super) fn note_key_down(state: &Rc<RefCell<State>>, wparam: WPARAM, lparam: LPARAM) {
+    note_key_down_with(state, wparam, lparam, |vk| unsafe {
+        GetAsyncKeyState(i32::from(vk)) < 0
+    });
+}
+
+pub(super) fn note_key_down_with(
+    state: &Rc<RefCell<State>>,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    held: impl Fn(u16) -> bool,
+) {
     let vk = wparam.0 as u16;
     let repeat = lparam.0 & (1 << 30) != 0;
-    let modifiers = moment();
-    let ctrl_mods = ctrl_moment();
+    let modifiers = moment_with(&held);
+    let ctrl_mods = ctrl_moment_with(&held);
     {
         let mut s = state.borrow_mut();
-        s.shift.key_down(vk, modifiers, repeat);
+        if s.shift.key_down(vk, modifiers, repeat) {
+            s.shift
+                .set_baseline(keys::KeyMask::capture_non_always(&held));
+        }
         if s.select_keys_ctrl {
-            s.ctrl.key_down(vk, ctrl_mods, repeat);
+            if s.ctrl.key_down(vk, ctrl_mods, repeat) {
+                s.ctrl
+                    .set_baseline(keys::KeyMask::capture_non_always(&held));
+            }
         } else {
             s.ctrl.cancel();
         }
@@ -241,7 +258,7 @@ pub(super) fn note_key_down(state: &Rc<RefCell<State>>, wparam: WPARAM, lparam: 
             s.focus_notice.cancel();
         }
     }
-    watch_shift(state);
+    watch_shift_with(state, held);
     if (matches!(vk, 0x08 | 0x09 | 0x0d | 0x1b | 0x21..=0x28 | 0x2d | 0x2e)
         || (!keys::is_modifier(vk) && modifiers.other_modifiers))
         && state.borrow().caret_move.is_some()
@@ -262,20 +279,31 @@ pub(super) fn watch_shift(state: &Rc<RefCell<State>>) {
 
 /// [`watch_shift`]，`held` 报告虚拟键此刻是否按着（测试的私有桌面看不到真实键盘，由测试给出）。
 pub(super) fn watch_shift_with(state: &Rc<RefCell<State>>, held: impl Fn(u16) -> bool) {
-    let shift = held(0x10);
-    let ctrl = held(0x11);
+    let shift = keys::is_shift_held(&held);
+    let ctrl = keys::is_ctrl_held(&held);
     let watch = {
         let mut s = state.borrow_mut();
-        if s.shift.pending() && shift && keys::other_input_held(&held) {
-            s.shift.cancel();
+        if let Some(baseline) = s.shift.baseline() {
+            if shift && keys::other_input_held_since(&held, baseline) {
+                s.shift.cancel();
+            }
         }
-        if s.ctrl.pending() && ctrl && keys::other_input_held_except_ctrl(&held) {
-            s.ctrl.cancel();
+        if let Some(baseline) = s.ctrl.baseline() {
+            if ctrl && keys::other_input_held_except_ctrl_since(&held, baseline) {
+                s.ctrl.cancel();
+            }
         }
         (s.shift.pending() && shift) || (s.ctrl.pending() && ctrl)
     };
     if std::mem::replace(&mut state.borrow_mut().shift_watch, watch) != watch {
         with_window(state, |window| window.watch_shift(watch));
+    }
+}
+
+/// 取消单按监视（用于失焦、切换上下文或 Shift 点选候选后立即释放定时器和鼠标钩子）。
+pub(super) fn stop_shift_watch(state: &Rc<RefCell<State>>) {
+    if std::mem::replace(&mut state.borrow_mut().shift_watch, false) {
+        with_window(state, |window| window.watch_shift(false));
     }
 }
 
