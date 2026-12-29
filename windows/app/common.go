@@ -43,7 +43,7 @@ func (s *settings) commonPage(c *ui.Context) {
 				if s.commonError != "" {
 					errorText(c, s.commonError)
 				}
-				if standaloneAction(c, "添加常用语").AlignSelf(ui.Start).Disabled(s.commonBusy).Clicked() {
+				if standaloneAction(c, "添加常用语").AlignSelf(ui.Start).Disabled(s.commonBusy || s.commonRevision == 0).Clicked() {
 					s.addCommonPhrase()
 				}
 			})
@@ -134,7 +134,7 @@ func (s *settings) commonPage(c *ui.Context) {
 }
 
 func (s *settings) saveCommonPhrases(phrases []string, done func()) {
-	if s.commonBusy {
+	if s.commonBusy || s.commonRevision == 0 {
 		return
 	}
 	s.commonBusy = true
@@ -156,13 +156,14 @@ func (s *settings) saveCommonPhrases(phrases []string, done func()) {
 		return func() {
 			s.commonBusy = false
 			s.common = phrases
+			s.commonRevision++
 			done()
 		}
 	})
 }
 
 func (s *settings) addCommonPhrase() {
-	if s.commonBusy {
+	if s.commonBusy || s.commonRevision == 0 {
 		return
 	}
 	input := s.newCommon
@@ -213,6 +214,7 @@ func (s *settings) importCommonPhrases() {
 				return
 			}
 			s.common = list.CommonPhrases
+			s.commonRevision++
 			s.commonReport.message, s.commonReport.errors = describe(response.Report, "常用语新增")
 		}
 	})

@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
 	"golang.org/x/sys/windows"
 )
 
@@ -168,6 +169,114 @@ func TestTrayMenuPopupOnPrivateDesktop(t *testing.T) {
 	}
 }
 
+func trayTestTarget() (uintptr, uintptr, error) {
+	owner, _, _ := trayUser32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("MyGoApp"))), 0)
+	var pid uint32
+	trayUser32.NewProc("GetWindowThreadProcessId").Call(owner, uintptr(unsafe.Pointer(&pid)))
+	if int(pid) != os.Getpid() {
+		return 0, 0, fmt.Errorf("private mygo menu owner missing")
+	}
+	hash := fnv.New32a()
+	hash.Write([]byte("freetype"))
+	return owner, uintptr(hash.Sum32() | 1<<31), nil
+}
+
+func TestTraySettingsBeforeListsOnPrivateDesktop(t *testing.T) {
+	if os.Getenv("FREETYPE_TEST_MASCOT_SETTINGS_CHILD") != "1" {
+		child := exec.Command(os.Args[0], "-test.run=^TestTraySettingsBeforeListsOnPrivateDesktop$", "-test.v")
+		child.Env = append(os.Environ(), "FREETYPE_TEST_MASCOT_SETTINGS_CHILD=1")
+		desktoptest.Run(t, child)
+		return
+	}
+	_, fake := newTestSettings()
+	var backend Backend = fake
+	if os.Getenv("FREETYPE_TEST_SERVER") != "" {
+		backend, _ = isolatedService(t)
+	}
+	icon, err := os.ReadFile("../assets/freetype-logo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := make(chan struct{})
+	// The test tray already has its icon. Never update system branding from a test.
+	config := defaultConfig()
+	a := &app{client: delayedSettingsBackend{backend, "list_dictionaries", wait}, iconLogo: icon, iconTray: icon, iconConfig: config,
+		systemBrandConfig: config, systemBrandTail: make(chan struct{}), resources: os.Getenv("FREETYPE_UI_RESOURCES")}
+	close(a.systemBrandTail)
+	mygo.RunOnMain(a.makeTray)
+	defer mygo.RunOnMain(func() { a.showTray(false) })
+	owner, id, err := trayTestTarget()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *mygo.Window {
+		trayUser32.NewProc("SendMessageW").Call(owner, 0x8003, id, 0x0202) // WM_LBUTTONUP
+		var win *mygo.Window
+		mygo.RunOnMain(func() { win = a.win })
+		if win == nil {
+			t.Fatal("点击托盘没有打开设置")
+		}
+		t.Cleanup(win.Destroy)
+		return win
+	}
+	start := time.Now()
+	win := open()
+	frame := capturePreview(t, win, "tray-before-lists")
+	t.Logf("点击托盘到首次截图完成（含编码和解码）%s", time.Since(start))
+	mygo.RunOnMain(func() {
+		if !a.settings.loaded || !a.settings.status.Ready || a.settings.phrasesRevision != 0 {
+			t.Error("列表返回前没有显示实际设置")
+		}
+	})
+	close(wait)
+	waitForLists := func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var ready bool
+			mygo.RunOnMain(func() { ready = a.settings.loaded && a.settings.commonRevision != 0 })
+			if ready {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("服务返回后设置窗口没有刷新列表")
+	}
+	waitForLists()
+	win.Destroy()
+
+	// Reopen with the service itself stalled. The first frame must not block
+	// the main thread, and the reply must update this window after it opens.
+	slow := make(chan struct{})
+	mygo.RunOnMain(func() { a.client = delayedSettingsBackend{backend, "status", slow} })
+	win = open()
+	waiting := capturePreview(t, win, "tray-waiting-for-service")
+	mygo.RunOnMain(func() {
+		if a.settings.loaded || a.settings.status.Ready {
+			t.Error("服务未返回时不应显示已就绪")
+		}
+	})
+	close(slow)
+	waitForLists()
+	ready := capturePreview(t, win, "tray-after-service")
+	// Compare the lower content area against the waiting and fully loaded
+	// windows. The service header can change independently of the settings.
+	w, h := frame.Bounds().Dx(), frame.Bounds().Dy()
+	var content, matched int
+	for y := h / 2; y < h; y += 4 {
+		for x := w / 2; x < w; x += 4 {
+			if ready.At(x, y) != waiting.At(x, y) {
+				content++
+				if frame.At(x, y) == ready.At(x, y) {
+					matched++
+				}
+			}
+		}
+	}
+	if content == 0 || matched*100 < content*95 {
+		t.Fatalf("列表返回前没有显示完整的常规设置，匹配采样点 %d/%d", matched, content)
+	}
+}
+
 func inspectTrayPopup() error {
 	tid := windows.GetCurrentThreadId()
 	backend := trayTestBackend(make(chan Request, 1))
@@ -180,15 +289,10 @@ func inspectTrayPopup() error {
 	defer a.showTray(false)
 	items := a.trayMenu().Items()
 	// This is the callback used by the notification area in the pinned mygo backend.
-	owner, _, _ := trayUser32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("MyGoApp"))), 0)
-	var pid uint32
-	trayUser32.NewProc("GetWindowThreadProcessId").Call(owner, uintptr(unsafe.Pointer(&pid)))
-	if int(pid) != os.Getpid() {
-		return fmt.Errorf("private mygo menu owner missing")
+	owner, iconID, err := trayTestTarget()
+	if err != nil {
+		return err
 	}
-	hash := fnv.New32a()
-	hash.Write([]byte("freetype"))
-	iconID := uintptr(hash.Sum32() | 1<<31)
 	var menuWindow uintptr
 	findMenu := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 		var class [64]uint16

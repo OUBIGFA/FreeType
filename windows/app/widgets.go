@@ -104,7 +104,7 @@ func settingInput(c *ui.Context, value *string) ui.Element {
 }
 
 func settingSearch(c *ui.Context, value *string) ui.Element {
-	return controlSize(c, ui.SearchField(c, value), controlHeight).Padding(0, space2)
+	return controlSize(c, ui.SearchField(c, value), controlHeight)
 }
 
 func settingSelect(c *ui.Context, value *string, options []string) ui.Element {

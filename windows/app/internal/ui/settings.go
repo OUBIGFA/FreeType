@@ -119,13 +119,28 @@ func Field(c *Context, label string, fn func()) Element {
 	e := c.add("field:"+label, nil)
 	e.Children(fn)
 	e.layer = func(w *node) {
-		field := n.Field(label, w.mountRows)
+		// Native Field captions use a fixed 12 DIP. Keep their accessibility
+		// relations while scaling the text with the rest of the form.
+		size := s.FontSize(func() float32 { return c.Context.Theme().Rem(13.0 / 14) })
+		var description, problem n.Element
+		msg, _ := w.locals["error"].(**n.Signal[string])
+		field := n.Field(label, func() {
+			w.mountRows()
+			if w.frameFlags&flagDescription != 0 {
+				description = n.Text(&w.description).Style(size, s.TextColor(s.Palette.TextMuted)).
+					Hidden(func() bool { return w.description.Get() == "" })
+			}
+			if msg != nil {
+				problem = n.Text(*msg).Style(size, s.TextColor(s.Palette.Danger)).
+					Hidden(func() bool { return (*msg).Get() == "" })
+			}
+		})
 		w.el = field.Element
-		if w.frameFlags&flagDescription != 0 {
-			field.Description(&w.description)
+		if description.Valid() {
+			field.DescribedBy(description)
 		}
-		if msg, ok := w.locals["error"].(**n.Signal[string]); ok {
-			field.Error(*msg)
+		if problem.Valid() {
+			field.ErrorMessage(problem).Invalid(func() bool { return (*msg).Get() != "" })
 		}
 		w.bind()
 	}

@@ -1065,6 +1065,8 @@ func (s *settings) applyRestored(response Response) {
 		s.statusErr = ""
 	}
 	s.dicts, s.phrases, s.common = response.Dictionaries, response.QuickPhrases, response.CommonPhrases
+	s.phrasesRevision++
+	s.commonRevision++
 	s.words, s.wordsLoaded = response.UserWords, true
 	s.pruneSelectedPhrases()
 	s.pruneSelectedWords()

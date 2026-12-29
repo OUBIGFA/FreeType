@@ -173,6 +173,35 @@ func TestFieldKeepsOneInputAcrossRefreshes(t *testing.T) {
 	}
 }
 
+func TestFieldMessagesScaleAndDescribeTheEditor(t *testing.T) {
+	for _, scale := range []float32{1, 1.5, 2} {
+		var value string
+		problem := "编码不正确"
+		view := ui.NewTesterWith(func(c *ui.Context) {
+			c.SetTheme(settingsTheme(c))
+			ui.Field(c, "编码", func() {
+				settingInput(c, &value).Label("短语编码")
+			}).Description("输入字母").Error(problem)
+			ui.Text(c, "参照文字").FontSize(textSize(c, fontCaption))
+		}, 500, 400, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+		info, ok := view.AccessNamed("短语编码")
+		if !ok || !info.Invalid || !slices.Contains(info.DescribedBy, "输入字母") || !slices.Contains(info.ErrorMessage, problem) {
+			t.Fatalf("缩放 %.1f，说明或错误没有关联输入框：%+v", scale, info)
+		}
+		ref, ok := view.Find("参照文字")
+		for _, msg := range []string{"输入字母", problem} {
+			if box, found := view.Find(msg); !ok || !found || math.Abs(float64(box.H-ref.H)) > 1 {
+				t.Fatalf("缩放 %.1f，%s 高度 %v，参照文字高度 %v", scale, msg, box.H, ref.H)
+			}
+		}
+		problem = ""
+		view.Frame()
+		if info, ok := view.AccessNamed("短语编码"); !ok || info.Invalid || view.HasText("编码不正确") {
+			t.Fatal("纠正编码后错误没有清除")
+		}
+	}
+}
+
 func TestSelectReopensWithCurrentOptions(t *testing.T) {
 	options := []string{"跟随系统", "浅色"}
 	selected := options[0]
@@ -180,6 +209,9 @@ func TestSelectReopensWithCurrentOptions(t *testing.T) {
 		settingSelect(c, &selected, options).Width(200).Label("模式")
 	}, 460, 400)
 	for _, next := range []string{"浅色", "深色", "跟随系统"} {
+		if info, ok := view.AccessNamed("模式"); !ok || info.Value != selected {
+			t.Fatalf("下拉框未向读屏软件提供当前值 %q，实际为 %q", selected, info.Value)
+		}
 		if next == "深色" {
 			options = []string{"跟随系统", "浅色", "深色"}
 			view.Frame()
@@ -192,6 +224,31 @@ func TestSelectReopensWithCurrentOptions(t *testing.T) {
 		}
 		if selected != next {
 			t.Fatalf("选择 %s 后得到 %s", next, selected)
+		}
+	}
+}
+
+func TestSearchEditorClearsBothIcons(t *testing.T) {
+	for _, scale := range []float32{1, 1.5, 2} {
+		s, _ := newTestSettings()
+		view := ui.NewTesterWith(s.view, 780, 540, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+		box, ok := view.Find("搜索全部设置")
+		if !ok {
+			t.Fatal("首帧缺少设置搜索框")
+		}
+		view.Key(ui.Cmd, ui.KeyK)
+		// 放大镜右端距左边 22，清除按钮左端距右边 22，两侧还需文字间隙。
+		if caret, active := view.TextCaret(); !active || caret.X < box.X+26 {
+			t.Fatalf("文字缩放 %.1f，光标与放大镜重叠：%+v %+v", scale, box, caret)
+		}
+		view.Type("中英文之间自动加空格与标点符号搜索")
+		if caret, active := view.TextCaret(); !active || caret.X > box.X+box.W-24 {
+			t.Fatalf("文字缩放 %.1f，长文字进入清除按钮：%+v %+v", scale, box, caret)
+		}
+		saveUIFrame(t, fmt.Sprintf("search-long-%.1f", scale), view)
+		view.ClickAt(box.X+box.W-14, box.Y+box.H/2)
+		if _, active := view.TextCaret(); !active || s.settingQuery != "" {
+			t.Fatal("清除按钮应清空查询并保持输入焦点")
 		}
 	}
 }

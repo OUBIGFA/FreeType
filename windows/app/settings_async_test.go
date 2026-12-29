@@ -5,6 +5,81 @@ import (
 	"time"
 )
 
+type delayedSettingsBackend struct {
+	Backend
+	operation string
+	wait      <-chan struct{}
+}
+
+func (b delayedSettingsBackend) Call(r Request) (Response, error) {
+	if r["op"] == b.operation {
+		<-b.wait
+	}
+	return b.Backend.Call(r)
+}
+
+func TestRefreshShowsSettingsBeforeSlowLists(t *testing.T) {
+	_, backend := newTestSettings()
+	backend.common = []string{"已有的常用语"}
+	wait := make(chan struct{})
+	s := newSettings(delayedSettingsBackend{backend, "list_dictionaries", wait}, "test")
+	changes := make(chan func(), 2)
+	s.apply = func(fn func()) { changes <- fn }
+	s.refresh()
+	select {
+	case apply := <-changes:
+		apply()
+	case <-time.After(time.Second):
+		close(wait)
+		t.Fatal("常规设置仍在等待词库列表")
+	}
+	// Both editors replace the entire list. A keyboard submit during startup
+	// must leave the draft intact until the original entries are available.
+	s.newCode, s.newText, s.newCommon = "cs", "新短语", "新常用语"
+	s.addPhrase()
+	s.addCommonPhrase()
+	close(wait)
+	if s.phrasesBusy || s.commonBusy {
+		t.Fatal("读取列表前就提交了整表替换")
+	}
+	if !s.status.Ready || !s.loaded || s.config.PageSize != 6 {
+		t.Fatal("首屏没有显示服务状态和实际设置")
+	}
+	select {
+	case apply := <-changes:
+		apply()
+	case <-time.After(time.Second):
+		t.Fatal("后续列表没有返回")
+	}
+	if len(s.phrases) != 1 || len(s.common) != 1 || s.newText != "新短语" || s.newCommon != "新常用语" {
+		t.Fatal("读取列表后缺少已有条目或新输入")
+	}
+	s.inline = true
+	s.addPhrase()
+	s.addCommonPhrase()
+	if len(backend.phrases) != 2 || len(backend.common) != 2 {
+		t.Fatal("加载后添加新条目时覆盖了已有条目")
+	}
+}
+
+func TestLateListsKeepEditsAfterAnotherRefresh(t *testing.T) {
+	s, _ := newTestSettings()
+	s.inline = false
+	changes := make(chan func(), 1)
+	s.apply = func(fn func()) { changes <- fn }
+	s.refresh()
+	(<-changes)()
+	oldLists := <-changes
+	s.inline = true
+	s.newCode, s.newText, s.newCommon = "cs", "新短语", "新常用语"
+	s.addPhrase()
+	s.addCommonPhrase()
+	oldLists()
+	if len(s.phrases) != 2 || len(s.common) != 1 {
+		t.Fatal("晚到的列表覆盖了刚保存的条目")
+	}
+}
+
 type delayedConfigBackend struct {
 	requests chan Config
 	release  chan struct{}

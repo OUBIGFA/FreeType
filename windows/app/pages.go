@@ -1572,7 +1572,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 					}
 				}).Error(s.formError)
 				ui.Row(c).Gap(space3).AlignItems(ui.Center).Children(func() {
-					if standaloneAction(c, "添加").Disabled(s.phrasesBusy).Clicked() {
+					if standaloneAction(c, "添加").Disabled(s.phrasesBusy || s.phrasesRevision == 0).Clicked() {
 						s.addPhrase()
 					}
 				})

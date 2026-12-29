@@ -172,6 +172,8 @@ type settings struct {
 	selectedPhrases, selectedWords                                      map[string]bool
 	confirmPhraseBatch, confirmWordBatch                                bool
 	common                                                              []string
+	// 两种短语都整表保存。版本为零时还没读到原表，不能拿空列表覆盖它。
+	phrasesRevision, commonRevision uint64
 	// 全列表保存完成并刷新前不接受下一次修改，避免用旧列表覆盖刚写入的条目。
 	phrasesBusy, commonBusy                                      bool
 	words                                                        []UserWord
@@ -331,10 +333,15 @@ func (s *settings) background(work func() func()) {
 // refresh 重新读状态、设置、词库和快捷短语。
 func (s *settings) refresh() {
 	s.refreshDefaultTip(false)
+	s.background(s.prepareRefresh())
+}
+
+// 先返回首屏需要的状态与配置。窗口创建期间可以并行读取，慢列表不阻塞首屏。
+func (s *settings) prepareRefresh() func() func() {
 	s.refreshRevision++
 	refreshRevision := s.refreshRevision
 	revision := s.configRevision
-	s.background(func() func() {
+	return func() func() {
 		status, err := s.backend.Call(op("status"))
 		if err != nil {
 			return func() {
@@ -344,10 +351,6 @@ func (s *settings) refresh() {
 			}
 		}
 		config, cerr := s.backend.Call(op("get_config"))
-		dicts, dictErr := s.backend.Call(op("list_dictionaries"))
-		phrases, phraseErr := s.backend.Call(op("list_quick_phrases"))
-		common, commonErr := s.backend.Call(op("list_common_phrases"))
-		apps, _ := s.backend.Call(op("list_apps"))
 		return func() {
 			if refreshRevision != s.refreshRevision {
 				return
@@ -369,23 +372,45 @@ func (s *settings) refresh() {
 			if cerr != nil && revision == s.configRevision {
 				s.notice = "读取设置失败：" + cerr.Error()
 			}
+			s.refreshLists(refreshRevision)
+		}
+	}
+}
+
+func (s *settings) refreshLists(refreshRevision uint64) {
+	phrasesRevision, commonRevision := s.phrasesRevision, s.commonRevision
+	s.background(func() func() {
+		dicts, dictErr := s.backend.Call(op("list_dictionaries"))
+		phrases, phraseErr := s.backend.Call(op("list_quick_phrases"))
+		common, commonErr := s.backend.Call(op("list_common_phrases"))
+		apps, appsErr := s.backend.Call(op("list_apps"))
+		return func() {
+			if refreshRevision != s.refreshRevision {
+				return
+			}
 			if dictErr == nil {
 				s.dicts = dicts.Dictionaries
 			} else {
 				s.notice = "读取词库列表失败：" + dictErr.Error()
 			}
-			if phraseErr == nil {
-				s.phrases = phrases.QuickPhrases
-				s.pruneSelectedPhrases()
-			} else {
+			if phraseErr != nil {
 				s.notice = "读取快捷短语失败：" + phraseErr.Error()
+			} else if !s.phrasesBusy && phrasesRevision == s.phrasesRevision {
+				s.phrases = phrases.QuickPhrases
+				s.phrasesRevision++
+				s.pruneSelectedPhrases()
 			}
-			if commonErr == nil {
-				s.common = common.CommonPhrases
-			} else {
+			if commonErr != nil {
 				s.notice = "读取常用语失败：" + commonErr.Error()
+			} else if !s.commonBusy && commonRevision == s.commonRevision {
+				s.common = common.CommonPhrases
+				s.commonRevision++
 			}
-			s.apps = apps.Apps
+			if appsErr == nil {
+				s.apps = apps.Apps
+			} else {
+				s.notice = "读取应用列表失败：" + appsErr.Error()
+			}
 		}
 	})
 }
@@ -766,6 +791,7 @@ func (s *settings) importPhrases() {
 			}
 			if listErr == nil {
 				s.phrases = list.QuickPhrases
+				s.phrasesRevision++
 				s.pruneSelectedPhrases()
 			} else {
 				s.notice = "刷新快捷短语失败：" + listErr.Error()
@@ -776,7 +802,7 @@ func (s *settings) importPhrases() {
 
 // savePhrases 整份替换快捷短语。
 func (s *settings) savePhrases(phrases []QuickPhrase, done func()) {
-	if s.phrasesBusy {
+	if s.phrasesBusy || s.phrasesRevision == 0 {
 		return
 	}
 	s.phrasesBusy = true
@@ -798,6 +824,7 @@ func (s *settings) savePhrases(phrases []QuickPhrase, done func()) {
 				s.notice = "保存失败：" + err.Error()
 			} else {
 				s.phrases = phrases
+				s.phrasesRevision++
 				s.pruneSelectedPhrases()
 				done()
 			}
@@ -819,7 +846,7 @@ func validCode(code string) bool {
 }
 
 func (s *settings) addPhrase() {
-	if s.phrasesBusy {
+	if s.phrasesBusy || s.phrasesRevision == 0 {
 		return
 	}
 	inputCode, inputText, inputWeight := s.newCode, s.newText, s.newWeight

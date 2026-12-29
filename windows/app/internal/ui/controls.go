@@ -146,8 +146,11 @@ func TextInput(c *Context, v *string) Element { return inputField(c, "input", v,
 
 func TextArea(c *Context, v *string) Element { return areaField(c, "area", v, n.TextArea) }
 
-func SearchField(c *Context, v *string) Element { return inputField(c, "search", v, n.SearchField) }
-func (e Element) Changed() bool                 { return e.changed }
+func SearchField(c *Context, v *string) Element {
+	// The native editor reserves both ends for the magnifier and clear button.
+	return inputField(c, "search", v, n.SearchField).style(s.PaddingY(0))
+}
+func (e Element) Changed() bool { return e.changed }
 func (e Element) Submitted() bool {
 	e.listen(onSubmit, func(x n.Element) {
 		f := func() { e.submitted = true; e.c.request() }
@@ -221,14 +224,17 @@ func Slider(c *Context, v *float64, lo, hi float64) Element {
 func Segmented(c *Context, v *int, labels ...string) Element {
 	p := SegmentedBase(c, v, len(labels))
 	t := c.Theme()
-	p.Track.Row().Padding(3).Gap(2).Radius(7).Background(t.Surface).AlignItems(Stretch).Children(func() {
+	inset := t.Space(0.5)
+	p.Track.Row().Padding(inset).Gap(inset).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).AlignItems(Stretch).Children(func() {
 		for i, label := range labels {
-			seg := p.Segment(i).Padding(4, 12).Center().Radius(4)
+			seg := p.Segment(i).Padding(t.Space(1), t.Space(3)).Center().Radius(t.Radius - inset)
 			if i == *v {
 				seg.Background(t.Background)
 				if t.Dark {
 					seg.Background(t.SurfacePressed)
 				}
+			} else if seg.Pressed() {
+				seg.Background(t.SurfacePressed)
 			} else if seg.Hovered() {
 				seg.Background(t.SurfaceHover)
 			}

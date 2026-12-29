@@ -429,7 +429,6 @@ func (s *settings) searchField(c *ui.Context) {
 	}
 	ui.Column(c).FillWidth().Children(func() {
 		search := settingSearch(c, &s.settingQuery).Bind(&s.searchHandle).Label("搜索全部设置").Placeholder("搜索设置").KeyShortcuts(ui.Cmd, ui.KeyK).Tooltip("Ctrl+K 或 Ctrl+F").FillWidth()
-		// SearchField 外层是包装容器，使用 OnSubmit 与子树 OnShortcut 接住 Enter/方向键/Esc。
 		search.OnShortcut(0, ui.KeyDown, func() {
 			total := len(s.findCommands(s.settingQuery)) + len(findSettings(s.settingQuery))
 			if total > 0 {

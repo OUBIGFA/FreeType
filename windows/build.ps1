@@ -95,7 +95,7 @@ if ($ReleaseTag -and ($ReleaseTag -notin @($Version, "freetype-$Version") -or $V
     throw 'ReleaseTag must match a non-test Version, and release builds must run all tests'
 }
 $Identifier = 'io.github.oubigfa.freetype'
-$MygoVersion = 'v1.0.0-beta.17.0.20261228144302-028a9f13ef2a'
+$MygoVersion = 'v1.0.0-beta.18.0.20261229020508-b80c8d11e5b5'
 $SelfUpdateVersion = 'v1.7.1'
 $BuildNumber = Get-Date -Format 'yyyyMMddHHmmss'
 $Resources = Join-Path $AppDir 'resources'
@@ -434,7 +434,7 @@ if (-not $SkipTests) {
     # Exercise the new settings action against this build, with a separate pipe,
     # data directory and no desktop UI; never restart the installed service.
     $env:FREETYPE_TEST_SERVER = Join-Path $Root 'target\release\FreeTypeServer.exe'
-    Invoke-Native go @('test', '-run', '^(TestRestartRealServicePreservesDataAndChangesProcess|TestRealSettingsArchiveAndSingleDictionaryReplacement|TestMascotLoadKeepsRealServiceResponsive)$', '.') $AppDir
+    Invoke-Native go @('test', '-run', '^(TestRestartRealServicePreservesDataAndChangesProcess|TestRealSettingsArchiveAndSingleDictionaryReplacement|TestMascotLoadKeepsRealServiceResponsive|TestTraySettingsBeforeListsOnPrivateDesktop)$', '.') $AppDir
     $env:FREETYPE_TEST_MASCOT_EXE = Join-Path $Stage 'FreeType.exe'
     $env:FREETYPE_TEST_MASCOT_DATA = Join-Path $Scratch 'mascot-geometry'
     Invoke-Native cargo @('test', '--locked', '-p', 'freetype-tsf', '--lib', 'mascot_follows_real', '--', '--nocapture', '--test-threads=1')

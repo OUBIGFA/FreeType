@@ -95,6 +95,9 @@ func (a *app) openSettingsPage(page string) {
 		return
 	}
 	s := newSettings(a.client, mygo.App.Version())
+	read := s.prepareRefresh()
+	initial := make(chan func(), 1)
+	go func(result chan<- func()) { result <- read() }(initial)
 	if a.themeMode != "" {
 		s.config.ThemeMode = a.themeMode
 	}
@@ -264,12 +267,22 @@ func (a *app) openSettingsPage(page string) {
 		// 不画系统标题栏的图标和文字，只留右上角的窗口按钮
 		TitleBarStyle: mygo.TitleBarHidden,
 		StateKey:      "settings",
-		Content:       ui.View(s.view),
+		Content: ui.View(func(c *ui.Context) {
+			// 原生窗口创建后才画首帧。此时若服务已返回，直接画出实际设置。
+			if pending := initial; pending != nil {
+				initial = nil
+				select {
+				case apply := <-pending:
+					apply()
+				default:
+					go func() { s.apply(<-pending) }()
+				}
+			}
+			s.view(c)
+		}),
 	})
 	s.apply = func(fn func()) {
-		if a.win == win {
-			ui.Update(win, fn)
-		}
+		ui.Update(win, fn)
 	}
 	win.OnClosed(func() {
 		s.stopMicTest()
@@ -288,7 +301,7 @@ func (a *app) openSettingsPage(page string) {
 	} else if err := win.SetIcon(a.iconLogo); err != nil {
 		s.notice = "更新窗口图标失败：" + err.Error()
 	}
-	s.refresh()
+	s.refreshDefaultTip(false)
 }
 
 // 直接替换现有窗口、托盘的图像，不重启应用或重建托盘，保留菜单和窗口状态。
