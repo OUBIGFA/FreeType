@@ -1,5 +1,5 @@
 // Ported from WowType stats_metrics, stats_scope_counts, stats_recent_days and
-// stats_format_active at bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5 (Apache-2.0).
+// stats_format_active at bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5 (MIT).
 // FreeType adapts its existing daily counters; calendar shifts use AddDate for DST.
 package main
 

@@ -5,7 +5,7 @@
       "repository": "https://github.com/Gloridust/WowType",
       "revision": "5656e136e9f5fc32837c87bc1a2242ec159a32d7",
       "use": "保留的提交历史与 Rust 引擎、C ABI、行为测试基线",
-      "license": "MIT OR Apache-2.0；固定修订 README 明确任选其一，本次按 Apache-2.0 分发；证据见 authorization.json",
+      "license": "MIT OR Apache-2.0；固定修订 README 明确任选其一，本次按 MIT 分发；证据见 authorization.json",
       "gitArchive": {
         "bytes": 3450880,
         "sha256": "1d1b843e2a710d22d00a26374b20529483ccf6b9698cac25aabcf82b7bfb28df"
@@ -16,7 +16,14 @@
       "repository": "https://github.com/Gloridust/WowType",
       "revision": "a757e8f4ac0cd07908de5692e7d489353db1c4a4",
       "use": "WTNN 解码与字级概率推理；精确单音节补回行为另参考 59b3c919b8f4d36ffb4d1adb2384fe30a3a606c9。模型文件单独登记于 neural-model.json",
-      "license": "MIT OR Apache-2.0；按 Apache-2.0 分发"
+      "license": "MIT OR Apache-2.0；按 MIT 分发"
+    },
+    {
+      "name": "WowType ranking and NNLM updates",
+      "repository": "https://github.com/Gloridust/WowType",
+      "revision": "5e9eb28f0a1129503b1f97c4e7f5dbf5e9798c7b",
+      "use": "排序、学习、数字标点重打、WTNN v2 与查询缓存，修改范围见 third_party/NOTICE.md",
+      "license": "MIT OR Apache-2.0；按 MIT 分发"
     },
     {
       "name": "mygo",
@@ -73,7 +80,7 @@
       "repository": "https://github.com/Gloridust/WowType",
       "revision": "bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5",
       "use": "直接移植 settings/wowtype-config 的统计指标计算、六行键盘、相对热度、趋势、类型和候选分类页面；GTK/Cairo 改用 mygo 原生控件与图表；保留 Windows 原有日统计格式和额外视图",
-      "license": "MIT OR Apache-2.0；本次按 Apache-2.0 分发",
+      "license": "MIT OR Apache-2.0；本次按 MIT 分发",
       "trackedEvidence": [
         {
           "path": "third_party/licenses/WowType-STATS-README.txt",
@@ -83,7 +90,7 @@
         {
           "path": "third_party/sources/wowtype-keyboard.py.txt",
           "bytes": 30085,
-          "sha256": "6af695065ef3b79eefc450d0ea03a6b00d6a1a001aa75ea0b52e81d54ce20c23"
+          "sha256": "d5753ecddd51a0bc11863e312397fb233a5c5466f344890808e1845800bdd792"
         }
       ]
     },
@@ -120,7 +127,7 @@
       "repository": "https://github.com/Gloridust/WowType",
       "revision": "af506728714377b6c416045dc5baf06fadeb8014",
       "use": "改写会话诊断事件与评测转换约定；Windows 后台写入、设置及导出独立适配，未复制同步写文件实现；core/src/session_trace.rs 标明修改",
-      "license": "MIT OR Apache-2.0；按 Apache-2.0 分发",
+      "license": "MIT OR Apache-2.0；按 MIT 分发",
       "trackedEvidence": [
         {
           "path": "third_party/licenses/WowType-DIAGNOSTICS-README.txt",

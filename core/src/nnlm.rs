@@ -1,15 +1,15 @@
 // Modified by FreeType; compare with WowType 5e9eb28f for the original implementation.
 //! 字级神经语言模型：给整句候选重排。读两种文件，结构完全一样：
 //!
-//! - WowType 自己训的 `nnlm.bin`（WTNN 格式，随安装包分发，训练和导出见 `tools/nnlm/train.py`）；
-//! - 微信输入法自带的 `nlrgpt2_nnlm.bin`：腾讯的，**不随 WowType 分发**，用户在设置里从微信输入法的
+//! - 内置的 `nnlm.bin`（WTNN 格式，随安装包分发，训练和导出见 `tools/nnlm/train.py`）；
+//! - 微信输入法自带的 `nlrgpt2_nnlm.bin`：腾讯的，**不随软件分发**，用户在设置里从微信输入法的
 //!   安装包导入。文件格式和模型结构见 `docs/DATA.md` 的 NNLM 一节，简单说：
 //!
 //! - 文件 = 1 字节标志 + u32 长度 + TFLite 模型 + 字表哈希表 + 末尾一段 JSON；
 //! - 模型是 3 层 GPT-2（d=256，4 头，词表 5594 个字，最长 512 位置），权重全是 float32；
 //! - 字表的值里直接带了字的码位和编号，所以不用重算哈希就能还原出「字 -> 编号」。
 //!
-//! WowType 自己的模型 WTNN 版本 1 和微信的一样大；版本 2 的文件头里写着层数、宽度这些尺寸（[`Dims`]），
+//! WTNN 版本 1 和微信的一样大；版本 2 的文件头里写着层数、宽度这些尺寸（[`Dims`]），
 //! 可以训得更大。
 //!
 //! 推理是纯 Rust 的逐字前向（带 KV 缓存），3 层、宽 256 时一步约 4M 次乘加。同一个前缀算过就缓存起来，
@@ -275,7 +275,7 @@ impl Nnlm {
         })
     }
 
-    /// WowType 自己的格式（`tools/nnlm/train.py` 导出）：
+    /// WTNN 格式（`tools/nnlm/train.py` 导出）：
     /// `WTNN`、u32 版本、u32 说明长度 + 说明（第一行是 `wowtype-data:` 版本标记，后面是 JSON）、
     /// （版本 2 才有）u32 宽、头数、前馈层的宽、层数、最多几个位置（[`Dims`]，版本 1 是 [`Dims::V1`]）、
     /// u32 词表大小 V、u32 字数 N、N 组 (u32 码位, u32 编号)、

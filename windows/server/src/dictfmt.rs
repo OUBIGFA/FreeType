@@ -8,7 +8,7 @@
 //! | 搜狗文本词库 | `'ni'hao 你好` | 常见 GBK，也有 UTF-16、UTF-8 |
 //! | 水杉词库 | `你好<Tab>ni hao[<Tab>权重]` | UTF-8 |
 //! | Rime 词典 `.dict.yaml` | YAML 文件头（`columns`、`import_tables`）加 `你好<Tab>ni hao[<Tab>权重]`，见 [`rime`] | UTF-8 |
-//! | WowType 词库 | `ni hao<Tab>你好<Tab>词频` | UTF-8 |
+//! | 拼音在前的 TSV 词库 | `ni hao<Tab>你好<Tab>词频` | UTF-8 |
 //! | 只有词语的词表（微信输入法等导出的） | `你好` 一行一个 | 任意上面几种 |
 //! | 搜狗自定义短语、微信输入法常用语导出 | `编码,位置=短语` | 同上 |
 //!
@@ -366,7 +366,7 @@ impl Collected {
     }
 }
 
-/// 一般的文本词库（搜狗文本、水杉、WowType、只有词语的词表），逐行认。
+/// 一般的文本词库（搜狗文本、水杉、拼音在前的 TSV、只有词语的词表），逐行认。
 fn collect_text(text: &str, out: &mut Collected) {
     let mut yaml = false;
     for (i, raw) in text.split('\n').enumerate() {

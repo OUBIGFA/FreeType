@@ -20,6 +20,15 @@ class ObsoletePayloadTests(unittest.TestCase):
         previous = scratch / "previous"
         previous.mkdir()
         files = {"data/default@1/source/original.zip": b"source", "data/default@1/source/edited.zip": b"original"}
+        components = [{"sourceFiles": list(files)}]
+        revision = "a" * 40
+        folder = "engine/wowtype-core@" + revision + "/"
+        docs = {folder + name: b"old" for name in ("WowType-README.txt", "WowType-Cargo.toml.txt", "Apache-2.0-LICENSE.txt")}
+        components.append({"id": "engine:wowtype-core", "version": revision, "licenseFiles": list(docs)})
+        files.update(docs)
+        missing_grant = "ui/wowtype-keyboard@" + revision + "/WowType-STATS-README.txt"
+        components.append({"id": "ui:wowtype-keyboard", "version": revision, "licenseFiles": [missing_grant]})
+        files[missing_grant] = b"old"
         for name, content in files.items():
             target = installed / "third-party" / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -30,7 +39,13 @@ class ObsoletePayloadTests(unittest.TestCase):
         unrelated.write_text("keep", encoding="utf-8")
         (installed / "data").mkdir()
         (installed / "data/lexicon.tsv").write_bytes(b"dictionary")
-        (previous / "third-party.json").write_text(json.dumps({"components": [{"sourceFiles": list(files)}],
+        notices = installed / "third-party"
+        grant = folder + "WowType-MIT-LICENSE.txt"
+        (notices / grant).write_bytes(b"MIT")
+        (notices / "manifest.json").write_text(json.dumps({"files": {grant: hashlib.sha256(b"MIT").hexdigest()}}),
+                                                encoding="utf-8")
+        (notices / folder / "WowType-Cargo.toml.txt").write_bytes(b"user edit")
+        (previous / "third-party.json").write_text(json.dumps({"components": components,
             "files": {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}}), encoding="utf-8")
         (previous / "data.json").write_text(json.dumps({"files": {"lexicon.tsv": {
             "sha256": hashlib.sha256(b"dictionary").hexdigest()}}}), encoding="utf-8")
@@ -42,5 +57,10 @@ class ObsoletePayloadTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((installed / "third-party/data/default@1/source/original.zip").exists())
         self.assertFalse((installed / "data/lexicon.tsv").exists())
+        self.assertFalse((notices / folder / "WowType-README.txt").exists())
+        self.assertEqual((notices / folder / "WowType-Cargo.toml.txt").read_bytes(), b"user edit")
+        self.assertEqual((notices / folder / "Apache-2.0-LICENSE.txt").read_bytes(), b"old")
+        self.assertEqual((notices / grant).read_bytes(), b"MIT")
+        self.assertEqual((notices / missing_grant).read_bytes(), b"old")
         self.assertEqual(edited.read_bytes(), b"user edit")
         self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")

@@ -72,7 +72,7 @@ impl WordLm {
         let data = (*owned).as_ref();
         let mut r = Reader { d: data, at: 0 };
         if r.take(4)? != MAGIC {
-            bail!("不是 WowType 词级语言模型");
+            bail!("词级语言模型格式无效，需要 WTLM 文件");
         }
         let version = r.u32()?;
         if version != VERSION {
@@ -409,6 +409,12 @@ pub fn build(counts: &Counts, config: BuildConfig) -> Result<(Vec<u8>, usize, us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrong_model_header_identifies_the_expected_format() {
+        let error = WordLm::from_bytes(b"WTNN").err().unwrap();
+        assert_eq!(error.to_string(), "词级语言模型格式无效，需要 WTLM 文件");
+    }
 
     #[test]
     fn rejects_invalid_word_indexes_and_nonfinite_scores_before_querying() {

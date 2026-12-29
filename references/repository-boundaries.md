@@ -1,14 +1,14 @@
 # 仓库边界与交付约定
 
-2026-11-12 确认创建公开仓库 OUBIGFA/FreeType，默认分支 main。目标是 WowType 的 Windows 移植，前端采用 mygo。同日开始实现 Windows 版，结构见 [Windows 版说明](../docs/WINDOWS.md)。
+2026-11-12 确认创建公开仓库 OUBIGFA/FreeType，默认分支 main。FreeType 是 Windows 中文输入法。自有代码采用 [MIT 许可证](../LICENSE)，第三方材料遵循[各自的许可](../third_party/NOTICE.md)。结构见 [Windows 版说明](../docs/WINDOWS.md)。
 
 ## 历史与远端
 
-保留 WowType 提交 `1e047f7469f4e2f3da7a8a0cd49dbc8c0b46a0f1` 及其历史，不为清理当前树改写旧提交。
+保留基线提交 `1e047f7469f4e2f3da7a8a0cd49dbc8c0b46a0f1` 及其历史，不为清理当前树改写旧提交。
 
-`upstream` 读取 WowType，本地禁用其推送地址；`origin` 指向 FreeType。只推送 `main`，不自动迁移上游其他分支、标签、Release 或通知服务。
+`upstream` 只读，本地禁用其推送地址；`origin` 指向 FreeType。只推送 `main`，不自动迁移上游其他分支、标签、Release 或通知服务。
 
-WowType 基线没有子模块或 Git LFS 对象。当前仓库不启用符号链接或子模块；将来引入时另行核对来源、固定修订和 Windows 支持。
+原始基线没有子模块或 Git LFS 对象。当前仓库不启用符号链接或子模块；将来引入时另行核对来源、固定修订和 Windows 支持。
 
 ## 跟踪边界
 

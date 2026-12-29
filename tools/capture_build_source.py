@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-BUILD_INPUTS = ("Cargo.toml", "Cargo.lock", ".cargo", "core", "windows", "tools", "tests", "third_party")
+BUILD_INPUTS = ("LICENSE", "Cargo.toml", "Cargo.lock", ".cargo", "core", "windows", "tools", "tests", "third_party")
 
 
 def git(root, *arguments, env=None):

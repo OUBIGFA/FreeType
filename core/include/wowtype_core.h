@@ -1,5 +1,5 @@
 /*
- * WowType Rust 核心的 C ABI。
+ * Rust 输入引擎的 C ABI。
  *
  * 生命周期：
  * - wowtype_engine_new 成功返回句柄，必须用 wowtype_engine_free 释放；
@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* 接口版本（不是 WowType 的版本）。同一个主版本里只加函数、只在结构体末尾加字段；
+/* 接口版本（与产品版本无关）。同一个主版本里只加函数、只在结构体末尾加字段；
  * 删函数或改参数含义时升主版本。外壳启动时用 wowtype_abi_version() 比对主版本。
  * 规则见 docs/ABI.md。 */
 #define WOWTYPE_ABI_VERSION_MAJOR 1
@@ -52,7 +52,7 @@ int wowtype_engine_set_rare_ext_chars(WowtypeEngineHandle *engine, int on);
  * 载入后输入已知英文词（hello、github）时英文排在前面。返回累计词条数，失败返回 -1。 */
 int wowtype_engine_load_english(WowtypeEngineHandle *engine, const char *path);
 
-/* 载入微信输入法的字级神经语言模型（nlrgpt2_nnlm.bin，不随 WowType 分发），
+/* 载入微信输入法的字级神经语言模型（nlrgpt2_nnlm.bin，不随软件分发），
  * 用来给整句候选重排。返回字表大小，失败返回 -1。 */
 int wowtype_engine_load_nnlm(WowtypeEngineHandle *engine, const char *path);
 

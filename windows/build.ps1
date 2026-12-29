@@ -46,7 +46,7 @@ Set-Location $Root
 
 function Resolve-LatestProjectVersion([string]$FallbackConfigPath) {
     # Match FreeType release tags (freetype-X.Y.Z or bare X.Y.Z) and ignore
-    # dictionary tags (freetype-data-*) or upstream WowType tags (v*).
+    # dictionary tags (freetype-data-*) or legacy tags (v*).
     $TagOutput = @(& git tag --list 'freetype-*' '[0-9]*.[0-9]*.[0-9]*' 2>$null)
     $Best = $null
     $BestParts = @(-1, -1, -1)
@@ -354,6 +354,7 @@ Write-Utf8 (Join-Path $StagedData 'DATA-MANIFEST') (([ordered]@{ format = 1; fil
 
 Step 'Collecting third-party notices and corresponding source'
 Invoke-Native python @('-X', 'utf8', 'tools/make_third_party_notices.py', '--out', (Join-Path $Resources 'third-party'), '--sources', $SourceBundle, '--source-tree', $SourceTree)
+Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $Resources 'LICENSE')
 Copy-Item (Join-Path $Root 'third_party\NOTICE.md') (Join-Path $Resources 'THIRD-PARTY-NOTICES.txt')
 
 Step "Building the mygo app and installer (mygo $MygoVersion)"
@@ -417,6 +418,10 @@ foreach ($NoticeFile in $NoticeManifest.files.PSObject.Properties) {
         throw "Bundled third-party file hash mismatch: $($NoticeFile.Name)"
     }
 }
+$LicenseHash = Sha256 (Join-Path $Stage 'LICENSE')
+if ($LicenseHash -ne (Sha256 (Join-Path $Root 'LICENSE')) -or $LicenseHash -ne $NoticeManifest.projectLicense.sha256) {
+    throw 'Bundled project license does not match the authorized source'
+}
 $NoticeHash = Sha256 (Join-Path $Stage 'THIRD-PARTY-NOTICES.txt')
 if ($NoticeHash -ne (Sha256 (Join-Path $Root 'third_party\NOTICE.md'))) { throw 'Bundled notice text does not match its source' }
 if ($NoticeManifest.unresolved.Count -gt 0) {
@@ -470,6 +475,7 @@ $Info = [ordered]@{
     buildKind      = $BuildKind
     releaseTag     = $ReleaseTag
     builtAt        = (Get-Date).ToString('o')
+    projectLicense = $NoticeManifest.projectLicense
     source         = [ordered]@{ baseCommit = $Head; tree = $SourceTree }
     configuration  = [ordered]@{
         sourceAppSha256 = Sha256 (Join-Path $SourceAppDir 'mygo.json')

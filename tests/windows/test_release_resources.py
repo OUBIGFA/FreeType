@@ -102,7 +102,25 @@ class ReleaseResourceTests(unittest.TestCase):
                          (ROOT / "third_party" / "NOTICE.md").read_bytes())
         directory = self.stage / "third-party"
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-        identifiers = {component["id"] for component in manifest["components"]}
+        project = manifest["projectLicense"]
+        self.assertEqual(project["license"], "MIT")
+        self.assertEqual(project["file"], "LICENSE")
+        license_text = (self.stage / project["file"]).read_bytes()
+        self.assertEqual(license_text, (ROOT / "LICENSE").read_bytes())
+        self.assertEqual(hashlib.sha256(license_text).hexdigest(), project["sha256"])
+        components = {item["id"]: item for item in manifest["components"]}
+        for key in ("engine:wowtype-core", "engine:wowtype-candidate-diagnostics", "ui:wowtype-keyboard"):
+            component = components[key]
+            self.assertEqual(component["licenseExpression"], "MIT")
+            files = {Path(name).name for name in component["licenseFiles"]}
+            self.assertIn("WowType-MIT-LICENSE.txt", files)
+            self.assertFalse(any("README" in name for name in files))
+        self.assertEqual(components["engine:msime-symbol-candidates"]["licenseExpression"], "MPL-2.0")
+        stroke = components["data:rime-stroke"]
+        self.assertEqual(stroke["licenseExpression"], "LGPL-3.0-only")
+        self.assertEqual({Path(name).name for name in stroke["licenseFiles"]},
+                         {"rime-stroke-LICENSE.txt", "radical-LICENSE.txt"})
+        identifiers = set(components)
         self.assertTrue({"go:github.com/egoist/mygo", "rust:windows", "toolchain:go",
                          "toolchain:rust", "installer:nsis", "ui:FreeFolio",
                          "go:github.com/tphakala/go-mp3", "go:github.com/tphakala/simd",

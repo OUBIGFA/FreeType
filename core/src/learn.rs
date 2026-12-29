@@ -684,7 +684,7 @@ pub(crate) fn history_text(
     pairs: &UserPairs,
     pending: &HashMap<String, NewWord>,
 ) -> String {
-    let mut out = String::from("# wowtype 用户输入习惯 v1\n");
+    let mut out = String::from("# FreeType 用户输入习惯 v1\n");
     let (words, pairs) = pruned_history_and_pairs(words, pairs);
     for (word, entry) in words {
         out.push_str(&format!(
@@ -882,7 +882,9 @@ mod tests {
             },
         )]
         .into();
-        write_atomic(&path, &history_text(&words, &pairs, &pending)).unwrap();
+        let text = history_text(&words, &pairs, &pending);
+        assert!(text.starts_with("# FreeType 用户输入习惯 v1\n"));
+        write_atomic(&path, &text).unwrap();
 
         let mut w2 = HashMap::new();
         let mut p2 = UserPairs::default();
@@ -894,6 +896,19 @@ mod tests {
         assert_eq!(w2["种地"].count, 3.125);
         assert_eq!(p2.get("发", "给").unwrap().count, 1.0);
         assert_eq!(n2, std::mem::take(&mut pending));
+
+        // Older exports used a different comment. The record format is unchanged.
+        write_atomic(&path, &text.replacen("FreeType", "wowtype", 1)).unwrap();
+        let mut legacy = HashMap::new();
+        load_history(
+            &path,
+            &mut legacy,
+            &mut UserPairs::default(),
+            &mut HashMap::new(),
+            &mut UserPairs::default(),
+        )
+        .unwrap();
+        assert_eq!(legacy["种地"].count, 3.125);
         std::fs::remove_dir_all(&dir).ok();
     }
 

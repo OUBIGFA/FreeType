@@ -1,7 +1,7 @@
 //! 语音输入的 C 接口：按住（或点一下）热键说话，松开后把识别结果交给插件上屏。
 //!
 //! 识别用微信输入法的离线模型（`wowtype_voice::wtlocal`）。模型不随软件分发，
-//! 用户在设置界面（WowType 设置 → 语音）里下载；这里只读，不下载。
+//! 用户在设置界面（设置 → 语音）里下载；这里只读，不下载。
 //! 没有模型时按热键只给一句提示（VOICE_ERROR + MODEL_MISSING），什么也不做。
 //!
 //! 线程：
@@ -51,7 +51,7 @@ pub const MODEL_FAILED: c_int = 4;
 pub const MODEL_MISSING: c_int = 5;
 
 /// 没有模型时按热键显示的提示。
-const MISSING_HINT: &str = "没有语音模型，请在「WowType 设置 → 语音」里下载";
+const MISSING_HINT: &str = "没有语音模型，请在「设置 → 语音」里下载";
 
 /// 单次最长录音。和 SenseVoice 那套一样，误触不会一直录下去。
 const MAX_RECORDING: Duration = Duration::from_secs(120);
@@ -110,7 +110,7 @@ impl ModelSlot {
                 *slot.state.lock().unwrap() = match result {
                     Ok(()) => ModelState::Ready,
                     Err(e) => {
-                        eprintln!("wowtype: 语音模型不可用：{e:#}");
+                        eprintln!("语音模型不可用：{e:#}");
                         ModelState::Failed(format!("{e}"))
                     }
                 };
@@ -368,7 +368,7 @@ impl Worker {
         let source = match self.open() {
             Ok(source) => source,
             Err(e) => {
-                eprintln!("wowtype: 开麦克风失败：{e:#}");
+                eprintln!("开麦克风失败：{e:#}");
                 self.update(|s| {
                     s.phase = VOICE_ERROR;
                     s.text = "开不了麦克风".into();

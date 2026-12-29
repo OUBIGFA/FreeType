@@ -1045,7 +1045,7 @@ pub extern "C" fn wowtype_abi_version() -> c_int {
 pub const ABI_VERSION_MAJOR: c_int = 1;
 pub const ABI_VERSION_MINOR: c_int = 9;
 
-/// WowType 版本号字符串。
+/// 引擎版本号字符串。
 #[no_mangle]
 pub extern "C" fn wowtype_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char

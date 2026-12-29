@@ -1,5 +1,5 @@
 // Adapted from WowType settings/wowtype-config at bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5.
-// Apache-2.0; see third_party/licenses/WowType-KEYBOARD-NOTICE.txt.
+// MIT; see third_party/licenses/WowType-KEYBOARD-NOTICE.txt.
 // FreeType changes: native mygo rendering, Windows Set-1 scan codes, theme and text scaling.
 package main
 

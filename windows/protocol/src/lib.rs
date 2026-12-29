@@ -102,7 +102,7 @@ pub mod fuzzy {
     pub const HUANG_WANG: u32 = 8192;
     pub const UN_IONG: u32 = 16384;
     pub const ENG_ONG: u32 = 32768;
-    /// 打开模糊音时默认的几组（和 WowType 一样）。
+    /// 打开模糊音时默认启用的组。
     pub const DEFAULT: u32 = Z_ZH | C_CH | S_SH | AN_ANG | EN_ENG | IN_ING | IAN_IANG | UAN_UANG;
 }
 

@@ -191,22 +191,28 @@ def collect_go_runtime(output, go_root, version):
 def check_authorization(root=ROOT):
     record = json.loads((root / "third_party/manifests/authorization.json").read_text(encoding="utf-8"))
     code = record["wowtype"]
-    for evidence in [code["readme"], code["package"], record["wordModel"]["notice"]]:
+    if record["project"]["license"] != "MIT" or record["project"]["file"] != "LICENSE":
+        raise ValueError("Expected the FreeType MIT license")
+    for evidence in [record["project"], code["package"], record["wordModel"]["notice"],
+                     record["wowtypeKeyboard"]["source"]]:
         if sha256(root / evidence["file"]) != evidence["sha256"]:
-            raise ValueError("Upstream authorization evidence changed: " + evidence["file"])
-    readme = (root / code["readme"]["file"]).read_text(encoding="utf-8")
+            raise ValueError("License or authorization evidence changed: " + evidence["file"])
+    if sha256(root / code["licenseText"]) != code["licenseSha256"]:
+        raise ValueError("Upstream MIT license text changed")
     package = (root / code["package"]["file"]).read_text(encoding="utf-8")
-    if code["declaration"] not in readme or ('license = "' + code["licenseExpression"] + '"') not in package:
+    if ('license = "' + code["licenseExpression"] + '"') not in package:
         raise ValueError("Upstream authorization declaration does not match its evidence")
-    if code["distributionLicense"] not in code["licenseExpression"].split(" OR "):
+    for key in ("wowtype", "wowtypeKeyboard", "wowtypeDiagnostics"):
+        component = record[key]
+        evidence = component["readme"]
+        readme = root / evidence["file"]
+        if sha256(readme) != evidence["sha256"] or component["declaration"] not in readme.read_text(encoding="utf-8"):
+            raise ValueError("Upstream authorization evidence changed: " + evidence["file"])
+        if (component["distributionLicense"] != "MIT"
+                or component["licenseExpression"] != code["licenseExpression"]):
+            raise ValueError("Expected the MIT distribution option for " + key)
+    if "MIT" not in code["licenseExpression"].split(" OR "):
         raise ValueError("Selected distribution license is not authorized upstream")
-    keyboard = record["wowtypeKeyboard"]
-    for evidence in [keyboard["readme"], keyboard["source"]]:
-        if sha256(root / evidence["file"]) != evidence["sha256"]:
-            raise ValueError("Keyboard authorization evidence changed: " + evidence["file"])
-    if (keyboard["declaration"] not in (root / keyboard["readme"]["file"]).read_text(encoding="utf-8")
-            or keyboard["distributionLicense"] not in keyboard["licenseExpression"].split(" OR ")):
-        raise ValueError("Keyboard source license is not authorized upstream")
     model = json.loads((root / "third_party/manifests/default-data.json").read_text(encoding="utf-8"))["languageModel"]
     if model["sha256"] != record["wordModel"]["sha256"] or model["license"] != record["wordModel"]["license"]:
         raise ValueError("Model changed; review its authorization before distribution")
@@ -248,7 +254,7 @@ def archive_default_sources(archive, sources, snapshots, model_license):
             files[source["name"] + "/" + relative] = path
     for name in [*TOOL_INPUTS, "data/hotwords.tsv", "data/blocklist.tsv", "data/tatoeba-freq.tsv",
                  "third_party/manifests/default-data.json",
-                 "third_party/licenses/Apache-2.0-LICENSE.txt", "third_party/licenses/WowType-README.txt"]:
+                 "LICENSE", "third_party/licenses/WowType-MIT-LICENSE.txt"]:
         files[name] = ROOT / name
     files["licenses/CC-BY-SA-4.0.txt"] = model_license
     record = {"format": 1, "sources": sources,
@@ -314,6 +320,7 @@ def collect(output):
             files = {}
             for item in source["files"]:
                 files[source["name"] + "/" + item["name"]] = (input_sources / source["name"] / item["name"]).read_bytes()
+            files["LICENSE"] = (ROOT / "LICENSE").read_bytes()
             files["tools/make_input_tools.py"] = (ROOT / "tools/make_input_tools.py").read_bytes()
             files["third_party/manifests/input-tools.json"] = input_manifest_path.read_bytes()
             files["README.txt"] = ("FreeType independent input lookup data. Original inputs and licenses are retained.\n"
@@ -364,7 +371,7 @@ def collect(output):
                                      ROOT / "third_party/licenses", ["OpenCC-LICENSE.txt", "OpenCC-AUTHORS.txt"],
                                      ROOT / "core/data/s2t.tsv"))
     rime_stroke = copy_component(output, "data:rime-stroke", "1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48",
-                                 ROOT / "third_party/licenses", ["rime-stroke-LICENSE.txt"],
+                                 ROOT / "third_party/licenses", ["rime-stroke-LICENSE.txt", "radical-LICENSE.txt"],
                                  ROOT / "core/data/stroke.dict.yaml")
     rime_stroke["licenseExpression"] = "LGPL-3.0-only"
     rime_stroke["sourceUrl"] = "https://github.com/rime/rime-stroke"
@@ -413,16 +420,19 @@ def collect(output):
         component["sourceUrl"] = symbols["repository"] if identifier.startswith("data:") else symbols["codeRepository"]
         component["licenseExpression"] = "MPL-2.0"
         components.append(component)
-    components.append(copy_component(output, "engine:wowtype-core", authorization["wowtype"]["revision"], licenses,
-                                     ["Apache-2.0-LICENSE.txt", "WowType-README.txt", "WowType-Cargo.toml.txt"]))
-    components.append(copy_component(output, "engine:wowtype-candidate-diagnostics",
-                                     "af506728714377b6c416045dc5baf06fadeb8014", licenses,
-                                     ["Apache-2.0-LICENSE.txt", "WowType-DIAGNOSTICS-README.txt"],
-                                     ROOT / "core/src/session_trace.rs"))
-    keyboard = authorization["wowtypeKeyboard"]
-    components.append(copy_component(output, "ui:wowtype-keyboard", keyboard["revision"], licenses,
-                                     ["Apache-2.0-LICENSE.txt", "WowType-STATS-README.txt", "WowType-KEYBOARD-NOTICE.txt"],
-                                     ROOT / keyboard["source"]["file"]))
+    # Keep the complete original READMEs in the project source archive, not in the installer.
+    mit = Path(authorization["wowtype"]["licenseText"]).name
+    for key, identifier, notices, source in [
+        ("wowtype", "engine:wowtype-core", [mit], None),
+        ("wowtypeDiagnostics", "engine:wowtype-candidate-diagnostics", [mit], ROOT / "core/src/session_trace.rs"),
+        ("wowtypeKeyboard", "ui:wowtype-keyboard", [mit, "WowType-KEYBOARD-NOTICE.txt"],
+         ROOT / authorization["wowtypeKeyboard"]["source"]["file"]),
+    ]:
+        grant = authorization[key]
+        component = copy_component(output, identifier, grant["revision"], licenses, notices, source)
+        component["licenseExpression"] = grant["distributionLicense"]
+        component["sourceUrl"] = grant["readme"]["source"]
+        components.append(component)
     components.append(copy_component(output, "data:unicode-cldr", "wowtype-5656e136", licenses,
                                      ["Unicode-LICENSE.txt"], ROOT / authorization["unicode"]["source"]))
     model_notice = copy_component(output, "model:word-lm", authorization["wordModel"]["tag"],
@@ -447,6 +457,7 @@ def collect(output):
         "format": 1,
         "scope": "Windows normal Rust dependency graphs, imported Go modules, bundled assets and runtime notices; not a symbol-level linkage inventory",
         "components": sorted(components, key=lambda item: (item["id"], item["version"])),
+        "projectLicense": authorization["project"],
         "authorizationRecordSha256": sha256(ROOT / "third_party/manifests/authorization.json"),
         "unresolved": [],
         "files": {path.relative_to(output).as_posix(): sha256(path)

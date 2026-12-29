@@ -9,4 +9,4 @@ for s in 16 22 24 32 48 64 128 256; do
 done
 ```
 
-图标名 `wowtype`：fcitx5 输入法列表、托盘和「WowType 设置」都用它。
+图标名 `wowtype`：fcitx5 输入法列表、托盘和设置窗口都用它。

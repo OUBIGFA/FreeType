@@ -127,9 +127,9 @@ key = absl::StrCat(上下文文本, 候选文本)   // 直接拼，无分隔符
 - 验证：Rust 实现和 LiteRT 的输出差 < 2e-5。`我今天很开心` = −15.28，`我今天很开薪` = −35.95。一步约 4M 次乘加，单核约 1ms。
 - `decgnr.bin`（12 层、768 维、词表 10496 的 WordPiece 模型）更大，逐键跑太重，没接。
 
-### 3.2 WowType 自己的词级语言模型 `words.lm`（`core/src/wordlm.rs`）
+### 3.2 词级语言模型 `words.lm`（`core/src/wordlm.rs`）
 
-lmcnmac.bin 导不出来（§3），所以自己从语料训练。`wowtype-lmbuild`：
+`lmcnmac.bin` 无法导出（§3）。`wowtype-lmbuild` 从语料训练词级语言模型，步骤如下。
 
 1. 繁体按 `s2t.tsv` 反查转简体；只看汉字，其余字符断开。句号、问号、叹号、分号和行首算句首（前一个词是 `<s>`）。
 2. 每段汉字用词库分词：取 ∏ P(词) 最大的切法（词频来自 lexicon.tsv，一个词最多 8 字），词库里没有的字打断搭配。

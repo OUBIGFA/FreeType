@@ -243,7 +243,7 @@ fn export(source: &Path, target: &Path, evaluation: bool) -> Result<(), String> 
     crate::store::write_atomic(target, &content).map_err(|e| format!("导出候选诊断失败：{e}"))
 }
 
-/// Same commit/step contract as WowType devlog; the fourth TSV column records replay settings.
+/// Export commit/step events with replay settings in the fourth TSV column.
 fn evaluation_cases(content: &str) -> Result<String, String> {
     let mut commits = Vec::<Value>::new();
     let mut last = HashMap::new();

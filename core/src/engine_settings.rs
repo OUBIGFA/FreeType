@@ -3,7 +3,7 @@ use super::*;
 
 impl Engine {
     /// 加载微信输入法的字级神经语言模型（`nlrgpt2_nnlm.bin`），返回字表大小。
-    /// 模型不随 WowType 分发，见 `docs/DATA.md`。
+    /// 该模型不随软件分发，见 `docs/DATA.md`。
     pub fn load_nnlm<P: AsRef<std::path::Path>>(&self, path: P) -> Result<usize> {
         let path = path.as_ref();
         let model = nnlm::Nnlm::load(path)?;

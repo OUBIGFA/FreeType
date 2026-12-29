@@ -61,10 +61,12 @@ class BuildSourceTests(unittest.TestCase):
         self.assertTrue((self.repo / "skills/local.txt").is_file())
 
     def test_untracked_build_input_is_rejected_instead_of_omitted(self):
+        self.write("LICENSE", "MIT License\n")
         self.write("windows/app/unstaged.go", "package main\n")
         result = self.capture()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("windows/app/unstaged.go", result.stderr)
+        self.assertIn("LICENSE", result.stderr)
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
 
     def test_changed_source_fails_expected_snapshot_check(self):

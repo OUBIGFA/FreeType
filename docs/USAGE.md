@@ -1,6 +1,6 @@
-# 上游用法示例
+# 历史词库的输入示例
 
-本页保留 [WowType 固定修订的示例](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/USAGE.md)。候选顺序来自该版雾凇词库，不代表 FreeType 当前默认词库或个人学习后的结果。Windows 操作见 [Windows 版说明](WINDOWS.md)。
+本页保留[引擎基线](../third_party/README.md)的示例。候选顺序来自该版雾凇词库，不代表 FreeType 当前默认词库或个人学习后的结果。Windows 操作见 [Windows 版说明](WINDOWS.md)。
 
 使用该版默认词库（雾凇拼音）时，可用 `wowtype-show` 复查以下候选：
 

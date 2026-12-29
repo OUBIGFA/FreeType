@@ -86,7 +86,7 @@ fn main() {
     }
 
     let mut report = Report::new();
-    println!("WowType 自检  (core {})", env!("CARGO_PKG_VERSION"));
+    println!("拼音引擎自检  (core {})", env!("CARGO_PKG_VERSION"));
 
     // 1. 词库（必需）
     println!("\n[词库] {lexicon}");

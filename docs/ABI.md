@@ -4,7 +4,7 @@ fcitx5 和 macOS 外壳通过这组 C 函数调用 Rust 核心。接口以 `core
 
 ## 版本
 
-- 头文件里的 `WOWTYPE_ABI_VERSION_MAJOR` / `WOWTYPE_ABI_VERSION_MINOR` 是接口版本，和 WowType 的版本号无关。
+- 头文件里的 `WOWTYPE_ABI_VERSION_MAJOR` / `WOWTYPE_ABI_VERSION_MINOR` 是接口版本，和产品版本号无关。
 - 库里的 `wowtype_abi_version()` 返回 `主版本 * 1000 + 次版本`。外壳启动时比一下主版本，不一样就别用。
 - 同一个主版本里只会：加函数、在结构体末尾加字段（带 `size` 字段的结构体）、给原来返回 NULL 的情况加结果。次版本加一。
 - 删函数、改参数或返回值的含义、改结构体已有字段：主版本加一，CHANGELOG 里写清楚。
@@ -12,7 +12,7 @@ fcitx5 和 macOS 外壳通过这组 C 函数调用 Rust 核心。接口以 `core
 
 ### 版本记录
 
-| 版本 | WowType | 变化 |
+| 版本 | 引擎版本 | 变化 |
 |---|---|---|
 | 1.0 | 0.3.11 | 第一版带版本号的接口 |
 | 1.1 | 0.3.11 | 加 `wowtype_translate_configure_local`、`wowtype_translate_local_running`（本地翻译模型） |

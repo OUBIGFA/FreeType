@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""把微信输入法自带的字级神经语言模型（nlrgpt2_nnlm.bin）放到 WowType 找得到的地方。
+"""把微信输入法自带的字级神经语言模型（nlrgpt2_nnlm.bin）放到 Linux 参考实现的数据目录。
 
-模型是腾讯的，WowType 不分发它。你本机有微信输入法的安装包或程序时，可以用这个脚本取出来：
+模型是腾讯的，本项目不分发它。你本机有微信输入法的安装包或程序时，可以用这个脚本取出来：
 
     python3 tools/install_wetype_nnlm.py WeType-3.0.0.zip
     python3 tools/install_wetype_nnlm.py /Applications/WeType.app
@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 NAME = "nlrgpt2_nnlm.bin"
-# 微信输入法 3.0.0（macOS）里的版本，WowType 按它写的读取代码
+# 微信输入法 3.0.0（macOS）里的版本，读取代码按此版本实现
 KNOWN_MD5 = {"edca685aba600497de298dd68a5d5e4d"}
 
 

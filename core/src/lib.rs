@@ -1,5 +1,5 @@
 // Modified by FreeType; compare with WowType 5656e136 for the original implementation.
-//! WowType 拼音引擎骨架。
+//! FreeType 拼音引擎。
 //!
 //! 流水线：
 //! 输入预处理 -> 音节图 -> 束搜索（词典 + 二元 LM） -> 特征/线性打分 -> 候选。

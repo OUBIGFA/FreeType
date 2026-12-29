@@ -1,4 +1,4 @@
-//! Candidate diagnostic events, adapted from WowType af506728 (Apache-2.0).
+//! Candidate diagnostic events, adapted from WowType af506728 (MIT).
 //! FreeType keeps events in memory only; the Windows service owns background persistence.
 use super::{keysym, modifier, Candidate, CandidateKind, Engine, Key, Session};
 use serde_json::{json, Value};

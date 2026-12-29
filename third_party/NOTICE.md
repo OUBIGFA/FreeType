@@ -2,11 +2,9 @@
 
 本文件随安装器安装为 `THIRD-PARTY-NOTICES.txt`。完整许可原文位于安装目录的 `third-party/`；默认词库的原有声明也保留在 `data/`。完整来源与对应源码独立保存在本地同版本 `FreeType-<版本>-Sources.tar.xz`，不占用安装器空间，也不上传为发布附件。准确本地文件名、SHA-256 和公开源码仓库见 `third-party/SOURCES.txt`。GPL、MPL 等组件的对应源码义务不因拆包而取消；公开分发前须核对固定修订源码、必要修改及生成脚本的获取方式，并在下载页给出明确说明。
 
-**程序、词库、模型和图标保留各自的许可，不将 FreeType 整包改称为一种许可证。** 本次核对以固定修订和随包材料为边界；不包含未打包的模型、私人词库或上游其他平台组件。
+**FreeType 自有代码采用 MIT 许可证，全文见安装目录的 `LICENSE`。第三方代码、词库、模型、字体和图标等保留各自的许可。** 本次核对以固定修订和随包材料为边界；不包含未打包的模型、私人词库或上游其他平台组件。
 
 ## 1. 如何核对本包
-
-候选诊断的会话事件和评测转换约定改写自 WowType contributors 的修订 `af506728714377b6c416045dc5baf06fadeb8014`，按 Apache-2.0 分发。FreeType 在 `core/src/session_trace.rs` 标明修改，增加有界内存记录，并由 Windows 服务后台写入、导出和清空；未采用上游输入线程同步写文件的方式。固定授权证据保存在仓库 `third_party/licenses/WowType-DIAGNOSTICS-README.txt`，修改后的源码进入同版本本地来源包。
 
 - `third-party/manifest.json` 列出本次构建的组件、版本、随包许可文件、独立来源包内的源码路径、逐文件 SHA-256 和已知未解决项。
 - Rust 范围为 x64 服务及 x64/x86 输入法 DLL 的普通依赖图；不把仅用于构建或测试的依赖宣称为随包运行时。
@@ -27,27 +25,22 @@
 
 英文词条、短语、音标及中文释义取自 [ECDICT](https://github.com/skywind3000/ECDICT)，固定修订 `39cfb9672c0906b63569e0453c2e6abfb9ab182a`，MIT，Copyright (c) 2025 Linwei。FreeType 过滤词缀及非字母表达、规整查询编码，并生成只读索引；未复制水杉的英文实现。
 
-拆字数据取自 [rime-radical-pinyin](https://github.com/mirtlecn/rime-radical-pinyin)，固定修订 `87e73d7182916f3db9dbc0b6a4d18a78a775b298`，GPL-3.0，©2026 Mirtle。上游同时声明聚合了 chaizi（CC-BY-3.0）、CHISE ids（GPL-2.0-or-later）和 yi-bai/ids（MIT）；独立来源包保留完整上游源码归档及其中的署名，安装器保留许可与署名。转换后的拆字索引作为独立数据按 GPL-3.0 分发，不把其许可改成程序的 Apache-2.0。
+拆字数据取自 [rime-radical-pinyin](https://github.com/mirtlecn/rime-radical-pinyin)，固定修订 `87e73d7182916f3db9dbc0b6a4d18a78a775b298`，GPL-3.0，©2026 Mirtle。上游同时声明聚合了 chaizi（CC-BY-3.0）、CHISE ids（GPL-2.0-or-later）和 yi-bai/ids（MIT）；独立来源包保留完整上游源码归档及其中的署名，安装器保留许可与署名。转换后的拆字索引作为独立数据按 GPL-3.0 分发。
 
 规范读音取自 [pinyin-data](https://github.com/mozillazg/pinyin-data)，固定修订 `fe29ad32bdf352b31a02b9936e537f575432e9a6`，MIT，Copyright (c) 2016 mozillazg。第二读音优先使用现代词典共同收录的数据，缺少读音时留空；原始数据说明与署名一起保留。
 
 来源和 SHA-256 见 `third_party/manifests/input-tools.json`。安装包的 `third-party/data/` 包含各自许可证；原始输入及 FreeType 转换脚本放入同版本独立来源包；完整生成输入留在可下载的固定修订，不以少量演示词表替代。查询与拼写建议在本地执行。
 
-### WowType
+### WowType 代码
 
-来源：`https://github.com/Gloridust/WowType`，固定修订 `5656e136e9f5fc32837c87bc1a2242ec159a32d7`。
+来源为 Gloridust 和 WowType contributors 维护的 `https://github.com/Gloridust/WowType`。原代码提供 `MIT OR Apache-2.0` 双许可，FreeType 选择 MIT。原授权和署名保留。数据和模型的许可另列。
 
-FreeType 复用其 Rust 引擎、C ABI 和行为测试，并增加 Windows 服务、TSF 输入法和设置程序。原有内部 crate 名与 `wowtype_` ABI 前缀为保持上游兼容而保留。
+- 引擎、C 接口、行为测试和转换工具基于 `5656e136e9f5fc32837c87bc1a2242ec159a32d7`，已为 Windows 调整。原 README 和 Cargo 声明均提供上述选择。
+- 字级模型推理基于 `a757e8f4ac0cd07908de5692e7d489353db1c4a4`。排序、按读音学习、简拼、英文、小鹤 `ng`、数字标点重打、WTNN v2 和查询缓存等改动取自 `5e9eb28f0a1129503b1f97c4e7f5dbf5e9798c7b`，保留了 FreeType 的输入边界和文件校验。
+- 候选诊断改写自 `af506728714377b6c416045dc5baf06fadeb8014` 的会话事件和评测转换约定。FreeType 增加有界内存记录，由 Windows 服务在后台写入、导出和清空。
+- 输入统计移植自 `bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5` 的 `settings/wowtype-config`。FreeType 将指标计算、键盘热度、趋势与分类视图适配至 mygo、Windows 扫描码和现有日统计数据。修改说明见 `WowType-KEYBOARD-NOTICE.txt`。
 
-2026-11-14 复核固定修订的 README，原文明确“代码按 MIT 或 Apache-2.0 双许可证发布，任选其一。”同修订 `core/Cargo.toml` 声明 `MIT OR Apache-2.0`。根目录没有 LICENSE 文件，不等于缺少公开授权。
-
-本次分发选择上游允许的 Apache-2.0 选项。`third-party/engine/wowtype-core@<修订>/` 提供标准许可全文、上游完整 README 和 Cargo 声明；来源、Git blob 和 SHA-256 见源码仓库的 `third_party/manifests/authorization.json`。保留原有双许可声明，不代上游编造版权人或授权年份。
-
-本次 Windows 构建所用的已修改上游引擎与转换源码带有明确修改标识，具体差异可与该固定修订比较。原有署名、许可及归属声明保留；Apache-2.0 不授予上游商标权。默认词库、模型、OpenCC 和 Unicode 数据的独立许可不由这项代码授权代替。
-
-输入统计另外直接移植 WowType 修订 `bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5` 的 `settings/wowtype-config`：指标计算、六项概览、六行实体键盘、相对热度、趋势、类型与候选分类页面。FreeType 改用 Go/mygo 原生控件和图表、Windows 扫描码及现有日统计数据；保留今日时段、年度记录和明细，不展示尚未采集的模式与方案分布。该修订同样提供 MIT 或 Apache-2.0，选择 Apache-2.0；`third-party/ui/wowtype-keyboard@<修订>/` 保留许可全文、原始 README 和修改声明；未修改源码节选放入独立来源包。
-
-2026-12-18 另外择要移植 WowType `pre-release` 修订 `5e9eb28f0a1129503b1f97c4e7f5dbf5e9798c7b` 的核心排序、多音字读音隔离学习、简拼尾声母与元音首字、大写英文排序、小鹤 `ng`、数字标点退格重打、WTNN v2 半精度 NNLM 与查询缓存改进（`MIT OR Apache-2.0`，选择 Apache-2.0），并保留 FreeType 既有输入边界与文件校验；其余 Windows 交互项（WebDAV `MKCOL` 409 探测、TSF 无界面候选竞态修复、左右 Shift/Ctrl 选词、卸载默认保留数据、失焦清除未选词拼音、词库多选导入、候选字号上限 72 与首候选颜色）均独立实现，未复制任何 GPL-3.0 代码或数据。
+安装目录 `third-party/engine/` 和 `third-party/ui/` 下的对应组件目录保留 MIT 全文与署名。原始授权证据见仓库及同版本来源包内的 `third_party/licenses/`，修订和校验值见 `third_party/manifests/authorization.json` 与 `upstreams.json`。
 
 ### Rust 与 Go 模块
 
@@ -121,7 +114,9 @@ FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://
 
 ### 笔画筛选码表（rime-stroke）
 
-候选窗上屏前笔画筛选使用的五笔画码表 `core/data/stroke.dict.yaml` 原样取自 [rime/rime-stroke](https://github.com/rime/rime-stroke) 固定修订 `1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48`，采用 LGPL-3.0 许可。构建时由 `core/build.rs` 生成只读笔画查询索引编入引擎。完整许可原文随包位于 `third-party/data/rime-stroke@1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48/rime-stroke-LICENSE.txt`，原始码表与生成脚本保留在同版本独立来源包。
+候选窗上屏前笔画筛选使用的五笔画码表 `core/data/stroke.dict.yaml` 原样取自 [rime/rime-stroke](https://github.com/rime/rime-stroke) 固定修订 `1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48`，采用 LGPL-3.0 许可。构建时由 `core/build.rs` 生成只读笔画查询索引编入引擎。安装目录 `third-party/data/rime-stroke@1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48/` 同时提供 LGPL v3（`rime-stroke-LICENSE.txt`）和 GPL v3（`radical-LICENSE.txt`）全文。
+
+可从 `https://github.com/OUBIGFA/FreeType` 获取对应版本的完整源码、码表和构建脚本。要使用修改后的码表，请按 `docs/WINDOWS.md` 准备构建环境，修改 `core/data/stroke.dict.yaml`，再运行 `powershell -File windows/build.ps1` 重建。可按 LGPL v3 第 4 条替换该码表、重新构建，并为调试这些修改而进行逆向工程。
 
 ### 可选离线语音输入（sherpa-onnx）
 

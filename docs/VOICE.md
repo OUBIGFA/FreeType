@@ -1,6 +1,6 @@
 # 语音输入设计（Linux）
 
-本页保留 [WowType 固定修订的 Linux 语音设计](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/VOICE.md)供移植对照。Windows 版的实现另见 [Windows 版说明的「语音输入」](WINDOWS.md#语音输入)；下文目标和验证记录不构成 Windows 功能承诺。
+本页保留 [Linux 参考实现](../third_party/README.md)的语音设计。Windows 版的实现另见 [Windows 版说明的「语音输入」](WINDOWS.md#语音输入)；下文目标和验证记录不构成 Windows 功能承诺。
 
 目标：在 Ubuntu 上提供与微信输入法一致的语音输入体验——按住说话、点按说话、
 边说边上屏、多渠道候选——并与拼音输入共用同一个候选面板。
@@ -58,7 +58,7 @@ Wayland 下"抢一个键"本质上不被允许（安全模型），所以要么�
 
 `voice/src/wtlocal/` 直接加载微信输入法的离线模型包并自己推理，**不需要官方程序**，
 全平台可用（无系统依赖）。模型约 100MB，从腾讯 CDN 下载并校验大小和 MD5，**由用户在设置里明确下载**
-（`WowType 设置 → 语音 → 下载`，或 `wowtype-config --install-voice-model`），输入法插件自己从不下载。
+（`设置 → 语音 → 下载`，或 `wowtype-config --install-voice-model`），输入法插件自己从不下载。
 下载、校验、解包在 `settings/wowtype-config`（Python 标准库 `zipfile`，不用系统 `unzip`）；地址、大小、MD5 和
 `voice/src/wtlocal/pack.rs` 一致，`voice` 里有个测试核对这三个值。
 
@@ -92,7 +92,7 @@ wowtype-asr --download 音频.wav        # 或直接转写一个 WAV（16kHz 单
 
 ## 4. 与 fcitx5 的集成（已落地）
 
-插件在 WowType 是当前输入法时接住语音热键（默认右 Alt）。热键和开关在设置界面的「语音」页改，
+选中此输入法后，插件接收语音热键（默认右 Alt）。热键和开关在设置界面的「语音」页改，
 存在 `~/.config/fcitx5/conf/wowtype.conf` 的 `VoiceKey`、`Voice`；调试时 `WOWTYPE_VOICE_KEY` 优先，`none` 关掉。
 Wayland 下这是唯一不需要额外权限的做法：键本来就送到输入法。
 
@@ -100,12 +100,12 @@ Wayland 下这是唯一不需要额外权限的做法：键本来就送到输入
 |---|---|---|
 | C 接口 | `core/src/voice_ffi.rs`、`core/include/wowtype_core.h` | `wowtype_voice_new/key_down/key_up/poll/text/cancel`；都不阻塞 |
 | 工作线程 | 同上 | 每次说话一个线程：cpal 开默认输入设备 → 分帧 + VAD → 喂 wtlocal 出中间结果 → 结束时整段定稿 |
-| 模型线程 | 同上 | 第一次按热键时把模型读进内存，只做一次；还没读完时音频先攒着。不下载：模型不在磁盘上时不开麦克风，`poll` 返回出错，文字是「没有语音模型，请在「WowType 设置 → 语音」里下载」，`model_state` 返回 `MODEL_MISSING` |
+| 模型线程 | 同上 | 第一次按热键时把模型读进内存，只做一次；还没读完时音频先攒着。不下载：模型不在磁盘上时不开麦克风，`poll` 返回出错，文字是「没有语音模型，请在「设置 → 语音」里下载」，`model_state` 返回 `MODEL_MISSING` |
 | 插件 | `fcitx5-addon/src/wowtype_engine.cpp` | 热键按下/松开都吃掉（免得应用把单按 Alt 当成打开菜单）；50ms 定时轮询；编辑区显示中间结果，前面是麦克风图标和跟着音量动的波形（不写说明文字，免得和识别出的字混在一起）；结果用 `commitString` 上屏 |
 
 ### 语音浮条（GNOME）
 
-fcitx5 的候选框只能显示文字，画不出宣传片里那条带动画的语音条，所以在 GNOME 上由 WowType 的 GNOME 扩展
+fcitx5 的候选框只能显示文字，画不出宣传片里那条带动画的语音条，所以在 GNOME 上由配套的 GNOME 扩展
 （`themes/gnome-shell/wowtype-theme@gloridust.github.io/voice.js`，和绿色主题是同一个扩展）来画：
 
 - 扩展启用后在会话总线上注册 `io.github.gloridust.WowType.VoiceOverlay`；插件用自己的一条会话总线连接盯着这个名字
@@ -118,7 +118,7 @@ fcitx5 的候选框只能显示文字，画不出宣传片里那条带动画的�
   （高度 = 真实音量 × 一道从左往右走的起伏，照宣传片的公式）；弹出时上浮 + 从 0.94 放大，收起时 0.25 秒淡出下沉。
   浮条左边对着开始说话时的光标，字多了光标往右走才跟着挪。
 - 光标：按下语音键后 0.2 秒内，光标右边长出 5 根绿色竖条（中间最高，两边 0.8、0.55）跟着音量跳，松开 0.2 秒收回。
-  光标本身是应用画的，WowType 改不了，所以这 5 根竖条是画在窗口上面的。
+  光标本身是应用画的，输入法无法修改，所以这 5 根竖条是画在窗口上面的。
 - 编辑区里识别到一半的字仍由应用画（下划线），宣传片里「旧字上飘、新字落下」的改字动画做不到。
 - 扩展没在跑（其他桌面、关了绿色主题、没重新登录）或 `WOWTYPE_VOICE_OVERLAY=0`：回到候选框里的文字提示。
 - 插件 1.5 秒没发信号（fcitx5 退出了），扩展自己收起浮条。

@@ -1,5 +1,5 @@
 // Native port of WowType's overview, keyboard/trend/kind/rank tabs at
-// bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5, distributed under Apache-2.0.
+// bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5, distributed under MIT.
 // Use mygo's standard grid, progress and chart controls in place of GTK/Cairo.
 package main
 

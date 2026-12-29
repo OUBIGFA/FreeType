@@ -1,10 +1,15 @@
 {
   "format": 1,
-  "reviewedOn": "2026-11-14",
+  "reviewedOn": "2026-12-29",
+  "project": {
+    "license": "MIT",
+    "file": "LICENSE",
+    "sha256": "4de02a7f4de3c46655c2d13fcf6a7b13d61f7340611d45b9c778c00c2c66289e"
+  },
   "wowtype": {
     "revision": "5656e136e9f5fc32837c87bc1a2242ec159a32d7",
     "licenseExpression": "MIT OR Apache-2.0",
-    "distributionLicense": "Apache-2.0",
+    "distributionLicense": "MIT",
     "declaration": "代码按 MIT 或 Apache-2.0 双许可证发布，任选其一。",
     "scope": "Upstream code; dictionary, model, OpenCC and Unicode data retain their separate licenses",
     "readme": {
@@ -19,7 +24,19 @@
       "gitBlob": "e88171ee95ec2130b3060ba7c89a90ab2b4cd760",
       "sha256": "73d82f9a7293cccc52f9f550fa2b06cf202dc71c9a114a01d67aadd97404874d"
     },
-    "licenseText": "third_party/licenses/Apache-2.0-LICENSE.txt"
+    "licenseText": "third_party/licenses/WowType-MIT-LICENSE.txt",
+    "licenseSha256": "d60730d0293ab4c550986653cd223d33a12d8dd678dd956f516a9ef6d154031b"
+  },
+  "wowtypeDiagnostics": {
+    "revision": "af506728714377b6c416045dc5baf06fadeb8014",
+    "licenseExpression": "MIT OR Apache-2.0",
+    "distributionLicense": "MIT",
+    "declaration": "代码按 MIT 或 Apache-2.0 双许可证发布，任选其一。",
+    "readme": {
+      "file": "third_party/licenses/WowType-DIAGNOSTICS-README.txt",
+      "source": "https://github.com/Gloridust/WowType/blob/af506728714377b6c416045dc5baf06fadeb8014/README.md",
+      "sha256": "eced355257e655b83142c679139d15f2cf0328a5c7342bec467163203b073948"
+    }
   },
   "wordModel": {
     "tag": "lm-2026.11.09",
@@ -43,7 +60,7 @@
   "wowtypeKeyboard": {
     "revision": "bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5",
     "licenseExpression": "MIT OR Apache-2.0",
-    "distributionLicense": "Apache-2.0",
+    "distributionLicense": "MIT",
     "declaration": "代码按 MIT 或 Apache-2.0 双许可证发布，任选其一。",
     "readme": {
       "file": "third_party/licenses/WowType-STATS-README.txt",
@@ -52,7 +69,7 @@
     },
     "source": {
       "file": "third_party/sources/wowtype-keyboard.py.txt",
-      "sha256": "6af695065ef3b79eefc450d0ea03a6b00d6a1a001aa75ea0b52e81d54ce20c23",
+      "sha256": "d5753ecddd51a0bc11863e312397fb233a5c5466f344890808e1845800bdd792",
       "upstreamFile": "settings/wowtype-config",
       "upstreamFileSha256": "128e8e95c849cc9aaecfd92fe129efddbbf46599a96b0a961edf9463bb83a386"
     }

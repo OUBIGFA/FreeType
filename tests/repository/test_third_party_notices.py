@@ -105,6 +105,8 @@ class ThirdPartyNoticeTests(unittest.TestCase):
         archive = self.directory / "source.zip"
         self.collector.archive_default_sources(archive, sources, [self.source], model)
         with zipfile.ZipFile(archive) as contents:
+            for name in ("LICENSE", "third_party/licenses/WowType-MIT-LICENSE.txt"):
+                self.assertEqual(contents.read(name), (ROOT / name).read_bytes())
             self.assertIn("primary/dicts/base.dict.yaml", contents.namelist())
             self.assertIn("primary/dicts/extra.dict.yaml", contents.namelist())
             self.assertIn("primary/dicts/english.dict.yaml", contents.namelist())
@@ -114,7 +116,10 @@ class ThirdPartyNoticeTests(unittest.TestCase):
     def test_upstream_permission_is_verified_from_the_pinned_declaration(self):
         self.assertTrue(hasattr(self.collector, "check_authorization"), "Authorization verification is missing")
         record = self.collector.check_authorization(ROOT)
-        self.assertEqual(record["wowtype"]["distributionLicense"], "Apache-2.0")
+        self.assertEqual(record["project"]["license"], "MIT")
+        for key in ("wowtype", "wowtypeKeyboard", "wowtypeDiagnostics"):
+            self.assertEqual(record[key]["licenseExpression"], "MIT OR Apache-2.0")
+            self.assertEqual(record[key]["distributionLicense"], "MIT")
         self.assertEqual(record["wowtype"]["revision"], "5656e136e9f5fc32837c87bc1a2242ec159a32d7")
 
     def test_unicode_authorization_matches_tracked_source(self):
@@ -124,14 +129,26 @@ class ThirdPartyNoticeTests(unittest.TestCase):
 
     def test_changed_authorization_evidence_is_rejected(self):
         self.assertTrue(hasattr(self.collector, "check_authorization"), "Authorization verification is missing")
-        for name in ["third_party/manifests/authorization.json", "third_party/manifests/default-data.json",
-                     "third_party/licenses/WowType-README.txt", "third_party/licenses/WowType-Cargo.toml.txt",
-                     "third_party/licenses/WowType-MODEL-NOTICE.txt", "core/src/emoji/cldr.tsv"]:
+        record = self.collector.check_authorization(ROOT)
+        inputs = ["third_party/manifests/authorization.json", "third_party/manifests/default-data.json",
+                  record["project"]["file"], record["wowtype"]["licenseText"], record["wowtype"]["package"]["file"],
+                  record["wowtypeKeyboard"]["source"]["file"], record["wordModel"]["notice"]["file"],
+                  record["unicode"]["source"]]
+        inputs.extend(record[key]["readme"]["file"] for key in ("wowtype", "wowtypeKeyboard", "wowtypeDiagnostics"))
+        for name in inputs:
             destination = self.source / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
-        (self.source / "third_party/licenses/WowType-README.txt").write_text("All rights reserved", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "authorization|evidence|授权"):
+        self.collector.check_authorization(self.source)
+        for name in inputs[2:]:
+            with self.subTest(file=name):
+                (self.source / name).write_text("All rights reserved", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "evidence|changed"):
+                    self.collector.check_authorization(self.source)
+                shutil.copyfile(ROOT / name, self.source / name)
+        record["wowtypeKeyboard"]["distributionLicense"] = "Apache-2.0"
+        (self.source / inputs[0]).write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "MIT distribution"):
             self.collector.check_authorization(self.source)
 
     def test_default_sources_keep_data_headers_and_exclude_upstream_programs(self):

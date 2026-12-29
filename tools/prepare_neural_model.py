@@ -1,4 +1,4 @@
-"""Fetch and verify the exact WowType neural model shipped on Windows."""
+"""Fetch and verify the pinned neural model shipped on Windows."""
 
 import argparse
 import hashlib

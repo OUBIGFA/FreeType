@@ -527,9 +527,9 @@ impl Translator {
         if !inner.config.is_ready() {
             inner.job.state = JobState::Error;
             inner.job.error = if inner.config.local.is_some() {
-                "还没下载本地翻译模型（WowType 设置 → 翻译）".to_string()
+                "还没下载本地翻译模型（设置 → 翻译）".to_string()
             } else {
-                "还没配置翻译服务（WowType 设置 → 翻译）".to_string()
+                "还没配置翻译服务（设置 → 翻译）".to_string()
             };
             return;
         }

@@ -1,8 +1,8 @@
 # Linux 安装与更新
 
-本页保留 [WowType 的 Linux 安装说明](https://github.com/Gloridust/WowType/blob/5656e136e9f5fc32837c87bc1a2242ec159a32d7/docs/INSTALL.md)供移植对照。FreeType 不提供 Linux 安装包。Windows 安装与构建见 [Windows 版说明](WINDOWS.md)。以下发行版和 CI 状态属于该上游修订。
+本页保留 [Linux 参考实现](../third_party/README.md)的安装说明。FreeType 不提供 Linux 安装包。Windows 安装与构建见 [Windows 版说明](WINDOWS.md)。以下发行版和 CI 状态属于该上游修订。
 
-WowType 是 Fcitx 5 的输入法插件。安装时需要让插件、Fcitx 5 和系统动态库使用兼容的版本；
+Linux 参考实现是 Fcitx 5 插件。安装时需要让插件、Fcitx 5 和系统动态库使用兼容的版本；
 安装包因此按发行版构建。源码构建会使用本机的 Fcitx 5 开发文件。
 
 最低要求：Fcitx 5.1、C++20 编译器、CMake 3.16。构建使用当前稳定版 Rust 和仓库的 `Cargo.lock`。
@@ -287,10 +287,10 @@ CI 在 nixos-unstable（x86_64、aarch64）和当前稳定版 nixos-26.05（x86_
 
 ### 单按 Shift 在 NixOS 上
 
-fcitx5 默认用左 Shift「临时切换输入法」，它先拿到这一下，WowType 收不到。设置界面的「Shift 只给 WowType 用」
+fcitx5 默认用左 Shift「临时切换输入法」，它先拿到这一下，插件收不到。设置界面的「Shift 只给 WowType 用」
 是让正在跑的 fcitx5 改掉这个快捷键，再由 fcitx5 存进 `~/.config/fcitx5/config`。
 用 Home Manager 的 `i18n.inputMethod.fcitx5.settings` 时，整个 `~/.config/fcitx5` 是指向 `/nix/store` 的只读目录，
-fcitx5 存不进去，重新登录后左 Shift 又被拿走（设置界面会提示「只在这次有效」）；WowType 自己的设置也存不了，
+fcitx5 存不进去，重新登录后左 Shift 又被拿走（设置界面会提示「只在这次有效」）；插件的设置也存不了，
 要写在 `settings.addons.wowtype.globalSection` 里。这种情况把快捷键写进 Nix 配置：
 
 ```nix

@@ -52,7 +52,7 @@ The candidate window has four built-in selected-candidate styles and supports cu
 - **It learns your choices.** Your selected words and word pairs affect the candidate order.
 - **It handles typing mistakes.** It can find the right word when nearby keys are pressed or two keys are reversed.
 - **It includes open dictionaries.** Baishuang is the main dictionary, supplemented by Wanxiang and project hotwords for everyday language, online terms, and specialist vocabulary.
-- **It moves your dictionaries with you.** It can import dictionaries and phrases from Shuishan, Sogou, Rime, and WowType.
+- **It moves your dictionaries with you.** Import dictionaries and phrases from Shuishan, Sogou, Rime, and other sources. You can also import text files with tab-separated pinyin, words, and frequencies.
 - **It gives you input choices.** Use full pinyin, seven double-pinyin schemes, fuzzy pinyin, and several page keys.
 - **It makes mixed text easier.** Use Chinese punctuation, paired punctuation, and spaces between Chinese and Latin text.
 - **It keeps useful tools close.** Use quick phrases, symbols, emoji, date and time, and a calculator while you type.
@@ -117,10 +117,8 @@ Open **FreeType Settings → Dictionaries** and select the dictionary file. Free
 - [Settings, backup, and restore](docs/WINDOWS.md#一键备份和恢复全部设置)
 - [Input method documentation](docs/README.en.md)
 
-FreeType is based on [WowType](https://github.com/Gloridust/WowType). The Windows settings window and tray program use [mygo](https://github.com/egoist/mygo).
-
 ## License
 
-FreeType selects [Apache-2.0](third_party/licenses/Apache-2.0-LICENSE.txt) for this code distribution. WowType's original `MIT OR Apache-2.0` dual license is preserved. See [third-party sources and licenses](third_party/README.md) for the authorization record.
+FreeType's own code is available under the [MIT License](LICENSE).
 
-Dictionaries, language models, icons, and other third-party components keep their own licenses; bundling them does not relicense them under Apache-2.0. See the [third-party notices](third_party/NOTICE.md) for license texts, attribution, and corresponding source.
+Third-party code, dictionaries, models, fonts, and icons retain their respective licenses. See the [third-party notices](third_party/NOTICE.md) for license texts, credits, and source code.

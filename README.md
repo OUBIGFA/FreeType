@@ -53,7 +53,7 @@ FreeType 是一个本地中文输入法。输入引擎、词库和学习记录�
 - **越用越顺手**：它会根据你的选词和常用词搭配调整候选顺序。
 - **打错也能继续**：按错相邻键、两个键顺序反了，也能找到正确候选。
 - **内置开源词库**：白霜主词库、万象补充和项目热词，覆盖日常用词、网络用语和专业词。
-- **词库容易迁移**：可以导入水杉、搜狗、Rime、WowType 等格式的词库和短语。
+- **词库容易迁移**：可以导入水杉、搜狗、Rime 等格式的词库和短语，也支持用制表符分隔拼音、词语和词频的文本词库。
 - **输入方式灵活**：支持全拼、七种双拼方案、模糊音和多种翻页键。
 - **中文排版更自然**：支持中文标点、成对标点和中英文自动加空格。
 - **常用内容随时可用**：快捷短语、符号、emoji、日期时间和计算器都可以在输入时使用。
@@ -118,10 +118,8 @@ FreeType 支持 Windows 10/11 x64。
 - [设置、备份与恢复](docs/WINDOWS.md#一键备份和恢复全部设置)
 - [输入法技术文档](docs/README.md)
 
-FreeType 基于 [WowType](https://github.com/Gloridust/WowType)。Windows 设置窗口和托盘程序使用 [mygo](https://github.com/egoist/mygo)。
-
 ## 开源协议
 
-FreeType 本次代码分发选择 [Apache-2.0](third_party/licenses/Apache-2.0-LICENSE.txt)。WowType 上游原始代码的 `MIT OR Apache-2.0` 双许可保持不变，授权依据见 [第三方来源与许可](third_party/README.md)。
+FreeType 自有代码采用 [MIT 许可证](LICENSE)。
 
-词库、语言模型、图标及其他第三方组件保留各自的许可，不因同包分发而统一改为 Apache-2.0。原文、署名及源码提供方式见 [第三方声明](third_party/NOTICE.md)。
+第三方代码、词库、模型、字体和图标等保留各自的许可。原文、署名和源码获取方式见[第三方声明](third_party/NOTICE.md)。

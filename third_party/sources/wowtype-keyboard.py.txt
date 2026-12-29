@@ -1,6 +1,6 @@
 # Unmodified statistics excerpts from WowType settings/wowtype-config
 # Revision: bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5
-# Distribution license: Apache-2.0 (upstream also offers MIT)
+# Distribution license: MIT (upstream also offers Apache-2.0)
 
 STATS_UNIT = 36
 STATS_PRIVACY = ("打开以后只在本机按天记计数：上屏的字数和各类字符数、活跃时长、每个键按了几次、"
