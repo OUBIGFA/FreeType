@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 var voiceAiProviderChoices = []choice{
@@ -477,7 +477,7 @@ func (s *settings) voiceVocabularySection(c *ui.Context) {
 							}
 						})
 					} else {
-						ui.List(c, nil, len(shown), func(k int) {
+						ui.List(c, len(shown), func(k int) {
 							i := shown[k]
 							entry := s.voiceVocab.Terms[i]
 							desc := "标准拼写"
@@ -554,7 +554,7 @@ func (s *settings) voiceVocabularySection(c *ui.Context) {
 							}
 						})
 					} else {
-						ui.List(c, nil, len(shown), func(k int) {
+						ui.List(c, len(shown), func(k int) {
 							i := shown[k]
 							rule := s.voiceVocab.Rules[i]
 							kind := "字面"
@@ -733,7 +733,7 @@ func (s *settings) voiceAiSection(c *ui.Context) {
 								}
 							})
 						} else {
-							ui.List(c, nil, len(shown), func(k int) {
+							ui.List(c, len(shown), func(k int) {
 								entry := shown[k]
 								revealed, isRevealed := s.revealedAiKeys[entry.ID]
 								ui.Column(c).FillWidth().Children(func() {
@@ -946,7 +946,7 @@ func (s *settings) voiceAiSection(c *ui.Context) {
 								}
 							})
 						} else {
-							ui.List(c, nil, len(shown), func(k int) {
+							ui.List(c, len(shown), func(k int) {
 								i := shown[k]
 								rule := s.config.VoiceAiAppRules[i]
 								desc := nameOf(voiceAiAppPresetChoices, rule.Preset)

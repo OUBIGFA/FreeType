@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 var presetModes = []choice{{"english", "英文"}, {"chinese", "中文"}}
@@ -114,7 +114,7 @@ func (s *settings) vimSection(c *ui.Context) {
 					return
 				}
 				remove := -1
-				ui.List(c, nil, len(shown), func(k int) {
+				ui.List(c, len(shown), func(k int) {
 					i := shown[k]
 					app := s.config.VimModeApps[i]
 					ui.Column(c).FillWidth().Children(func() {
@@ -347,7 +347,7 @@ func (s *settings) appPresetSection(c *ui.Context) {
 					remove := -1
 					change := -1
 					changeMode := ""
-					ui.List(c, nil, len(shown), func(k int) {
+					ui.List(c, len(shown), func(k int) {
 						i := shown[k]
 						rule := s.config.AppPresetRules[i]
 						mode := rule.Mode

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // 页面：ID、侧边栏名字、图标。
@@ -122,7 +122,7 @@ func (s *settings) body(c *ui.Context, p palette) {
 		if strings.TrimSpace(s.settingQuery) != "" {
 			contentKey, scroll = "search", &s.searchScroll
 		}
-		ui.Scroll(c).Key(contentKey).TrackScroll(scroll).Grow(1).FillHeight().Padding(space2, space10, space12, space10).Children(func() {
+		ui.Scroll(c.Key(contentKey)).TrackScroll(scroll).Grow(1).FillHeight().Padding(space2, space10, space12, space10).Children(func() {
 			// 宽度不变，窗口宽了左右留出一样的空
 			ui.Column(c).MaxWidth(860).FillWidth().Margin(0, ui.Auto).Gap(space2).Children(func() {
 				if strings.TrimSpace(s.settingQuery) != "" {
@@ -682,7 +682,8 @@ func (s *settings) candidatesPage(c *ui.Context) {
 		s.settingRow(c, "candidates/预编辑字号", func() {
 			size := float64(s.config.PreeditSize)
 			if size == 0 {
-				size = float64(s.config.FontSize) * 0.78
+				// Match the integer control without turning automatic sizing into a saved override.
+				size = min(36, max(10, math.Round(float64(s.config.FontSize)*0.78)))
 			}
 			if settingNumber(c, &size, 10, 36, 1).Width(120).Label("预编辑字号").Changed() {
 				s.config.PreeditSize = int(size)
@@ -969,7 +970,7 @@ func (s *settings) candidatePreview(c *ui.Context) {
 				}
 				renderPreview := func() {
 					ui.ScrollHorizontal(c).MinWidth(0).Shrink(1).Padding(2, 2, scrollGutter, 2).Children(func() {
-						ui.Column(c).Gap(6).MaxWidthPercent(100).Children(func() {
+						ui.Column(c).Gap(6).Shrink(0).Children(func() {
 							if s.config.SentenceEditor && s.config.SentenceEditorPosition == "above" {
 								s.sentencePreview(c, family, face.Weight, size, ct)
 							}
@@ -1471,7 +1472,7 @@ func (s *settings) dictsPage(c *ui.Context) {
 					})
 					return
 				}
-				ui.List(c, nil, len(shown), func(k int) {
+				ui.List(c, len(shown), func(k int) {
 					d := shown[k]
 					name := d.Name
 					desc := strings.TrimSpace(d.Description)
@@ -1656,7 +1657,7 @@ func (s *settings) phrasesPage(c *ui.Context) {
 			insetDivider(c)
 			remove := -1
 			// 最多显示 12 行，多出来的在列表里滚动
-			ui.List(c, nil, len(shown), func(k int) {
+			ui.List(c, len(shown), func(k int) {
 				i := shown[k]
 				ph := s.phrases[i]
 				selectedKey := phraseSelectionKey(ph)
@@ -1870,7 +1871,7 @@ func (s *settings) learnedPage(c *ui.Context) {
 				onDelete: func() { s.confirmWordBatch = true },
 			})
 			insetDivider(c)
-			ui.List(c, nil, len(words), func(i int) {
+			ui.List(c, len(words), func(i int) {
 				w := words[i]
 				checked := s.selectedWords[w.Word]
 				ui.Column(c).FillWidth().Children(func() {

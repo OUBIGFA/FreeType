@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func testBrandPNG(t *testing.T, fill color.RGBA) []byte {

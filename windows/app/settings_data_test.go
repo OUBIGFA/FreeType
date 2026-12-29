@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func TestRemoveLastQuickPhraseSendsAnEmptyProtocolArray(t *testing.T) {
@@ -44,6 +44,9 @@ func TestDictionaryImportShowsReport(t *testing.T) {
 func TestPhrasesAddValidateAndRemove(t *testing.T) {
 	s, b := newTestSettings()
 	tt := open(t, s, "快捷短语")
+	if !tt.HasText("同一编码有多条时，权重大的在前") {
+		t.Error("权重输入框下方缺少说明")
+	}
 	if !tt.HasText("北京市 ↵") {
 		t.Fatalf("多行短语应显示第一行：%q", tt.Texts())
 	}
@@ -52,8 +55,17 @@ func TestPhrasesAddValidateAndRemove(t *testing.T) {
 	if s.formError == "" {
 		t.Fatal("编码带数字应报错")
 	}
+	tt.Frame()
+	message := s.formError
+	if !tt.HasText(message) {
+		t.Error("短语输入框下方缺少错误提示")
+	}
 	s.newCode, s.newText, s.newWeight = "QM", "签名", "20"
 	s.addPhrase()
+	tt.Frame()
+	if tt.HasText(message) {
+		t.Error("正确保存后仍显示上次的错误")
+	}
 	if len(b.phrases) != 2 || b.phrases[1].Code != "qm" || b.phrases[1].Weight != 20 {
 		t.Fatalf("没有加上：%+v", b.phrases)
 	}

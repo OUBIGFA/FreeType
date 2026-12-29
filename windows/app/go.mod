@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/creativeprojects/go-selfupdate v1.7.1
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.17.0.20261228144302-028a9f13ef2a
 	github.com/google/go-github/v93 v93.0.0
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0
@@ -21,17 +21,17 @@ require (
 	github.com/go-fed/httpsig v1.1.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/hashicorp/go-retryablehttp v0.7.8 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
-	github.com/klauspost/compress v1.20.4 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/tphakala/go-mp3 v0.4.0 // indirect
+	github.com/tphakala/simd v1.16.0 // indirect
 	github.com/ulikunitz/xz v0.5.17 // indirect
 	gitlab.com/gitlab-org/api/client-go v1.46.0 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect

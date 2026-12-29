@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 type CandidateOption struct {
@@ -87,7 +87,7 @@ func (s *settings) candidateOptionsControls(c *ui.Context, kind string) bool {
 					if kind == "symbol" {
 						width = max(candidateSymbolOptionWidth, textSize(c, candidateSymbolOptionWidth))
 					}
-					ui.Row(c).Key(option.ID).Width(width).MaxWidthPercent(100).Gap(space2).AlignItems(ui.Start).Children(func() {
+					ui.Row(c.Key(option.ID)).Width(width).MaxWidthPercent(100).Gap(space2).AlignItems(ui.Start).Children(func() {
 						if checkbox(c, &enabled, "").Label("候选 " + group + " " + option.Text).Changed() {
 							s.setCandidateOption(option.ID, enabled)
 							changed = true

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // NativeView is shared by the floating window and the settings preview. Its
@@ -16,7 +16,7 @@ import (
 type NativeView struct {
 	Scene                             *NativeScene
 	Preview                           bool
-	OnDrag, OnRightClick              func()
+	OnDrag                            func()
 	OnFrame                           func()
 	OnState                           func(string)
 	dataDir                           string
@@ -201,9 +201,6 @@ func (v *NativeView) View(c *ui.Context) ui.Element {
 			v.Scene.motionAt = v.Scene.at(c.Now())
 			v.Scene.busy = true
 		}
-	}
-	if root.RightClicked() && !v.Preview && v.OnRightClick != nil {
-		v.OnRightClick()
 	}
 	return root
 }

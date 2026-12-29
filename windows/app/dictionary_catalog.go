@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"slices"
 	"strings"
 )
@@ -272,7 +272,7 @@ func (s *settings) dictionaryBrowser(c *ui.Context) {
 						})
 						return
 					}
-					ui.List(c, nil, len(page.Entries), func(i int) {
+					ui.List(c, len(page.Entries), func(i int) {
 						entry := page.Entries[i]
 						key := dictionaryEntryKey(entry)
 						checked := s.dictionarySelected[key]

@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
@@ -55,7 +56,7 @@ func (a *app) toggleMascotField(field string) {
 	mygo.RunOnMain(func() {
 		if a.settings != nil && a.win != nil {
 			st := a.settings
-			a.win.Update(func() { st.mascotSettings = s })
+			ui.Update(a.win, func() { st.mascotSettings = s })
 		}
 	})
 }

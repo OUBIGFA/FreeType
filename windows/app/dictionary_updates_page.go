@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // dataVersionLabel 显示词库版本；空串是随安装包的词库。

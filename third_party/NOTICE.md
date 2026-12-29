@@ -52,17 +52,15 @@ FreeType 复用其 Rust 引擎、C ABI 和行为测试，并增加 Windows 服�
 ### Rust 与 Go 模块
 
 - Rust 包由 `Cargo.lock` 固定；许可原文位于 `third-party/rust/<包名>@<版本>/`。包含 `windows` 系列绑定、Serde 和 Unicode 相关组件等。MIT、Apache、Unicode 等声明分别保留，不统一改写成一种许可。
-- mygo 固定为 `v0.11.1`，来源 `https://github.com/egoist/mygo`，采用 MIT 许可。使用上游原始模块，托盘菜单沿用 mygo 默认样式与尺寸。应用和运行时的许可及附属声明位于 `third-party/go/github.com/egoist/mygo@v0.11.1/`。
+- mygo 固定为 `v1.0.0-beta.17.0.20261228144302-028a9f13ef2a`，来源 `https://github.com/egoist/mygo/tree/028a9f13ef2af092e9afa787b9800d27e7b4d7d3`，采用 MIT 许可。使用上游原始模块，托盘菜单沿用 mygo 默认样式与尺寸。应用和运行时的许可及附属声明位于 `third-party/go/github.com/egoist/mygo@v1.0.0-beta.17.0.20261228144302-028a9f13ef2a/`。
 - 更新功能使用 `github.com/creativeprojects/go-selfupdate v1.7.1`。它和其余实际导入的 Go 模块按 `windows/app/go.mod`、`go.sum` 固定，原文位于 `third-party/go/<模块>@<版本>/`，完整列表见随包清单。
 - `github.com/hashicorp/go-cleanhttp v0.5.2`、`go-retryablehttp v0.7.8`、`go-version v1.9.0` 使用 MPL-2.0。FreeType 未修改这些模块；本地来源归档的对应模块 `source/` 目录保留原始 Go 模块 zip；模块的固定版本和公开来源见随包清单。修改这些模块时必须同步更新对应源码及声明。
 - Go 运行时使用 Go `1.27.4`，保留 BSD 许可、PATENTS 和标准库内附依赖声明，见 `third-party/toolchain/go@go1.27.4/`。
 - Rust 标准库声明保留在 `third-party/toolchain/rust@<实际版本>/COPYRIGHT-library.html`，版本由构建时的工具链确定。它不表示 FreeType 分发了整个 Rust 编译器。
 
-### 公共后缀数据
+### FreeFolio 控件绑定
 
-`golang.org/x/net v0.62.0` 的 `publicsuffix` 表使用 Public Suffix List，来源 `https://publicsuffix.org/`，采用 MPL-2.0。
-
-固定数据修订为 `d6c92f1bbb7433e5db7b8405c25d4035fb8ff376`，仓库为 `https://github.com/publicsuffix/list`。`third-party/data/public-suffix-list@<修订>/` 包含 MPL 原文；原始 `public_suffix_list.dat` 放在独立来源包的同路径 `source/` 目录。FreeType 不修改该数据。构建会核对模块版本及其表中记录的源修订；升级依赖时不能沿用旧数据的声明。
+设置窗口与宠物采用 [FreeFolio 控件绑定](https://github.com/OUBIGFA/FreeFolio/tree/ef34797bf2d40f43a2ffdd377dfbf0595c0e8ce4/internal/chrome/ui) 的部分代码。FreeType 为输入控件、弹窗、统计图、主题和动画调度调整了实现。MIT 许可及原署名见 `third-party/ui/FreeFolio@ef34797bf2d40f43a2ffdd377dfbf0595c0e8ce4/FreeFolio-LICENSE.txt`。
 
 ## 3. 默认数据与图标
 
@@ -119,7 +117,7 @@ FreeType 在已有 MIT 授权的 ggml 适配器中实现了 Llama 的分组查�
 
 ### 吉祥物（7paws）
 
-FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可）的三维形状、动作、键盘布局和配色。运行时改为 Go 与 mygo 原生绘制、音频和提醒；呼噜音频原样保留。布局与配色由 `tools/prepare_mascot_native.py` 从校验后的上游源码提取。修改与功能映射见 `docs/MASCOT.md`，完整许可随包位于 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt`。已移除 Three.js 运行库。mygo 音频使用的 `github.com/hajimehoshi/go-mp3 v0.3.4` 采用 Apache-2.0，许可由 Go 依赖清单收集。
+FreeType 的可选「吉祥物」模块（默认关闭）移植 [7paws](https://github.com/7wdn/7paws) v0.6.0（固定修订 `459fdb11000a060b0adc430065737555f91ba139`，MIT 许可）的三维形状、动作、键盘布局和配色。运行时改为 Go 与 mygo 原生绘制、音频和提醒；呼噜音频原样保留。布局与配色由 `tools/prepare_mascot_native.py` 从校验后的上游源码提取。修改与功能映射见 `docs/MASCOT.md`，完整许可随包位于 `third-party/asset/7paws@459fdb11000a060b0adc430065737555f91ba139/7paws-LICENSE.txt`。已移除 Three.js 运行库。mygo 音频使用的 `github.com/tphakala/go-mp3 v0.4.0` 和 `github.com/tphakala/simd v1.16.0` 采用 MIT 许可，许可由 Go 依赖清单收集。
 
 ### 笔画筛选码表（rime-stroke）
 

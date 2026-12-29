@@ -20,7 +20,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"golang.org/x/sys/windows"
 )
 
@@ -357,7 +357,6 @@ func (h *mascotHost) createMainWindow() {
 		return
 	}
 	h.native.OnDrag = h.StartDrag
-	h.native.OnRightClick = h.HandleRightClick
 	h.native.OnState = func(state string) {
 		if h.sound != nil {
 			h.sound.update(state, h.GetSettings())
@@ -373,6 +372,7 @@ func (h *mascotHost) createMainWindow() {
 		Transparent:       true,
 		AlwaysOnTop:       s.AlwaysOnTop,
 		DisableShadow:     true,
+		DisableFocus:      true,
 		DisableResize:     true,
 		DisableMinimize:   true,
 		DisableMaximize:   true,
@@ -382,7 +382,7 @@ func (h *mascotHost) createMainWindow() {
 	})
 	h.win = win
 	h.hwnd.Store(win.NativeHandle())
-	preventActivation(win.NativeHandle())
+	watchCandidateZOrder(win.NativeHandle())
 	h.attachNativeInput()
 
 	// Apply initial position in DIPs (either persisted position clamped to work area, or bottom-right).
@@ -626,7 +626,7 @@ func (h *mascotHost) checkCatsReload() {
 	snapshot := append([]CustomCat(nil), loaded...)
 	h.mu.Unlock()
 	if h.win != nil {
-		mygo.RunOnMain(func() { h.native.Apply(h.GetSettings(), snapshot); h.win.Invalidate() })
+		mygo.RunOnMain(func() { h.native.Apply(h.GetSettings(), snapshot); ui.Invalidate(h.win) })
 	}
 }
 
@@ -692,7 +692,7 @@ func (h *mascotHost) checkSettingsReload() (shouldStop bool) {
 			h.RendererFailed(h.native.Error.Error())
 			return
 		}
-		h.win.Invalidate()
+		ui.Invalidate(h.win)
 		h.applyPlacement()
 	})
 	return false
@@ -726,7 +726,6 @@ func (h *mascotHost) RendererFailed(message string) {
 func (h *mascotHost) Ready() {
 	mygo.RunOnMain(func() {
 		h.rendererReady.Store(true)
-		preventActivation(h.hwnd.Load())
 		h.applyInputRegionsLocked()
 		h.applyPlacement()
 		h.native.SetVisible(h.isVisible.Load() && !h.screenLocked, time.Now())
@@ -743,7 +742,7 @@ func (h *mascotHost) setScreenLocked(locked bool) {
 		return
 	}
 	h.native.SetVisible(h.isVisible.Load() && !locked, time.Now())
-	h.win.Invalidate()
+	ui.Invalidate(h.win)
 }
 
 // updateHitRegionsOnMain updates mouse hit rects directly on the UI thread
@@ -974,7 +973,7 @@ func (h *mascotHost) ShowReminderBubble(text string) {
 
 	mygo.RunOnMain(func() {
 		if h.reminderWin != nil && !h.reminderWin.IsDestroyed() {
-			h.reminderWin.Invalidate()
+			ui.Invalidate(h.reminderWin)
 			h.scheduleReminderClose()
 			return
 		}
@@ -994,12 +993,13 @@ func (h *mascotHost) ShowReminderBubble(text string) {
 			Transparent:       true,
 			AlwaysOnTop:       true,
 			DisableShadow:     true,
+			DisableFocus:      true,
 			DisableResize:     true,
 			SkipTaskbar:       true,
 			IgnoreMouseEvents: true,
 			Hidden:            true,
 		})
-		preventActivation(h.reminderWin.NativeHandle())
+		watchCandidateZOrder(h.reminderWin.NativeHandle())
 		h.ShowReminderBubbleReady(48 + math.Ceil(float64(len([]rune(trimmed)))/15)*19)
 		h.scheduleReminderClose()
 	})
@@ -1017,7 +1017,6 @@ func (h *mascotHost) ShowReminderBubbleReady(cardHeight float64) {
 			return
 		}
 		h.reminderWin.SetSize(bubbleWidthDIP, int(math.Ceil(cardHeight))+32)
-		preventActivation(h.reminderWin.NativeHandle())
 		hwnd := h.hwnd.Load()
 		petX, petY, petW, petH, ok := windowPhysicalRect(hwnd)
 		if ok {

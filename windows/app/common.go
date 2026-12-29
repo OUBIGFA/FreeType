@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // 常用语独立于快捷短语：没有编码，只从 v + 空格的工具栏中选择。
@@ -96,7 +96,7 @@ func (s *settings) commonPage(c *ui.Context) {
 				return
 			}
 			remove := -1
-			ui.List(c, nil, len(shown), func(k int) {
+			ui.List(c, len(shown), func(k int) {
 				i := shown[k]
 				ui.Column(c).FillWidth().Children(func() {
 					if k > 0 {

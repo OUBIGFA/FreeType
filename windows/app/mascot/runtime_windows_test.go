@@ -19,6 +19,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"golang.org/x/sys/windows"
 )
 
@@ -87,7 +88,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 		settings.PrivacyMode = true
 		testHost.native.Apply(settings, nil)
 		testHost.native.Action("typing", time.Now())
-		testHost.win.Invalidate()
+		ui.Invalidate(testHost.win)
 	})
 	if _, err := testHost.win.CapturePage(); err != nil {
 		t.Fatal(err)
@@ -97,7 +98,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 			t.Error("privacy mode exposed a key label")
 		}
 		testHost.native.Action("sleep", time.Now())
-		testHost.win.Invalidate()
+		ui.Invalidate(testHost.win)
 	})
 	waitNative(t, func() bool { return testHost.native.Scene.State() == "sleeping" })
 	time.Sleep(time.Second)
@@ -110,7 +111,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 			hitRegions := testHost.native.OnFrame
 			testHost.native.OnFrame = func() { hitRegions(); frames = append(frames, time.Now()) }
 			testHost.native.Action(action, time.Now())
-			testHost.win.Invalidate()
+			ui.Invalidate(testHost.win)
 		})
 		time.Sleep(600 * time.Millisecond)
 		mygo.RunOnMain(func() {
@@ -142,7 +143,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 				settings.KeyboardLayout = layout
 				settings.Coat = coat.ID
 				testHost.native.Apply(settings, nil)
-				testHost.win.Invalidate()
+				ui.Invalidate(testHost.win)
 			})
 			frame, err := testHost.win.CapturePage()
 			if err != nil {
@@ -163,7 +164,7 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 		testHost.native.SetVisible(false, time.Now())
 		testHost.native.Input(CatInput{Kind: "keyDown", Code: "KeyB"}, time.Now())
 		testHost.native.SetVisible(true, time.Now())
-		testHost.win.Invalidate()
+		ui.Invalidate(testHost.win)
 	})
 	waitNative(t, func() bool {
 		for _, label := range testHost.native.Scene.labels {

@@ -21,8 +21,8 @@
     {
       "name": "mygo",
       "repository": "https://github.com/egoist/mygo",
-      "version": "v0.11.1",
-      "revision": "a6b1443931c10e6308c5fec726ec9544ee54bba5",
+      "version": "v1.0.0-beta.17.0.20261228144302-028a9f13ef2a",
+      "revision": "028a9f13ef2af092e9afa787b9800d27e7b4d7d3",
       "go": "1.27.3",
       "buildGo": "1.27.4",
       "goWindowsArchive": {
@@ -31,6 +31,13 @@
       },
       "use": "Windows 托盘、设置窗口与安装器的 Go 依赖，由 windows/app/go.mod 固定",
       "license": "MIT"
+    },
+    {
+      "name": "FreeFolio UI",
+      "repository": "https://github.com/OUBIGFA/FreeFolio",
+      "revision": "ef34797bf2d40f43a2ffdd377dfbf0595c0e8ce4",
+      "use": "从 internal/chrome/ui 移植设置与宠物的 mygo 1.0 控件绑定，按 FreeType 的交互和测试裁剪、适配",
+      "license": "MIT；见 third_party/licenses/FreeFolio-LICENSE.txt"
     },
     {
       "name": "go-selfupdate",

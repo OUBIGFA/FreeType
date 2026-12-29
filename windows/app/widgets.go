@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // 设置窗口的设计令牌。取值和用法以 docs/UI-DESIGN.md 为准，改这里须同步改文档：
@@ -1035,7 +1035,7 @@ func confirmDialog(c *ui.Context, open *bool, title, message, cancelLabel, confi
 
 // dialogInfoItem 在弹窗内按纯排版分组展示一条只读信息（小标题 + 次要文字，不套底色框）。
 func dialogInfoItem(c *ui.Context, label, value string) {
-	ui.Column(c).Key("dialog-info-" + label).Gap(space1).FillWidth().Children(func() {
+	ui.Column(c.Key("dialog-info-" + label)).Gap(space1).FillWidth().Children(func() {
 		ui.Text(c, label).FontSize(textSize(c, fontCaption)).FontWeight(600)
 		ui.Text(c, value).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap()
 	})

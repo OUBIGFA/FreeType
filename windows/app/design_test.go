@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func TestSettingsFontFallbackAndPrivateFamilies(t *testing.T) {
@@ -136,6 +136,63 @@ func TestCompactLabelsStayBelowActionHeight(t *testing.T) {
 			}
 		}
 		saveUIFrame(t, fmt.Sprintf("compact-labels-%.1f", scale), view)
+	}
+}
+
+func TestFieldKeepsOneInputAcrossRefreshes(t *testing.T) {
+	var value string
+	view := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Children(func() {
+			ui.Field(c, "编码", func() {
+				settingInput(c, &value).FillWidth().Label("短语编码")
+			}).Description("输入字母")
+			actionButton(c, "添加")
+		})
+	}, 460, 400)
+	var first ui.Rect
+	for i := 0; i < 4; i++ {
+		view.Frame()
+		count := 0
+		for _, control := range view.AccessAll() {
+			if control.Name == "短语编码" && control.Focusable {
+				count++
+			}
+		}
+		button, ok := view.Find("添加")
+		if !ok || count != 1 || !view.HasText("输入字母") || i > 0 && button != first {
+			t.Fatalf("第 %d 次刷新，输入框 %d 个，按钮位置 %+v，初始位置 %+v", i+1, count, button, first)
+		}
+		first = button
+	}
+	if err := view.Click("短语编码"); err != nil {
+		t.Fatal(err)
+	}
+	view.Type("abc")
+	if value != "abc" {
+		t.Fatalf("刷新后输入值为 %q", value)
+	}
+}
+
+func TestSelectReopensWithCurrentOptions(t *testing.T) {
+	options := []string{"跟随系统", "浅色"}
+	selected := options[0]
+	view := ui.NewTester(func(c *ui.Context) {
+		settingSelect(c, &selected, options).Width(200).Label("模式")
+	}, 460, 400)
+	for _, next := range []string{"浅色", "深色", "跟随系统"} {
+		if next == "深色" {
+			options = []string{"跟随系统", "浅色", "深色"}
+			view.Frame()
+		}
+		if err := view.Click("模式"); err != nil {
+			t.Fatal(err)
+		}
+		if err := view.Click(next); err != nil {
+			t.Fatal(err)
+		}
+		if selected != next {
+			t.Fatalf("选择 %s 后得到 %s", next, selected)
+		}
 	}
 }
 

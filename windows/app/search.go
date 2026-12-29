@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"strings"
 )
 
@@ -529,7 +529,7 @@ func (s *settings) searchPage(c *ui.Context) {
 }
 
 func (s *settings) resultButton(c *ui.Context, id, label string, active bool) ui.Element {
-	result := ui.ButtonBase(c).Key(id).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
+	result := ui.ButtonBase(c.Key(id)).Padding(space4, rowInset).FillWidth().AlignItems(ui.Start).
 		Cursor(ui.CursorPointer).Label(label)
 	rowHighlight(c, result, active, highlightOuterX, highlightOuterX)
 	if active && s.revealResult {
@@ -752,7 +752,7 @@ func (s *settings) settingPanelBlock(c *ui.Context, id string, content func()) {
 
 func (s *settings) settingBlockWithInset(c *ui.Context, id string, left, right float32, content func()) {
 	item := s.settingItem(id)
-	block := ui.Column(c).Key(id).FillWidth().Label("设置项：" + item.Title)
+	block := ui.Column(c.Key(id)).FillWidth().Label("设置项：" + item.Title)
 	chosen := s.locatedSetting == id
 	if chosen {
 		block.Bind(&s.locatedHandle)
@@ -770,7 +770,7 @@ func (s *settings) settingBlockWithInset(c *ui.Context, id string, left, right f
 		}
 	})
 	if chosen && s.revealSetting {
-		block.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+		block.ScrollIntoView(ui.ScrollIntoViewOptions{Align: ui.Center})
 		s.revealSetting = false
 	}
 }

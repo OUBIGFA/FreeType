@@ -95,7 +95,7 @@ if ($ReleaseTag -and ($ReleaseTag -notin @($Version, "freetype-$Version") -or $V
     throw 'ReleaseTag must match a non-test Version, and release builds must run all tests'
 }
 $Identifier = 'io.github.oubigfa.freetype'
-$MygoVersion = 'v0.11.1'
+$MygoVersion = 'v1.0.0-beta.17.0.20261228144302-028a9f13ef2a'
 $SelfUpdateVersion = 'v1.7.1'
 $BuildNumber = Get-Date -Format 'yyyyMMddHHmmss'
 $Resources = Join-Path $AppDir 'resources'
@@ -230,7 +230,7 @@ Invoke-Native python @('-X', 'utf8', 'tools/prepare_dictionary_converter.py')
 $GoVersion = (& go version)
 if ($GoVersion -notmatch '^go version go1\.27\.4 windows/amd64$') { throw "Go 1.27.4 windows/amd64 is required, found: $GoVersion" }
 $GoMod = Get-Content -Raw (Join-Path $AppDir 'go.mod')
-if ($GoMod -notmatch "github.com/egoist/mygo $([regex]::Escape($MygoVersion))") { throw "windows/app/go.mod must pin mygo $MygoVersion" }
+if ($GoMod -cnotmatch "(?m)^\s*github\.com/egoist/mygo\s+$([regex]::Escape($MygoVersion))\s*$") { throw "windows/app/go.mod must pin mygo $MygoVersion" }
 if ($GoMod -notmatch "github.com/creativeprojects/go-selfupdate $([regex]::Escape($SelfUpdateVersion))") { throw "windows/app/go.mod must pin go-selfupdate $SelfUpdateVersion" }
 
 New-Item -ItemType Directory -Force -Path $Scratch | Out-Null

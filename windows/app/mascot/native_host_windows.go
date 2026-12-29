@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func (h *mascotHost) deliverInput(input CatInput) {
@@ -15,7 +16,7 @@ func (h *mascotHost) deliverInput(input CatInput) {
 			wasBusy := h.native.Scene.busy
 			h.native.Input(input, time.Now())
 			if !h.native.paused && (!wasBusy || h.native.bitmap == nil) {
-				h.win.Invalidate()
+				ui.Invalidate(h.win)
 			}
 		}
 	})

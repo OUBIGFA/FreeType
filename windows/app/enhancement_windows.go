@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"golang.org/x/sys/windows"
 	"syscall"
 	"unsafe"

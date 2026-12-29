@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func (s *settings) statsPage(c *ui.Context) {
@@ -270,11 +270,10 @@ func statsTrend(c *ui.Context, labels []string, values []uint64, unit string) {
 		})
 		x := chart.NewBand(labels...).Padding(0.25, 0.05)
 		y := chart.NewLinear(0, float64(max(peak, 1)))
-		chart.Plot(c, chart.Axes{}, func(area ui.Element) {
-			area.BorderWidth(0, 0, 1, 0).BorderColor(p.border)
+		ui.Box(c).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 			for i, value := range values {
 				if value > 0 {
-					chart.Rect(c, x.Band(i), y.Span(0, float64(value))).Background(statsAccent(c)).Radius(4, 4, 0, 0).
+					ui.ChartRect(c, x.Band(i), y.Span(0, float64(value))).Background(statsAccent(c)).Radius(4, 4, 0, 0).
 						Tooltip(fmt.Sprintf("%s：%d %s", labels[i], value, unit)).Label(labels[i])
 				}
 			}
@@ -297,11 +296,11 @@ func statsKinds(c *ui.Context, values [5]uint64) {
 			return
 		}
 		ui.Column(c).FillWidth().Radius(controlRadius).Clip().Children(func() {
-			chart.Plot(c, chart.Axes{}, func(_ ui.Element) {
+			ui.Box(c).Children(func() {
 				var offset float32
 				for i, value := range values {
 					share := float32(float64(value) / float64(total))
-					chart.Rect(c, chart.Span{Lo: offset, Hi: offset + share}, chart.Span{Lo: 0, Hi: 1}).Background(shades[i])
+					ui.ChartRect(c, chart.Span{Lo: offset, Hi: offset + share}, chart.Span{Lo: 0, Hi: 1}).Background(shades[i])
 					offset += share
 				}
 			}).Height(12).FillWidth().Label("字符类型占比")
@@ -379,7 +378,7 @@ func (s *settings) statsCalendar(c *ui.Context, now time.Time) {
 	}
 	ui.Column(c).FillWidth().Padding(space4, 0).Gap(space3).Children(func() {
 		ui.ScrollHorizontal(c).Padding(0, 0, scrollGutter, 0).FillWidth().Children(func() {
-			chart.Plot(c, chart.Axes{}, func(_ ui.Element) {
+			ui.Box(c).Children(func() {
 				for week, date := 0, start; !date.After(now); week, date = week+1, date.AddDate(0, 0, 7) {
 					for weekday := 0; weekday < 7; weekday++ {
 						at := date.AddDate(0, 0, weekday)
@@ -389,7 +388,7 @@ func (s *settings) statsCalendar(c *ui.Context, now time.Time) {
 						day := s.stats[at.Format(time.DateOnly)]
 						count := sumCounters(day.Characters[:])
 						bg, _ := keyboardHeatColors(c, keyboardHeatLevel(count, peak))
-						chart.Rect(c, chart.Span{Lo: float32(week) / 54, Hi: (float32(week) + .8) / 54}, chart.Span{Lo: float32(6-weekday) / 7, Hi: (float32(6-weekday) + .8) / 7}).Background(bg).Radius(2).
+						ui.ChartRect(c, chart.Span{Lo: float32(week) / 54, Hi: (float32(week) + .8) / 54}, chart.Span{Lo: float32(6-weekday) / 7, Hi: (float32(6-weekday) + .8) / 7}).Background(bg).Radius(2).
 							Tooltip(fmt.Sprintf("%s：%d 字符", at.Format(time.DateOnly), count))
 					}
 				}

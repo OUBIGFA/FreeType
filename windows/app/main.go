@@ -20,7 +20,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 
 	// 语言目录：安装器和 mygo 自己的控件文字按系统语言显示（简体中文、繁体中文、英文）
 	_ "github.com/oubigfa/freetype/windows/app/locales"
@@ -83,7 +83,7 @@ func (a *app) openSettingsPage(page string) {
 		a.win.Focus()
 		if page != "" && a.settings != nil {
 			st := a.settings
-			a.win.Update(func() {
+			ui.Update(a.win, func() {
 				st.page = page
 				st.settingQuery, st.locatedSetting, st.revealSetting = "", "", false
 				if page == "mascot" {
@@ -268,7 +268,7 @@ func (a *app) openSettingsPage(page string) {
 	})
 	s.apply = func(fn func()) {
 		if a.win == win {
-			win.Update(fn)
+			ui.Update(win, fn)
 		}
 	}
 	win.OnClosed(func() {
@@ -279,7 +279,7 @@ func (a *app) openSettingsPage(page string) {
 	})
 	win.OnFocus(func() {
 		if a.settings == s && s.page == "mascot" && s.mascotDataDir != "" {
-			win.Update(func() { s.loadMascot() })
+			ui.Update(win, func() { s.loadMascot() })
 		}
 	})
 	a.win, a.settings = win, s
@@ -384,7 +384,7 @@ func (a *app) syncMascotStateFromDisk(status *mascot.RuntimeStatus) {
 		if status != nil {
 			current = *status
 		}
-		a.win.Update(func() {
+		ui.Update(a.win, func() {
 			st.mascotStatus = current
 			st.mascotSettings = latest
 			st.mascotSavedSettings = latest
@@ -479,7 +479,7 @@ func main() {
 					mygo.RunOnMain(func() {
 						if a.settings != nil && a.win != nil {
 							settings := a.settings
-							a.win.Update(func() { settings.updateStatus = state })
+							ui.Update(a.win, func() { settings.updateStatus = state })
 						}
 					})
 				}
@@ -498,7 +498,7 @@ func main() {
 				mygo.RunOnMain(func() {
 					if a.settings != nil && a.win != nil {
 						settings := a.settings
-						a.win.Update(func() { settings.dataUpdate = state })
+						ui.Update(a.win, func() { settings.dataUpdate = state })
 					}
 				})
 			}
@@ -520,7 +520,7 @@ func main() {
 			mygo.RunOnMain(func() {
 				if a.settings != nil && a.win != nil {
 					st := a.settings
-					a.win.Update(func() { st.voiceUpdate = state })
+					ui.Update(a.win, func() { st.voiceUpdate = state })
 				}
 			})
 		}
@@ -528,7 +528,7 @@ func main() {
 			mygo.RunOnMain(func() {
 				if a.settings != nil && a.win != nil {
 					st := a.settings
-					a.win.Update(func() {
+					ui.Update(a.win, func() {
 						st.voiceChecked = time.Time{}
 						st.refreshVoice()
 					})
@@ -560,7 +560,7 @@ func main() {
 						log.Println("initialize sync:", syncErr)
 						a.syncError = syncErr.Error() + "；修正后请重新启动 FreeType 设置和托盘"
 						if a.settings != nil {
-							a.win.Update(func() { a.settings.autoSyncStatus = autoSyncState{Failed: true, Message: a.syncError} })
+							ui.Update(a.win, func() { a.settings.autoSyncStatus = autoSyncState{Failed: true, Message: a.syncError} })
 						}
 						return
 					}
@@ -569,7 +569,7 @@ func main() {
 						mygo.RunOnMain(func() {
 							if a.settings != nil && a.win != nil {
 								s := a.settings
-								a.win.Update(func() { s.autoSyncStatus = state })
+								ui.Update(a.win, func() { s.autoSyncStatus = state })
 							}
 						})
 					}
@@ -577,7 +577,7 @@ func main() {
 						mygo.RunOnMain(func() {
 							if a.settings != nil && a.win != nil {
 								s := a.settings
-								a.win.Update(func() { s.applyRestored(response) })
+								ui.Update(a.win, func() { s.applyRestored(response) })
 							} else if response.Config != nil {
 								a.applyThemeMode(response.Config.ThemeMode)
 								a.updateNetwork.configure(*response.Config)
@@ -599,7 +599,7 @@ func main() {
 					}
 					if a.settings != nil && a.win != nil {
 						s := a.settings
-						a.win.Update(func() { s.autoSync = syncer; s.autoSyncStatus = syncer.snapshot() })
+						ui.Update(a.win, func() { s.autoSync = syncer; s.autoSyncStatus = syncer.snapshot() })
 					}
 					syncer.start()
 				})
@@ -620,7 +620,7 @@ func main() {
 				if err := a.applyBrandIcon(loadedConfig); err != nil {
 					log.Println("load brand icon:", err)
 					if a.settings != nil {
-						a.win.Update(func() { a.settings.notice = "读取图标失败：" + err.Error() })
+						ui.Update(a.win, func() { a.settings.notice = "读取图标失败：" + err.Error() })
 					}
 				}
 				a.showTray(loadedConfig.TrayIcon)

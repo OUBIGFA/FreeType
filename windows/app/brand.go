@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/egoist/mygo"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -193,7 +194,7 @@ func (a *app) applyBrandIcon(config Config) error {
 			}
 			if a.settings != nil && a.win != nil {
 				s := a.settings
-				a.win.Update(func() {
+				ui.Update(a.win, func() {
 					if err != nil || previousError != "" && s.notice == previousError {
 						s.notice = a.systemBrandError
 					}

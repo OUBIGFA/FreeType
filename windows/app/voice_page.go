@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // voiceTask 是一个正在下载、导入或删除的文件；键为文件 ID，导入用 voiceImportTask。

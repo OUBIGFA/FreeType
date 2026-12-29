@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // syncPage 是「数据与同步」页：整份数据的导入导出，以及上传到自己的网盘、在别的电脑上合并恢复。
@@ -212,14 +212,14 @@ func (s *settings) syncPage(c *ui.Context) {
 						caption(c, "没有匹配的设备")
 						return
 					}
-					ui.List(c, nil, len(shown), func(k int) {
+					ui.List(c, len(shown), func(k int) {
 						device := shown[k]
 						name := deviceName(device)
 						if device.ID == s.sync.DeviceID {
 							name += " · 这台电脑"
 						}
 						detail := "最近上传：" + time.Unix(device.Uploaded, 0).Format("2006-01-02 15:04") + " · " + sizeText(device.Size)
-						ui.Column(c).Key("device-" + device.ID).FillWidth().Children(func() {
+						ui.Column(c.Key("device-" + device.ID)).FillWidth().Children(func() {
 							if k > 0 {
 								inlineListDivider(c)
 							}
@@ -381,7 +381,7 @@ func (s *settings) syncFeedback(c *ui.Context, area string) {
 		color = c.Theme().Danger
 	}
 	if message != "" {
-		ui.Text(c, message).Key("sync-message-" + area).TextColor(color).LineHeight(1.4).Wrap()
+		ui.Text(c.Key("sync-message-"+area), message).TextColor(color).LineHeight(1.4).Wrap()
 	}
 }
 
@@ -410,7 +410,7 @@ func (s *settings) syncStatusSummary(c *ui.Context) {
 			})
 			s.syncRecoveryActions(c, "plan", message, s.syncBusy != "" || status.Busy)
 		} else if quotaReached {
-			ui.Column(c).Key("sync-quota-notice").FillWidth().Padding(0, 0, space3, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Gap(space1).Children(func() {
+			ui.Column(c.Key("sync-quota-notice")).FillWidth().Padding(0, 0, space3, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Gap(space1).Children(func() {
 				ui.Row(c).FillWidth().Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
 					statusPill(c, "已达上限", pillWarning)
 					ui.Text(c, "今日自动同步次数已用完").FontSize(textSize(c, fontBody)).FontWeight(600).LineHeight(1.4).Wrap()
@@ -485,7 +485,7 @@ func (s *settings) syncRecoveryActions(c *ui.Context, area, message string, busy
 		guidance = "同步未能完成；可先重试一次，仍失败时可重建本机同步记录或以本机数据重置云端"
 	}
 	// 故障说明与恢复步骤用顶部细线区隔，不在面板内套底色框。
-	ui.Column(c).Key("sync-recovery-"+area).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space3).Children(func() {
+	ui.Column(c.Key("sync-recovery-"+area)).FillWidth().Padding(space3, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Gap(space3).Children(func() {
 		ui.Text(c, guidance).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.5).Wrap()
 		ui.Row(c).FillWidth().Wrap().GapX(space2).GapY(space2).AlignItems(ui.Center).Children(func() {
 			switch kind {

@@ -104,9 +104,17 @@ class ReleaseResourceTests(unittest.TestCase):
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
         identifiers = {component["id"] for component in manifest["components"]}
         self.assertTrue({"go:github.com/egoist/mygo", "rust:windows", "toolchain:go",
-                         "toolchain:rust", "installer:nsis", "data:public-suffix-list",
+                         "toolchain:rust", "installer:nsis", "ui:FreeFolio",
+                         "go:github.com/tphakala/go-mp3", "go:github.com/tphakala/simd",
                          "data:opencc", "asset:octicons", "asset:solar-icons", "engine:wowtype-core", "data:unicode-cldr",
                          "model:word-lm", "data:default"}.issubset(identifiers))
+        self.assertNotIn("data:public-suffix-list", identifiers)
+        self.assertNotIn("go:golang.org/x/net", identifiers)
+        upstreams = json.loads((ROOT / "third_party/manifests/upstreams.json").read_text(encoding="utf-8"))
+        sources = {source["name"]: source for source in upstreams["sources"]}
+        versions = {item["id"]: item["version"] for item in manifest["components"]}
+        self.assertEqual(versions["go:github.com/egoist/mygo"], sources["mygo"]["version"])
+        self.assertEqual(versions["ui:FreeFolio"], sources["FreeFolio UI"]["revision"])
         self.assertEqual(manifest["unresolved"], [])
         self.assertEqual(manifest["authorizationRecordSha256"], hashlib.sha256(
             (ROOT / "third_party/manifests/authorization.json").read_bytes()).hexdigest())

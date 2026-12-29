@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func TestCandidateOptionsOnPrivateDesktop(t *testing.T) {
@@ -40,7 +40,7 @@ func TestCandidateOptionsOnPrivateDesktop(t *testing.T) {
 		{"features/日期时间", "datetime"},
 		{"features/符号候选", "symbols"},
 	} {
-		mygo.RunOnMain(func() { win.Update(func() { state.locatedSetting = item.id; state.revealSetting = true }) })
+		mygo.RunOnMain(func() { ui.Update(win, func() { state.locatedSetting = item.id; state.revealSetting = true }) })
 		frame := capturePreview(t, win, "candidate-options-inline-"+item.name)
 		if frame.Bounds().Empty() {
 			t.Fatal("展开候选没有绘制")

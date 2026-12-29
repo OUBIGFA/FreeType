@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 // backupParts 是一键导出能选的几类数据，顺序就是界面上的顺序。
@@ -153,10 +153,10 @@ func (s *settings) factoryResetDialog(c *ui.Context) {
 // factoryResetScope 是确认框里的一组条目：小标题加圆点列表；弹窗里不再套底色框，组间靠留白区分。
 func factoryResetScope(c *ui.Context, title string, items []string) {
 	p := colors(c)
-	ui.Column(c).Key("reset-" + title).Gap(space2).Children(func() {
+	ui.Column(c.Key("reset-" + title)).Gap(space2).Children(func() {
 		ui.Text(c, title).FontSize(textSize(c, fontCaption)).FontWeight(600)
 		for _, item := range items {
-			ui.Row(c).Key(item).Gap(space2).AlignItems(ui.Start).Children(func() {
+			ui.Row(c.Key(item)).Gap(space2).AlignItems(ui.Start).Children(func() {
 				ui.Row(c).Width(4).Height(4).Radius(2).Background(p.muted).Margin(textSize(c, 8), 0, 0, 0)
 				ui.Text(c, item).FontSize(textSize(c, fontCaption)).TextColor(p.muted).LineHeight(1.5).Wrap().Shrink(1)
 			})
@@ -175,7 +175,7 @@ func (s *settings) exportDialog(c *ui.Context) {
 			ui.Scroll(c).Padding(0, scrollGutter, 0, 0).FillWidth().MaxHeight(confirmDialogBodyMaxHeight).Children(func() {
 				ui.Column(c).Gap(space3).FillWidth().Children(func() {
 					for i, part := range backupParts {
-						ui.Column(c).Key("export-" + part.ID).Gap(space1).Children(func() {
+						ui.Column(c.Key("export-" + part.ID)).Gap(space1).Children(func() {
 							checkbox(c, &s.exportParts[i], part.Title).Label("导出" + part.Title)
 							if part.Detail != "" {
 								ui.Text(c, part.Detail).FontSize(textSize(c, fontCaption)).TextColor(colors(c).muted).LineHeight(1.5).Wrap().Padding(0, 0, 0, 28)

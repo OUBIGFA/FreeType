@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 const freeTypeTip = "0804:{6AEA9A65-33E4-4FFA-94E3-399C2ADC4CF1}{2C829DC6-FA03-477E-85D0-C64E1C64B209}"

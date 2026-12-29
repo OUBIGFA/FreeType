@@ -1,6 +1,6 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import "github.com/oubigfa/freetype/windows/app/internal/ui"
 
 // Keep unfinished custom addresses out of the saved configuration and requests.
 func (s *settings) updateNetworkSection(c *ui.Context) {

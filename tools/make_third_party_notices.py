@@ -157,7 +157,7 @@ def collect_go(output):
                                    source_archive=archive)
         component["sourceUrl"] = "https://pkg.go.dev/" + module["Path"] + "@" + module["Version"]
         components.append(component)
-    return components, modules
+    return components
 
 
 def collect_nsis(output, archive, version):
@@ -325,8 +325,7 @@ def collect(output):
                                    ROOT / "third_party/licenses", [source["name"] + "-LICENSE.txt"], archive)
         component["sourceUrl"] = source["repository"]
         components.append(component)
-    go_components, modules = collect_go(output)
-    components.extend(go_components)
+    components.extend(collect_go(output))
 
     go_root = Path(run(["go", "env", "GOROOT"], APP))
     components.append(collect_go_runtime(output, go_root, run(["go", "env", "GOVERSION"], APP)))
@@ -336,16 +335,6 @@ def collect(output):
                                      ["COPYRIGHT-library.html"]))
 
     cache = ROOT / ".local/third-party"
-    suffix = inputs["publicSuffix"]
-    module = modules[suffix["module"]]
-    table = Path(module["Dir"]) / "publicsuffix/table.go"
-    if module["Version"] != suffix["moduleVersion"] or suffix["revision"] not in table.read_text(encoding="utf-8"):
-        raise ValueError("Update the public-suffix source notice for the selected Go module")
-    suffix_source = checked_download(cache / ("public-suffix-list-" + suffix["revision"] + ".dat"),
-                                     suffix["url"], suffix["sha256"])
-    components.append(copy_component(output, "data:public-suffix-list", suffix["revision"],
-                                     ROOT / "third_party/licenses", ["MPL-2.0.txt"], suffix_source))
-
     nsis_source = inputs["nsisSource"]
     archive = checked_download(cache / ("nsis-" + nsis_source["version"] + "-src.tar.bz2"),
                                nsis_source["url"], nsis_source["sha256"])
@@ -405,6 +394,12 @@ def collect(output):
     mozc_tsf["sourceUrl"] = "https://github.com/google/mozc/tree/849994351a2f420191d147ae61ddd97b573c6c0b"
     components.append(mozc_tsf)
     licenses = ROOT / "third_party/licenses"
+    upstreams = json.loads((ROOT / "third_party/manifests/upstreams.json").read_text(encoding="utf-8"))
+    ui = next(source for source in upstreams["sources"] if source["name"] == "FreeFolio UI")
+    binding = copy_component(output, "ui:FreeFolio", ui["revision"], licenses, ["FreeFolio-LICENSE.txt"])
+    binding["licenseExpression"] = "MIT"
+    binding["sourceUrl"] = f'{ui["repository"]}/tree/{ui["revision"]}/internal/chrome/ui'
+    components.append(binding)
     symbols = json.loads((ROOT / "third_party/manifests/symbols.json").read_text(encoding="utf-8"))
     symbol_source = ROOT / symbols["path"]
     if symbol_source.stat().st_size != symbols["bytes"] or sha256(symbol_source) != symbols["sha256"]:

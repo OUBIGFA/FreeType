@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
 func TestSyncProxyUpgradeAndValidation(t *testing.T) {
@@ -251,6 +251,9 @@ func TestSyncProxyForm(t *testing.T) {
 	state.locateSetting(setting("sync/同步代理"))
 	view := ui.NewTester(state.view, 780, 720)
 	view.Frame()
+	if !view.HasText("坚果云使用应用密码") {
+		t.Error("WebDAV 地址下方缺少说明")
+	}
 	var original ui.Rect
 	for _, option := range []string{"HTTP(S)", "SOCKS5", "无（直连）", "系统"} {
 		var bounds ui.Rect
@@ -286,6 +289,9 @@ func TestSyncProxyForm(t *testing.T) {
 		view.SetPreferences(ui.Preferences{TextScale: scale})
 		state.locateSetting(setting("sync/同步代理"))
 		view.Frame()
+		if !view.HasText("填写 S3 兼容服务地址") || !view.HasText("统一保存在此目录下") {
+			t.Errorf("S3 地址或目录下方缺少说明，文字缩放 %.1f", scale)
+		}
 		for _, label := range []string{"同步代理", "代理地址", "代理账号", "代理密码", "保存并测试连接"} {
 			bounds, found := view.Find(label)
 			if !found || bounds.W < 1 || bounds.X < 236 || bounds.X+bounds.W > 756 {

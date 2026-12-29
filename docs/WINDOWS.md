@@ -15,7 +15,7 @@ flowchart LR
 
 - **输入法 DLL**（`windows/tsf`）：TSF 文本服务。把按键翻成键码交给服务进程，按应答组字、上屏，在光标下方画候选窗，在任务栏显示「中 / 英」按钮。服务进程连不上或 1.5 秒没应答时不吃键，应用照常收到按键，并记进日志 `tsf.log`；连接、握手、断线重连和分块应答共用这一次期限。
 - **服务进程**（`windows/server`）：只有一个，常驻引擎（加载词库需要 1.5–7 秒、几百 MB 内存，不能放进每个应用）。每条管道连接一个输入会话。它还画桌面上的悬浮状态栏、在设置打开时记录剪贴板历史。处理请求时出错会写日志、重置那一个输入框，服务进程不退出。按键由引擎线程处理；同步快照的比较、合并、写文件和同步记录登记放在单独的后台任务线程，引擎线程只做取快照和应用合并结果。服务进程优先级高于普通应用一级，并退出 Windows 的节能降速；写盘和后台任务线程降回普通应用水平。
-- **托盘与设置**（`windows/app`）：mygo v0.11.1 原生界面。开机以 `--background` 启动，只放托盘图标并确保服务进程在跑。
+- **托盘与设置**（`windows/app`）：[mygo 开发版 `028a9f13ef2a`](https://github.com/egoist/mygo/tree/028a9f13ef2af092e9afa787b9800d27e7b4d7d3) 原生界面。开机以 `--background` 启动，只放托盘图标并确保服务进程在跑。
 - **宠物（可选，默认关闭）**（`windows/app/mascot`）：采用 `7wdn/7paws` v0.6.0（MIT），模型与动作移植为 Go，桌面和预览使用 mygo 原生绘制；支持原有配色、白边与候选窗跟随；自定义图片入口保持隐藏，已有数据兼容。关闭功能时不启动桌面子进程；预览仅在该设置页打开。桌面形象由低优先级独立进程 `FreeType.exe --mascot` 承载，使用被动 Raw Input 和系统窗口事件，不进入同步输入钩子，不访问输入服务。配置、自定义猫与图片保存在 `%APPDATA%\FreeType\mascot`；MCP 入口为 `FreeType.exe --mascot-mcp`。功能映射、维护与验收边界见 [宠物说明](MASCOT.md)。
 - **协议**（`windows/protocol`）：管道消息定义，DLL、服务进程共用；设置程序在 `windows/app/protocol.go` 里有同样的结构（必须列全设置字段，见文件说明）。两端共用默认设置夹具 `windows/protocol/tests/fixtures/config-default.json`：Rust 测试核对它与 `Config::default()` 一致，Go 测试核对读入再写出不丢字段、默认值相同。增删设置字段后用 `FREETYPE_UPDATE_FIXTURES=1` 重跑 `cargo test -p freetype-protocol --test config_contract` 更新夹具。
 
@@ -373,7 +373,7 @@ Rime 的 `import_tables` 使用相对词典名（如 `cn_dicts/base`）；绝对
 | 模式 | 连接方式 |
 | --- | --- |
 | 无（直连） | 不使用系统代理或环境变量中的代理 |
-| 系统 | 新装和旧版升级默认使用。复用 [mygo netproxy](https://github.com/egoist/mygo/tree/v0.11.1/netproxy)，本机回环地址直连；设置了代理环境变量时优先按 Go 环境规则处理，否则使用 Windows 的自动检测、代理脚本、手动代理和例外列表 |
+| 系统 | 新装和旧版升级默认使用。复用 [mygo netproxy](https://github.com/egoist/mygo/tree/028a9f13ef2af092e9afa787b9800d27e7b4d7d3/netproxy)，本机回环地址直连；设置了代理环境变量时优先按 Go 环境规则处理，否则使用 Windows 的自动检测、代理脚本、手动代理和例外列表 |
 | HTTP(S) | 例如 `127.0.0.1:7890`，省略协议时使用 HTTP。代理本身使用 TLS 时填写 `https://主机:端口` |
 | SOCKS5 | 例如 `127.0.0.1:1080` 或 `socks5://主机:端口`，由代理解析目标域名 |
 

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"github.com/oubigfa/freetype/windows/app/internal/desktoptest"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
@@ -47,7 +47,7 @@ func previewTestWindow(t *testing.T, dark *bool) (*settings, *mygo.Window) {
 			}
 			state.view(c)
 		})})
-		state.apply = func(fn func()) { win.Update(fn) }
+		state.apply = func(fn func()) { ui.Update(win, fn) }
 	})
 	t.Cleanup(win.Destroy)
 	return state, win
@@ -91,7 +91,7 @@ func TestMascotPreviewBackgroundOnFirstNativeFrame(t *testing.T) {
 		want = ui.Hex("#2c2c30")
 	}
 	for cycle := 0; cycle < 3; cycle++ {
-		mygo.RunOnMain(func() { win.Update(func() { state.page = "mascot" }) })
+		mygo.RunOnMain(func() { ui.Update(win, func() { state.page = "mascot" }) })
 		frame := capturePreview(t, win, "first-native-"+theme+"-"+strconv.Itoa(cycle))
 		for _, point := range []image.Point{{40, 20}, {80, 30}, {90, 44}} {
 			x, y := frame.Bounds().Dx()*point.X/100, frame.Bounds().Dy()*point.Y/100
@@ -106,7 +106,7 @@ func TestMascotPreviewBackgroundOnFirstNativeFrame(t *testing.T) {
 			if view == nil || view.Frames == 0 {
 				t.Error("first frame did not draw its native model")
 			}
-			win.Update(func() { state.page = "candidates" })
+			ui.Update(win, func() { state.page = "candidates" })
 		})
 		capturePreview(t, win, "left-native-"+theme)
 		mygo.RunOnMain(func() {
@@ -136,7 +136,7 @@ func TestThemeSelectionOnPrivateDesktop(t *testing.T) {
 	})
 	t.Cleanup(win.Destroy)
 	for _, mode := range []string{"dark", "light", "system"} {
-		win.Update(func() { state.config.ThemeMode = mode })
+		ui.Update(win, func() { state.config.ThemeMode = mode })
 		// Capture once to apply the native theme, then verify its next displayed
 		// frame as well as the host's window/menu appearance source.
 		if _, err := win.CapturePage(); err != nil {
@@ -166,7 +166,7 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	}
 	dark := false
 	state, win := previewTestWindow(t, &dark)
-	mygo.RunOnMain(func() { win.Update(func() { state.page = "mascot" }) })
+	mygo.RunOnMain(func() { ui.Update(win, func() { state.page = "mascot" }) })
 	capturePreview(t, win, "preview-light")
 	var view *mascot.NativeView
 	mygo.RunOnMain(func() {
@@ -174,7 +174,7 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 		if view == nil || view.Frames == 0 {
 			t.Error("preview was not drawn")
 		}
-		win.Update(func() { dark = true })
+		ui.Update(win, func() { dark = true })
 	})
 	frame := capturePreview(t, win, "preview-dark")
 	r, g, b, a := frame.At(frame.Bounds().Dx()*40/100, frame.Bounds().Dy()*20/100).RGBA()
@@ -183,7 +183,7 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	}
 	for _, width := range []float64{0, 4, 6} {
 		mygo.RunOnMain(func() {
-			win.Update(func() {
+			ui.Update(win, func() {
 				next := state.mascotSettings
 				next.Scale = 1.5
 				next.OutlineWidth = width
@@ -201,13 +201,13 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 	// must both draw at the smooth rate through mygo's own repaint timer.
 	for _, step := range []struct{ before, action string }{{"sleep", "wake"}, {"", "groom"}} {
 		if step.before != "" {
-			mygo.RunOnMain(func() { win.Update(func() { view.Action(step.before, time.Now()) }) })
+			mygo.RunOnMain(func() { ui.Update(win, func() { view.Action(step.before, time.Now()) }) })
 			time.Sleep(3 * time.Second)
 		}
 		var frames []time.Time
 		mygo.RunOnMain(func() {
 			view.OnFrame = func() { frames = append(frames, time.Now()) }
-			win.Update(func() { view.Action(step.action, time.Now()) })
+			ui.Update(win, func() { view.Action(step.action, time.Now()) })
 		})
 		time.Sleep(600 * time.Millisecond)
 		mygo.RunOnMain(func() {
@@ -216,10 +216,10 @@ func TestMascotLivePreviewOnPrivateDesktop(t *testing.T) {
 		})
 	}
 	mygo.RunOnMain(func() {
-		win.Update(func() { state.locateSetting(setting("mascot/显示按键字母")); view.Action("typing", time.Now()) })
+		ui.Update(win, func() { state.locateSetting(setting("mascot/显示按键字母")); view.Action("typing", time.Now()) })
 	})
 	capturePreview(t, win, "settings-preview")
-	mygo.RunOnMain(func() { win.Update(func() { state.page = "general" }) })
+	mygo.RunOnMain(func() { ui.Update(win, func() { state.page = "general" }) })
 	capturePreview(t, win, "preview-released")
 	mygo.RunOnMain(func() {
 		if !view.IsDestroyed() {

@@ -4,13 +4,14 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 )
 
-// mygo v0.11.1's native surface explicitly calls SetFocus on a mouse press,
-// even when its parent has WS_EX_NOACTIVATE. The mascot has no text controls:
-// handle its three pointer actions before that focusable-control path. Preview
-// controls keep the ordinary mygo path. Remove this seam once a released mygo
-// DisableFocus has passed the same real native-surface focus regression.
+// DisableFocus keeps the keyboard in the editor. Handle desktop gestures
+// synchronously so capture, drag and right-button release still work even
+// when a whole click falls between two animation frames. The preview uses
+// mygo's regular input handling.
 var nativeInputHosts = map[uintptr]*mascotHost{}
 var nativeInputCallback uintptr
 
@@ -32,7 +33,7 @@ func nativeInputMessage(hwnd uintptr, message uint32, wp, lp, id, data uintptr) 
 				user32.NewProc("SetCapture").Call(hwnd)
 				view.Scene.Pet(true, side, time.Now())
 				view.dirty = true
-				h.win.Invalidate()
+				ui.Invalidate(h.win)
 			} else {
 				h.StartDrag()
 			}
@@ -41,7 +42,7 @@ func nativeInputMessage(hwnd uintptr, message uint32, wp, lp, id, data uintptr) 
 			if view.Scene.pet {
 				view.Scene.Pet(false, 0, time.Now())
 				view.dirty = true
-				h.win.Invalidate()
+				ui.Invalidate(h.win)
 			}
 			if message == 0x0202 {
 				procReleaseCapture.Call()

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/oubigfa/freetype/windows/app/internal/ui"
 	"github.com/oubigfa/freetype/windows/app/mascot"
 )
 
@@ -597,7 +597,7 @@ func (s *settings) mascotCustomCatEditor(c *ui.Context, idx int) {
 				ui.Row(c).FillWidth().Wrap().GapX(space6).GapY(space3).Children(func() {
 					for _, slot := range slots {
 						col := parseSkinColor(*slot.field, slot.fallback)
-						ui.Row(c).Key("mascot-slot-" + slot.label).AlignItems(ui.Center).Gap(space3).MinWidth(max(176, textSize(c, 176))).MaxWidthPercent(100).Children(func() {
+						ui.Row(c.Key("mascot-slot-" + slot.label)).AlignItems(ui.Center).Gap(space3).MinWidth(max(176, textSize(c, 176))).MaxWidthPercent(100).Children(func() {
 							ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
 								ui.Text(c, s.mascotText(slot.label)).SingleLine()
 								ui.Text(c, strings.ToUpper(formatHexRGB(col))).FontSize(textSize(c, fontCaption)).TextColor(p.muted).FontFeatures("tnum").SingleLine()
@@ -721,7 +721,7 @@ func mascotCoatChip(c *ui.Context, id, name, furHex, secondHex string, active bo
 	p := colors(c)
 	fur := parseSkinColor(furHex, "#161616")
 	second := parseSkinColor(secondHex, furHex)
-	chip := ui.ButtonBase(c).Key("mascot-coat-"+id).MinHeight(max(space8, textSize(c, space8))).Padding(space1, space3).Gap(space2).
+	chip := ui.ButtonBase(c.Key("mascot-coat-"+id)).MinHeight(max(space8, textSize(c, space8))).Padding(space1, space3).Gap(space2).
 		Radius(controlRadius).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("毛色：" + name)
 	chipBorder := p.border
 	if active {
