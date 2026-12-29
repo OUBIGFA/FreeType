@@ -67,6 +67,8 @@ use crate::ui::{self, CandidateWindow, Click};
 use crate::DllRef;
 
 mod document;
+#[path = "excel.rs"]
+mod excel;
 #[path = "focus_notice.rs"]
 mod focus_notice;
 #[path = "pair.rs"]
@@ -89,13 +91,6 @@ mod sinks;
 
 /// 光标前读多少个字。
 const BEFORE_CHARS: i32 = 20;
-
-struct CommitWatch {
-    context: ITfContext,
-    before: String,
-    shortened: String,
-    armed: bool,
-}
 
 #[derive(Clone)]
 struct PredictionSpace {
@@ -157,6 +152,8 @@ struct State {
     /// 成对标点上屏后还没挪的光标（等用户松开 Shift）。
     caret_move: Option<keys::CaretMove>,
     pair_delivery: pair::Delivery,
+    /// Excel 上屏后会清空临时文档，用编辑器中的位置复核下一次连打。
+    excel_pair: Option<excel::Pair>,
     sensitive: bool,
     private_scope: bool,
     /// 发起录音的任务、按键和输入框；异步结果不可改投新焦点。
@@ -169,6 +166,8 @@ struct State {
     /// 仅对已观测到 `IS_PRIVATE` 的上下文按对象缓存，避免读锁暂时不可用时放开隐私保护，
     /// 且绝不跨输入框继承。
     private_context: Option<ITfContext>,
+    /// 临时输入区和正文分开时，记住开始组字前正文的插入点。
+    external_start: Option<i32>,
     undo: Option<CommitWatch>,
     predict_double_space: bool,
     space: Option<PredictionSpace>,
@@ -270,12 +269,14 @@ impl TextService {
                 shift_watch: false,
                 caret_move: None,
                 pair_delivery: Default::default(),
+                excel_pair: None,
                 sensitive: false,
                 private_scope: false,
                 voice: None,
                 voice_press_ms: 0,
                 sensitive_context: None,
                 private_context: None,
+                external_start: None,
                 undo: None,
                 predict_double_space: false,
                 space: None,

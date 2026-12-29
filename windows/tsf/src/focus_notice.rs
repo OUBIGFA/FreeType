@@ -127,6 +127,8 @@ impl ITfThreadFocusSink_Impl for TextService_Impl {
         let panel = system_input_panel();
         {
             let mut service = self.state.borrow_mut();
+            service.external_start = None;
+            service.undo = None;
             service.focus_notice.thread_lost = true;
             service.focus_notice.system_panel |= panel;
             service.focus_notice.cancel();

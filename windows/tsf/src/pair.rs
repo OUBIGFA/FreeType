@@ -85,6 +85,7 @@ fn range_text(range: &ITfRange, cookie: u32) -> Result<Vec<u16>> {
 enum Selection {
     Tsf(ITfRange, Option<Vec<u16>>),
     Imm32(FeedSelection),
+    Excel(super::excel::Edit, Vec<u16>),
 }
 
 pub(super) struct Wrap {
@@ -104,6 +105,18 @@ impl Wrap {
         else {
             return Err(windows::Win32::Foundation::E_INVALIDARG.into());
         };
+        if let Some(edit) = super::excel::current(context)? {
+            return if edit.selected() {
+                Ok(Some(Self {
+                    target: context.clone(),
+                    selection: Selection::Excel(edit, edit.selection()?),
+                    opening,
+                    closing,
+                }))
+            } else {
+                Ok(None)
+            };
+        }
         let target = match super::surrounding(context) {
             super::Surrounding::Tsf(target) => target,
             super::Surrounding::Imm32 => {
@@ -155,6 +168,16 @@ impl Wrap {
 
     pub fn apply(&self, context: &ITfContext, cookie: u32) -> Result<()> {
         let (live, original, text) = match (&self.selection, super::surrounding(context)) {
+            (Selection::Excel(expected, text), _) => {
+                let bridge = single_selection(context, cookie)?;
+                if unsafe { bridge.IsEmpty(cookie)? }.as_bool()
+                    && super::excel::current(context)? == Some(*expected)
+                    && expected.selection()? == *text
+                {
+                    return self.replace_selection(cookie, text);
+                }
+                return Ok(());
+            }
             (Selection::Imm32(expected), super::Surrounding::Imm32) => {
                 let bridge = single_selection(context, cookie)?;
                 if unsafe { bridge.IsEmpty(cookie)? }.as_bool()
@@ -294,6 +317,9 @@ fn wrapped_text(opening: char, closing: char, text: &[u16]) -> Result<Vec<u16>> 
 pub(super) fn empty_selection(context: &ITfContext, cookie: u32) -> Result<bool> {
     if !unsafe { single_selection(context, cookie)?.IsEmpty(cookie)? }.as_bool() {
         return Ok(false);
+    }
+    if let Some(edit) = super::excel::current(context)? {
+        return Ok(!edit.selected());
     }
     match super::surrounding(context) {
         super::Surrounding::Imm32 => Ok(feed_selection(super::view_window(context))?.is_none()),
@@ -655,7 +681,7 @@ pub(super) fn commit_prepared(
     }
 }
 
-fn closes_with(open: char, close: char, key: char) -> bool {
+pub(super) fn closes_with(open: char, close: char, key: char) -> bool {
     key == close
         || matches!(
             (open, close, key),
@@ -684,6 +710,10 @@ impl Delivery {
         !self.sent && self.frames.is_empty()
     }
 
+    pub fn can_absorb(&self) -> bool {
+        !self.absorbed && self.frames.is_empty()
+    }
+
     pub fn defer(&mut self, frame: &freetype_protocol::Frame) -> bool {
         if frame.commit.is_none() && frame.preedit.is_empty() && self.frames.is_empty() {
             return false;
@@ -708,14 +738,23 @@ pub(super) enum Placement {
 }
 
 pub(super) fn placement(state: &Rc<RefCell<State>>) -> Placement {
-    let (target, pair, client) = {
+    let (target, pair, excel, client) = {
         let service = state.borrow();
         (
             service.context.clone(),
             service.pairs.last().cloned(),
+            service.excel_pair,
             service.client_id,
         )
     };
+    if let Some(excel) = excel {
+        use super::excel::Position;
+        return match target.as_ref().and_then(|context| excel.verify(context)) {
+            Some(Position::Inside) => Placement::Inside,
+            Some(Position::After | Position::Entering) => Placement::AfterTerminal,
+            None => Placement::Unknown,
+        };
+    }
     let (Some(target), Some(pair)) = (target, pair) else {
         return Placement::Unknown;
     };
@@ -751,6 +790,9 @@ pub(super) fn finish(state: &std::rc::Rc<std::cell::RefCell<super::State>>, same
         let mut service = state.borrow_mut();
         service.caret_move = None;
         let delivery = std::mem::take(&mut service.pair_delivery);
+        if !same_field || !delivery.sent || !service.pair_absorb_closing || !delivery.can_absorb() {
+            service.excel_pair = None;
+        }
         if delivery.frames.is_empty() {
             return;
         }

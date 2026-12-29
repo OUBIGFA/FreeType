@@ -81,8 +81,11 @@ pub(super) fn selection_rect(context: &ITfContext, ec: u32) -> Option<RECT> {
 
 /// 光标前最多 [`BEFORE_CHARS`] 个字（只读）。
 pub(super) fn before_text(context: &ITfContext, ec: u32) -> Option<String> {
+    text_before_range(selection_range(context, ec)?, ec)
+}
+
+pub(super) fn text_before_range(range: ITfRange, ec: u32) -> Option<String> {
     unsafe {
-        let range = selection_range(context, ec)?;
         range.Collapse(ec, TF_ANCHOR_START).ok()?;
         let mut moved = 0;
         range
@@ -255,16 +258,24 @@ pub(super) fn transitory_parent(mgr: &ITfCompartmentMgr) -> Option<ITfDocumentMg
 
 /// IMM32 应用的光标前文字：向文档所在窗口要；拿不到窗口或应用不答都算不知道。
 pub(super) fn imm32_before(context: &ITfContext) -> Option<String> {
+    imm32_before_with_position(context).map(|(text, _)| text)
+}
+
+pub(super) fn imm32_before_with_position(context: &ITfContext) -> Option<(String, i32)> {
     document_feed(view_window(context)?, |units, caret, _| {
-        let before = &units[caret.saturating_sub(BEFORE_CHARS as usize * 2)..caret];
-        let chars: Vec<char> = char::decode_utf16(before.iter().copied())
-            .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect();
-        Ok(chars[chars.len().saturating_sub(BEFORE_CHARS as usize)..]
-            .iter()
-            .collect())
+        Ok((imm32_prefix(units, caret), caret as i32))
     })
     .ok()?
+}
+
+pub(super) fn imm32_prefix(units: &[u16], caret: usize) -> String {
+    let before = &units[caret.saturating_sub(BEFORE_CHARS as usize * 2)..caret];
+    let chars: Vec<char> = char::decode_utf16(before.iter().copied())
+        .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect();
+    chars[chars.len().saturating_sub(BEFORE_CHARS as usize)..]
+        .iter()
+        .collect()
 }
 
 pub(super) fn document_feed<T>(

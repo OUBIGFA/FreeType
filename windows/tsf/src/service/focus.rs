@@ -119,6 +119,11 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
             .as_ref()
             .zip(context.as_ref())
             .is_some_and(|(old, new)| {
+                let excel = state.borrow().excel_pair;
+                if let Some(pair) = excel {
+                    let pending = state.borrow().caret_move.is_some();
+                    return pending && !disabled(Some(new)) && pair.verify(new).is_some();
+                }
                 let (suffix, client) = {
                     let service = state.borrow();
                     (
@@ -158,8 +163,12 @@ pub(super) fn on_focus(state: &Rc<RefCell<State>>, focus: Option<&ITfDocumentMgr
         s.prediction_escape = PredictionEscape::Free;
         if !same_context {
             s.pairs.clear();
+            if !keep_move {
+                s.excel_pair = None;
+            }
             s.voice = None;
         }
+        s.external_start = None;
         s.undo = None;
         s.last_caret = None;
     }

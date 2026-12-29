@@ -212,6 +212,43 @@ fn native_richedit_accepts_composition_and_commit() {
                 String::from_utf16_lossy(&text[..length as usize]),
                 "“测试”测试"
             );
+
+            // 在真实空白编辑框中上屏次选，退格交给 RichEdit 删除，再核对空格首选。
+            super::prediction_tests::use_test_lexicon(&state, "pin\t拼\t900\npin\t频\t500\n");
+            SetWindowTextW(control, w!("")).unwrap();
+            pump();
+            for (input, expected) in [(b"PIN2", "频"), (b"PIN ", "拼")] {
+                for &vk in input {
+                    let key = WPARAM(vk as usize);
+                    assert!(keys
+                        .OnTestKeyDown(&context, key, LPARAM(0))
+                        .unwrap()
+                        .as_bool());
+                    assert!(keys.OnKeyDown(&context, key, LPARAM(0)).unwrap().as_bool());
+                    pump();
+                }
+                let length = GetWindowTextW(control, &mut text);
+                assert_eq!(String::from_utf16_lossy(&text[..length as usize]), expected);
+                if expected == "频" {
+                    assert!(!keys
+                        .OnTestKeyDown(&context, WPARAM(8), LPARAM(0))
+                        .unwrap()
+                        .as_bool());
+                    SendMessageW(control, WM_KEYDOWN, Some(WPARAM(8)), Some(LPARAM(1)));
+                    SendMessageW(
+                        control,
+                        WM_KEYUP,
+                        Some(WPARAM(8)),
+                        Some(LPARAM(0xc0000001u32 as isize)),
+                    );
+                    pump();
+                    assert_eq!(GetWindowTextW(control, &mut text), 0);
+                    assert!(!keys
+                        .OnTestKeyUp(&context, WPARAM(8), LPARAM(0))
+                        .unwrap()
+                        .as_bool());
+                }
+            }
         }));
         apply(&state, Some(&context), Frame::default(), false);
         pump();

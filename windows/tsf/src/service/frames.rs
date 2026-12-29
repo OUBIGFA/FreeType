@@ -120,6 +120,7 @@ pub(super) fn apply_document(
                     if frame.pair_wrap_selection && !pair::empty_selection(context, ec)? {
                         return Err(windows::Win32::Foundation::E_ABORT.into());
                     }
+                    let excel_pair = excel::Pair::capture(context, frame, &text);
                     let insert: ITfInsertAtSelection = context.cast()?;
                     let range = insert.InsertTextAtSelection(
                         ec,
@@ -127,6 +128,7 @@ pub(super) fn apply_document(
                         &text,
                     )?;
                     range.Collapse(ec, TF_ANCHOR_END)?;
+                    state.borrow_mut().excel_pair = excel_pair;
                     range
                 };
                 // Chromium 系与 CUAS 的临时文档由宿主自己把光标放在上屏文字末尾。它们的
@@ -160,19 +162,11 @@ pub(super) fn apply_document(
                         s.pairs.push(pair);
                     }
                 }
-                // Record a short, transient suffix only after TSF accepted the commit.
-                if frame.undo_learning && frame.caret_back == 0 {
-                    let watch = before_text(context, ec).and_then(|before| {
-                        let (start, _) = before.grapheme_indices(true).next_back()?;
-                        (start > 0).then(|| CommitWatch {
-                            context: context.clone(),
-                            shortened: before[..start].to_owned(),
-                            before,
-                            armed: false,
-                        })
-                    });
-                    state.borrow_mut().undo = watch;
-                }
+                // 临时文档可能只含预编辑区，正文要等宿主接收上屏文字后才能核对。
+                let external_start = state.borrow_mut().external_start.take();
+                let watch = (frame.undo_learning && frame.caret_back == 0 && !text.is_empty())
+                    .then(|| CommitWatch::new(context, &range, &text, external_start));
+                state.borrow_mut().undo = watch;
             }
             if !frame.preedit.is_empty() {
                 let comp = match composition.take() {
@@ -263,6 +257,7 @@ pub(super) fn note_frame(state: &Rc<RefCell<State>>, frame: &Frame) {
     s.pair_absorb_closing = frame.pair_absorb_closing;
     if !frame.pair_enabled {
         s.pairs.clear();
+        s.excel_pair = None;
     }
     s.busy = !s.predicting
         && (!frame.preedit.is_empty() || !frame.candidates.is_empty() || frame.title.is_some());
@@ -580,7 +575,7 @@ pub(super) fn caret_tick(state: &Rc<RefCell<State>>) -> bool {
     let focused = manager
         .as_ref()
         .is_some_and(|mgr| unsafe { mgr.IsThreadFocus() }.is_ok_and(|focus| focus.as_bool()));
-    let mut s = state.borrow_mut();
+    let s = state.borrow();
     let Some(pending) = s.caret_move else {
         return false;
     };
@@ -609,20 +604,45 @@ pub(super) fn caret_tick(state: &Rc<RefCell<State>>) -> bool {
         }
         keys::CaretStep::Send(steps) => steps,
     };
-    s.pair_delivery.sent = true;
+    let (excel, context) = (s.excel_pair, s.context.clone());
     drop(s);
+    let enter_edit = if let Some(pair) = excel {
+        match context.as_ref().and_then(|context| pair.verify(context)) {
+            Some(excel::Position::Entering) => true,
+            Some(excel::Position::After) => false,
+            _ => {
+                pair::finish(state, true);
+                return false;
+            }
+        }
+    } else {
+        false
+    };
+    // 查询宿主时可能同步触发焦点切换，原来的移动任务已被取消。
+    if state.borrow().caret_move != Some(pending) {
+        return false;
+    }
+    state.borrow_mut().pair_delivery.sent = true;
     // 只为成对标点挪光标；联想选词始终通过 TSF 编辑区完成，不发送辅助键。
-    let key = |up: bool, last: bool| INPUT {
+    let inputs = caret_inputs(steps, enter_edit);
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != inputs.len() {
+        crate::log::write("发送辅助按键失败", &format!("{sent}/{}", inputs.len()));
+        pair::finish(state, true);
+        return false;
+    }
+    true
+}
+
+fn caret_inputs(steps: usize, enter_edit: bool) -> Vec<INPUT> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_F2;
+    let key = |vk, scan, flags, last: bool| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: VK_LEFT,
-                wScan: 0x4b,
-                dwFlags: if up {
-                    KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
-                } else {
-                    KEYEVENTF_EXTENDEDKEY
-                },
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
                 dwExtraInfo: if last {
                     keys::CARET_END_TAG
                 } else {
@@ -632,14 +652,45 @@ pub(super) fn caret_tick(state: &Rc<RefCell<State>>) -> bool {
             },
         },
     };
-    let inputs: Vec<INPUT> = (0..steps)
-        .flat_map(|index| [key(false, false), key(true, index + 1 == steps)])
-        .collect();
-    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    if sent as usize != inputs.len() {
-        crate::log::write("发送辅助按键失败", &format!("{sent}/{}", inputs.len()));
-        pair::finish(state, true);
-        return false;
+    let mut inputs = Vec::with_capacity((steps + usize::from(enter_edit)) * 2);
+    if enter_edit {
+        inputs.push(key(VK_F2, 0x3c, Default::default(), false));
+        inputs.push(key(VK_F2, 0x3c, KEYEVENTF_KEYUP, false));
     }
-    true
+    for index in 0..steps {
+        inputs.push(key(VK_LEFT, 0x4b, KEYEVENTF_EXTENDEDKEY, false));
+        inputs.push(key(
+            VK_LEFT,
+            0x4b,
+            KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+            index + 1 == steps,
+        ));
+    }
+    inputs
+}
+
+#[test]
+fn excel_only_prepends_f2_in_entry_mode_and_tags_the_last_release() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_F2;
+    let inputs = |enter| {
+        caret_inputs(1, enter)
+            .into_iter()
+            .map(|input| {
+                let key = unsafe { input.Anonymous.ki };
+                (key.wVk, key.dwFlags, key.dwExtraInfo)
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        (VK_F2, Default::default(), keys::OWN_INPUT_TAG),
+        (VK_F2, KEYEVENTF_KEYUP, keys::OWN_INPUT_TAG),
+        (VK_LEFT, KEYEVENTF_EXTENDEDKEY, keys::OWN_INPUT_TAG),
+        (
+            VK_LEFT,
+            KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+            keys::CARET_END_TAG,
+        ),
+    ];
+    assert_eq!(inputs(true), expected);
+    assert_eq!(inputs(false), &expected[2..]);
 }

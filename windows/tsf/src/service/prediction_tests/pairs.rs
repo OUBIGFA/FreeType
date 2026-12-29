@@ -270,6 +270,110 @@ fn wrap_selection_rechecks_imm32_text_and_range_after_a_delayed_lock() {
 }
 
 #[test]
+fn excel_wrap_rechecks_the_editor_when_imm32_reports_no_selection() {
+    for (start, end, text, expected) in [
+        (1, 3, "前测试后", "前【测试】后"),
+        (1, 3, "前修改后", "前修改后"),
+        (0, 2, "前测试后", "前测试后"),
+        (1, 1, "前测试后", "前测试后"),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            let window = editor.store.window.get();
+            editor.store.app_text.replace(wide("前测试后"));
+            let _initial = excel::test_edit(window, 4, 1, 3);
+            editor.store.deny_sync_write.set(true);
+            editor.store.defer_write.set(true);
+            press_opening(editor, &keys);
+            let _live = excel::test_edit(window, 4, start, end);
+            editor.store.app_text.replace(wide(text));
+            editor.store.app_selection.set(Some((start, end)));
+            finish_deferred_write(editor);
+            assert_eq!(*editor.store.app_text.borrow(), wide(expected));
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn excel_only_keeps_a_pending_move_in_the_same_editor_with_the_same_pair() {
+    for (same_window, text, keep) in [
+        (true, "【】", true),
+        (true, "【字", false),
+        (false, "【】", false),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            let window = editor.store.window.get();
+            let _initial = excel::test_edit(window, 0, 0, 0);
+            press_opening(editor, &keys);
+            assert!(state.borrow().caret_move.is_some());
+            let next = ParentDocument::new(editor, true, "");
+            let live = if same_window { window } else { HWND::default() };
+            let _live = excel::test_edit(live, 2, 2, 2);
+            editor.store.app_text.replace(wide(text));
+            on_focus(&state, Some(&next.document));
+            assert_eq!(state.borrow().caret_move.is_some(), keep);
+            assert_eq!(state.borrow().excel_pair.is_some(), keep);
+        });
+    }
+}
+
+#[test]
+fn excel_closing_depends_on_the_switch_and_verified_caret_even_after_tsf_empties() {
+    for (enabled, moved) in [(false, false), (true, false), (true, true)] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            let window = editor.store.window.get();
+            let _initial = excel::test_edit(window, 0, 0, 0);
+            apply(
+                &state,
+                Some(&editor.context),
+                Frame {
+                    commit: Some("【】".into()),
+                    caret_back: 1,
+                    pair_enabled: true,
+                    pair_absorb_closing: enabled,
+                    ..Frame::default()
+                },
+                true,
+            );
+            assert!(editor.store.text.borrow().is_empty());
+            assert!(state.borrow().excel_pair.is_some());
+            let caret = if moved { 1 } else { 2 };
+            let _live = excel::test_edit(window, 2, caret, caret);
+            if moved {
+                state.borrow_mut().pair_delivery.sent = true;
+                assert!(pair::placement(&state) == pair::Placement::Inside);
+                pair::finish(&state, true);
+            }
+            let closing = Key {
+                keysym: b']' as u32,
+                test: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                verified_pair_key(&state, Some(&editor.context), closing).is_some(),
+                enabled
+            );
+            if enabled {
+                assert!(keys
+                    .OnKeyDown(&editor.context, WPARAM(0xdd), LPARAM(0))
+                    .unwrap()
+                    .as_bool());
+                assert!(verified_pair_key(&state, Some(&editor.context), closing).is_none());
+                assert_eq!(*editor.store.app_text.borrow(), wide("【】"));
+            }
+            assert_eq!(state.borrow().caret_move.is_some(), !moved);
+        });
+    }
+}
+
+#[test]
 fn wrap_selection_in_full_parent_skips_the_empty_transitory_document() {
     in_editor(|editor, state, keys| unsafe {
         editor.store.transitory.set(true);

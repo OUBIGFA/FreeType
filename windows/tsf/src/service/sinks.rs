@@ -60,6 +60,8 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         s.sensitive = false;
         s.private_scope = false;
         s.key_preview = None;
+        s.external_start = None;
+        s.undo = None;
         s.ctrl_space_toggled = None;
         s.shift.cancel();
         s.ctrl.cancel();
@@ -172,6 +174,8 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             {
                 let mut s = self.state.borrow_mut();
                 s.key_preview = None;
+                s.external_start = None;
+                s.undo = None;
                 s.prediction_escape = PredictionEscape::Free;
                 s.ctrl_space_toggled = None;
                 s.shift.cancel();

@@ -72,6 +72,33 @@ fn key_test_does_not_learn_or_forget_before_the_key_is_accepted() {
 }
 
 #[test]
+fn undoing_a_homophone_only_removes_that_use_and_does_not_boost_the_correction() {
+    let mut host = host("homophone-undo");
+    let engine = host.engine_ref().unwrap();
+    for _ in 0..2 {
+        typing(&mut host, "pin");
+        assert_eq!(press(&mut host, 0x20).commit.as_deref(), Some("拼"));
+    }
+    let prior = engine.export_learning().unwrap();
+    typing(&mut host, "pin");
+    let frame = press(&mut host, 0x20);
+    assert_eq!(frame.commit.as_deref(), Some("拼"));
+    assert!(frame.undo_learning);
+    assert_eq!(engine.history_count("拼"), 3);
+    assert!(!press_with_before(&mut host, keysym::BACKSPACE, "拼").handled);
+    assert!(host.handle(1, Request::UndoCommitLearning).ok);
+    assert_eq!(engine.export_learning().unwrap(), prior);
+    let choices = typing(&mut host, "pin");
+    let index = choices.candidates.iter().position(|c| c == "频").unwrap();
+    let chosen = host.handle(1, Request::Select { index }).frame.unwrap();
+    assert_eq!(chosen.commit.as_deref(), Some("频"));
+    assert_eq!(engine.history_count("频"), 1);
+    assert_eq!(engine.code_choice_heat("pin", "频", 0), 1.0);
+    assert_eq!(typing(&mut host, "pin").candidates[0], "拼");
+    cleanup(&host);
+}
+
+#[test]
 fn chinese_enter_learns_raw_letters_and_confirmed_delete_undoes_only_last_use() {
     let mut host = learning_host("raw-enter");
     for _ in 0..3 {

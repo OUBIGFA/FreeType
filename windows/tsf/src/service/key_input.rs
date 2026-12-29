@@ -9,20 +9,34 @@ pub(super) fn own_input() -> bool {
     )
 }
 
-/// 只读一下光标前的字（同步）。
+/// 复用组字前的同步读取。临时输入区上屏后会被清空，不能用它的位置核对正文。
 pub(super) fn read_before(state: &Rc<RefCell<State>>, context: &ITfContext) -> Option<String> {
+    state.borrow_mut().external_start = None;
     let target = match surrounding(context) {
-        Surrounding::Imm32 => return imm32_before(context),
+        Surrounding::Imm32 => {
+            let (text, start) = imm32_before_with_position(context)?;
+            state.borrow_mut().external_start = Some(start);
+            return Some(text);
+        }
         Surrounding::Tsf(target) => target,
     };
     let client_id = state.borrow().client_id;
-    let out: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
-    let (out2, context2) = (out.clone(), target.clone());
+    let external = target.as_raw() != context.as_raw();
+    let out = Rc::new(std::cell::Cell::new(None));
+    let (slot, doc) = (out.clone(), target.clone());
     edit_with(&target, client_id, TF_ES_SYNC | TF_ES_READ, move |ec| {
-        *out2.borrow_mut() = before_text(&context2, ec);
+        if let Some(range) = selection_range(&doc, ec) {
+            let start = if external {
+                caret_position(&range)
+            } else {
+                None
+            };
+            slot.set(Some((text_before_range(range, ec), start)));
+        }
         Ok(())
     });
-    let text = out.borrow_mut().take();
+    let (text, start) = out.take()?;
+    state.borrow_mut().external_start = start;
     text
 }
 
@@ -32,64 +46,199 @@ pub(super) fn key_before(state: &Rc<RefCell<State>>, context: &ITfContext) -> Op
         s.mode == Mode::Chinese || s.want_before
     };
     if wants {
+        // 退格预询问已经读过应用正文，不再向宿主要一次。
+        if let Some(watch) = &state.borrow().undo {
+            if let Some(text) = &watch.pending {
+                return Some(text.before.clone());
+            }
+        }
         read_before(state, context)
     } else {
         None
     }
 }
 
+pub(super) struct CommitWatch {
+    context: ITfContext,
+    suffix: String,
+    position: Option<i32>,
+    pending: Option<BackspaceText>,
+}
+
+fn caret_position(range: &ITfRange) -> Option<i32> {
+    use windows::Win32::UI::TextServices::ITfRangeACP;
+    let (mut start, mut length) = (0, 0);
+    unsafe {
+        range
+            .cast::<ITfRangeACP>()
+            .ok()?
+            .GetExtent(&mut start, &mut length)
+            .ok()?
+    };
+    (start >= 0 && length == 0).then_some(start)
+}
+
+impl CommitWatch {
+    pub(super) fn new(
+        context: &ITfContext,
+        range: &ITfRange,
+        text: &[u16],
+        external_start: Option<i32>,
+    ) -> Self {
+        let mut tail = &text[text.len().saturating_sub(BEFORE_CHARS as usize)..];
+        if matches!(tail.first(), Some(0xdc00..=0xdfff)) {
+            tail = &tail[1..];
+        }
+        Self {
+            context: context.clone(),
+            suffix: String::from_utf16_lossy(tail),
+            position: match external_start {
+                Some(start) => start.checked_add(text.len() as i32),
+                None => caret_position(range),
+            },
+            pending: None,
+        }
+    }
+}
+
+// 只在紧接上屏的普通退格按下和确认时读取。右侧文字用于区分删除与单纯左移。
+struct BackspaceText {
+    before: String,
+    after: Vec<u16>,
+    after_len: i32,
+    position: Option<i32>,
+}
+
+impl BackspaceText {
+    fn read(client_id: u32, context: &ITfContext) -> Option<Self> {
+        let target = match surrounding(context) {
+            Surrounding::Imm32 => {
+                return document_feed(view_window(context)?, |units, caret, info| {
+                    if info.dwCompStrLen != 0 || info.dwTargetStrLen != 0 {
+                        return Ok(None);
+                    }
+                    Ok(Some(Self {
+                        before: imm32_prefix(units, caret),
+                        after: units[caret..units.len().min(caret + BEFORE_CHARS as usize)]
+                            .to_vec(),
+                        after_len: (units.len() - caret) as i32,
+                        position: Some(caret as i32),
+                    }))
+                })
+                .ok()
+                .flatten()
+                .flatten()
+            }
+            Surrounding::Tsf(target) => target,
+        };
+        let out = Rc::new(std::cell::Cell::new(None));
+        let (slot, doc) = (out.clone(), target.clone());
+        edit_with(
+            &target,
+            client_id,
+            TF_ES_SYNC | TF_ES_READ,
+            move |ec| unsafe {
+                let Some(range) = selection_range(&doc, ec) else {
+                    return Ok(());
+                };
+                if !range.IsEmpty(ec)?.as_bool() {
+                    return Ok(());
+                }
+                let position = caret_position(&range);
+                let Some(before) = text_before_range(range.Clone()?, ec) else {
+                    return Ok(());
+                };
+                let (mut moved, mut len) = (0, 0);
+                range.ShiftEnd(ec, BEFORE_CHARS, &mut moved, std::ptr::null())?;
+                let mut buf = [0; BEFORE_CHARS as usize + 1];
+                range.GetText(ec, 0, &mut buf, &mut len)?;
+                // 右侧全是相同的字时，左移一位也能读到相同片段。片段已满才查文末。
+                let after_len = if moved < BEFORE_CHARS {
+                    moved
+                } else if let (Some(at), Some(end)) = (position, caret_position(&doc.GetEnd(ec)?)) {
+                    end - at
+                } else {
+                    return Ok(());
+                };
+                slot.set(Some(Self {
+                    before,
+                    after: buf[..buf.len().min(len as usize)].to_vec(),
+                    after_len,
+                    position,
+                }));
+                Ok(())
+            },
+        );
+        out.take()
+    }
+
+    fn deleted_in(&self, now: &Self) -> bool {
+        let Some((at, removed)) = self.before.grapheme_indices(true).next_back() else {
+            return false;
+        };
+        let expected = &self.before[..at];
+        // 窗口已满时退格会带进更早的字。短前文必须完全相等，空串不作通配。
+        let matches = if self.before.encode_utf16().count() >= BEFORE_CHARS as usize {
+            now.before.ends_with(expected)
+        } else {
+            now.before == expected
+        };
+        if !matches || self.after_len != now.after_len || self.after != now.after {
+            return false;
+        }
+        match (self.position, now.position) {
+            (Some(old), Some(new)) => old - new == removed.encode_utf16().count() as i32,
+            (None, None) => self.before != now.before,
+            _ => false,
+        }
+    }
+}
+
 pub(super) fn watch_backspace(state: &Rc<RefCell<State>>, context: Option<&ITfContext>, vk: u16) {
-    if vk != 0x08
-        || moment().other_modifiers
-        || unsafe { GetAsyncKeyState(0x10) } < 0
-        || composing(state)
-    {
-        state.borrow_mut().undo = None;
+    check_deletion(state, context, vk == 0x08);
+}
+
+fn check_deletion(state: &Rc<RefCell<State>>, context: Option<&ITfContext>, backspace: bool) {
+    let Some(mut watch) = state.borrow_mut().undo.take() else {
+        return;
+    };
+    // 部分宿主不转发松开事件，在下一键进入引擎前补核一次。
+    if (!backspace && watch.pending.is_none()) || state.borrow().private_scope || composing(state) {
         return;
     }
-    let Some(context) = context else {
+    if backspace && (moment().other_modifiers || unsafe { GetAsyncKeyState(0x10) } < 0) {
+        return;
+    }
+    let Some(context) = context.filter(|c| same_object(&watch.context, *c)) else {
         return;
     };
-    let before = {
-        let state = state.borrow();
-        let Some(watch) = state
-            .undo
-            .as_ref()
-            .filter(|watch| same_object(&watch.context, context))
-        else {
-            return;
-        };
-        watch.before.clone()
+    let client_id = state.borrow().client_id;
+    let Some(now) = BackspaceText::read(client_id, context) else {
+        return;
     };
-    let valid = read_before(state, context).as_deref() == Some(before.as_str());
-    let mut state = state.borrow_mut();
-    if valid {
-        if let Some(watch) = state.undo.as_mut() {
-            watch.armed = true;
-        }
-    } else {
-        state.undo = None;
+    if watch
+        .pending
+        .as_ref()
+        .is_some_and(|old| old.deleted_in(&now))
+    {
+        let _ = call(state, &Request::UndoCommitLearning);
+    } else if backspace
+        && now.before.ends_with(&watch.suffix)
+        && watch.position.is_none_or(|pos| now.position == Some(pos))
+    {
+        watch.pending = Some(now);
+        state.borrow_mut().undo = Some(watch);
     }
 }
 
 pub(super) fn confirm_backspace(state: &Rc<RefCell<State>>, context: Option<&ITfContext>) {
-    let Some(context) = context.filter(|context| !disabled(Some(context))) else {
-        return;
-    };
-    let expected = {
-        let state = state.borrow();
-        let Some(watch) = state
-            .undo
-            .as_ref()
-            .filter(|watch| watch.armed && same_object(&watch.context, context))
-        else {
-            return;
-        };
-        watch.shortened.clone()
-    };
-    if read_before(state, context).is_some_and(|before| before.ends_with(&expected)) {
-        state.borrow_mut().undo = None;
-        let _ = call(state, &Request::UndoCommitLearning);
+    if state
+        .borrow()
+        .undo
+        .as_ref()
+        .is_some_and(|w| w.pending.is_some())
+    {
+        check_deletion(state, context.filter(|c| !disabled(Some(c))), false);
     }
 }
 
@@ -99,6 +248,30 @@ pub(super) fn verified_pair_key(
     key: Key,
 ) -> Option<(PairEdit, bool)> {
     let context = context?;
+    // Excel 的临时文档在上屏后已清空。只接受本次补全后的第一个匹配键，
+    // 左移已送达时也要复核光标确实在这两个标点之间。
+    let excel = state.borrow().excel_pair;
+    if let Some(pair) = excel {
+        let s = state.borrow();
+        let pending = s.caret_move.is_some();
+        let available = s.pair_enabled
+            && s.pair_absorb_closing
+            && !s.busy
+            && s.composition.is_none()
+            && s.pair_delivery.can_absorb();
+        drop(s);
+        let matched = available
+            && pair.closes(key)
+            && match pair.verify(context) {
+                Some(excel::Position::Inside) => true,
+                Some(excel::Position::Entering | excel::Position::After) => pending,
+                None => false,
+            };
+        if !pending && (!key.test || !matched) {
+            state.borrow_mut().excel_pair = None;
+        }
+        return matched.then_some((PairEdit::Skip, true));
+    }
     let (action, composition, client_id, arrow_pending) = {
         let s = state.borrow();
         if !s.pair_enabled || (s.busy && s.composition.is_none()) {

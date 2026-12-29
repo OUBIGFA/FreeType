@@ -632,13 +632,17 @@ fn open_prediction_with(
 }
 
 pub(super) fn use_test_host(state: &Rc<RefCell<State>>) {
+    use_test_lexicon(state, "ce shi\t测试\t1000\n");
+}
+
+pub(super) fn use_test_lexicon(state: &Rc<RefCell<State>>, words: &str) {
     let data = std::env::temp_dir().join(format!(
         "freetype-digit-{}-{}",
         std::process::id(),
         unsafe { GetCurrentThreadId() }
     ));
     let mut host = freetype_server::host::Host::new(freetype_server::store::Store::new(data));
-    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str("ce shi\t测试\t1000\n").unwrap();
+    let lexicon = wowtype_core::MemoryLexicon::from_tsv_str(words).unwrap();
     host.install_engine(Ok(wowtype_core::Engine::new(
         std::sync::Arc::new(lexicon),
         std::sync::Arc::new(wowtype_core::BigramLm::default()),
@@ -981,6 +985,7 @@ fn choose_space(
 }
 
 mod focus;
+mod learning;
 mod pairs;
 
 thread_local! {
