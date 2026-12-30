@@ -296,7 +296,9 @@ impl UserLexicon {
                 rebuild = true;
             }
         }
+        let mut codes_changed = false;
         if let Ok(mut slot) = self.codes.write() {
+            codes_changed = *slot != codes;
             *slot = codes;
         }
         if let Ok(mut slot) = self.phrases.write() {
@@ -304,6 +306,11 @@ impl UserLexicon {
         }
         if rebuild {
             self.rebuild();
+        } else if codes_changed {
+            // 字母编码（dz、mail）不进词库快照，但同样决定候选：查询结果缓存要一起作废，
+            // 否则关掉快捷短语后旧短语照出，新加的短语也要等缓存过期才打得出来。
+            self.generation
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         count
     }

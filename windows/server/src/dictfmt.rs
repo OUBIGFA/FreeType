@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use wowtype_core::msime::{self, DictEntry, LineError, Parsed, QuickPhrase};
+use wowtype_core::{Lexicon, Syllable};
 
 /// 没写权重的词条用这个（和水杉一样）。
 const DEFAULT_WEIGHT: u32 = 10000;
@@ -49,39 +50,37 @@ pub trait Reading {
     fn pinyin(&self, word: &str) -> Option<String>;
 }
 
-/// 从词库文件建的读音表：整词优先，否则逐字取频次最高的读音。
 #[derive(Default)]
 pub struct LexiconReading {
     words: HashMap<String, (String, f64)>,
 }
 
 impl LexiconReading {
-    /// 只收 `wanted` 里的词和它们的字（词库很大，全收太占内存）。
-    pub fn from_tsv(text: &str, wanted: &[String]) -> Self {
-        let mut need: std::collections::HashSet<String> = wanted.iter().cloned().collect();
-        for word in wanted {
-            for c in word.chars() {
-                need.insert(c.to_string());
-            }
-        }
+    pub fn new(lexicon: &dyn Lexicon, wanted: &[String]) -> Self {
+        let mut need: HashSet<String> = wanted.iter().cloned().collect();
+        need.extend(
+            wanted
+                .iter()
+                .flat_map(|word| word.chars())
+                .map(|ch| ch.to_string()),
+        );
         let mut words: HashMap<String, (String, f64)> = HashMap::new();
-        for line in text.lines() {
-            let mut cols = line.split('\t');
-            let (Some(pinyin), Some(word)) = (cols.next(), cols.next()) else {
-                continue;
-            };
-            if !need.contains(word) {
-                continue;
+        lexicon.visit_readings(&need, &mut |word, freq, keys| {
+            if words.get(word).is_some_and(|(_, best)| *best >= freq) {
+                return;
             }
-            let freq: f64 = cols
-                .next()
-                .and_then(|f| f.trim().parse().ok())
-                .unwrap_or(0.0);
-            let better = words.get(word).is_none_or(|(_, f)| freq > *f);
-            if better {
-                words.insert(word.to_string(), (pinyin.trim().to_string(), freq));
+            let mut reading = Vec::with_capacity(keys.len());
+            for key in keys {
+                let Some(syllable) = Syllable::from_id(key.id) else {
+                    return;
+                };
+                reading.push(syllable.text);
+                if key.erhua {
+                    reading.push("r");
+                }
             }
-        }
+            words.insert(word.to_string(), (reading.join(" "), freq));
+        });
         Self { words }
     }
 }
@@ -92,8 +91,8 @@ impl Reading for LexiconReading {
             return Some(pinyin.clone());
         }
         let mut out = Vec::new();
-        for c in word.chars() {
-            out.push(self.words.get(&c.to_string())?.0.clone());
+        for ch in word.chars() {
+            out.push(self.words.get(&ch.to_string())?.0.as_str());
         }
         (!out.is_empty()).then(|| out.join(" "))
     }
@@ -1177,10 +1176,41 @@ mod tests {
 
     #[test]
     fn lexicon_reading_prefers_whole_word_then_chars() {
-        let lexicon = "hao\t好\t100\nhao\t号\t50\nni\t你\t90\nni hao\t你好\t800\nhang\t行\t10\nxing\t行\t80\n";
-        let reading =
-            LexiconReading::from_tsv(lexicon, &["你好".into(), "你行".into(), "龘".into()]);
+        // 「银行」的整词读音不是逐字常用读音；绿色检查 ü 的写法。
+        let text = "hao\t好\t100\nhao\t号\t50\nni\t你\t90\nni hao\t你好\t800\nhang\t行\t10\nxing\t行\t80\n\
+                    yin\t银\t30\nyin hang\t银行\t500\nlv\t绿\t20\nse\t色\t20\n\
+                    chong qing\t重庆\t500\nzhong qing\t重庆\t10\n";
+        // 安装包只带编译索引，没有同名的文本词库：两种词库都要能注音。
+        let dir = std::env::temp_dir().join(format!("freetype-reading-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tsv, index) = (dir.join("source.tsv"), dir.join("lexicon.ftd"));
+        std::fs::write(&tsv, text).unwrap();
+        wowtype_core::lexicon::MappedLexicon::compile(&tsv, &index).unwrap();
+        std::fs::remove_file(&tsv).unwrap();
+        let compiled =
+            wowtype_core::lexicon::MappedLexicon::open_deployed(&index, &dir.join("record"))
+                .unwrap();
+        let plain = wowtype_core::MemoryLexicon::from_tsv_str(text).unwrap();
+        let wanted = ["你好", "你行", "银行", "绿色", "重庆", "龘"].map(String::from);
+        for lexicon in [&compiled as &dyn Lexicon, &plain] {
+            check_readings(&LexiconReading::new(lexicon, &wanted));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn check_readings(reading: &LexiconReading) {
+        assert_eq!(
+            reading.pinyin("重庆").as_deref(),
+            Some("chong qing"),
+            "没有单字条目时仍能按整词注音"
+        );
         assert_eq!(reading.pinyin("你好").as_deref(), Some("ni hao"));
+        assert_eq!(
+            reading.pinyin("银行").as_deref(),
+            Some("yin hang"),
+            "整词优先"
+        );
+        assert_eq!(reading.pinyin("绿色").as_deref(), Some("lv se"));
         assert_eq!(
             reading.pinyin("你行").as_deref(),
             Some("ni xing"),

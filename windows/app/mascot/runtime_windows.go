@@ -356,6 +356,9 @@ func (h *mascotHost) createMainWindow() {
 		h.RendererFailed(h.native.Error.Error())
 		return
 	}
+	if !s.Visible || s.DisplayMode == "candidate" {
+		h.native.SetVisible(false, time.Now())
+	}
 	h.native.OnDrag = h.StartDrag
 	h.native.OnState = func(state string) {
 		if h.sound != nil {
@@ -381,6 +384,9 @@ func (h *mascotHost) createMainWindow() {
 		IgnoreMouseEvents: s.ClickThroughLocked,
 	})
 	h.win = win
+	// mygo draws the first frame while hidden. Only expose the window once
+	// that frame is ready and the main thread can process candidate events.
+	win.OnReadyToShow(h.Ready)
 	h.hwnd.Store(win.NativeHandle())
 	watchCandidateZOrder(win.NativeHandle())
 	h.attachNativeInput()
@@ -388,8 +394,6 @@ func (h *mascotHost) createMainWindow() {
 	// Apply initial position in DIPs (either persisted position clamped to work area, or bottom-right).
 	h.placeInitialWindow(s)
 	h.applyInputRegionsLocked()
-	h.rendererReady.Store(true)
-	h.applyPlacement()
 }
 
 func (h *mascotHost) placeInitialWindow(s Settings) {

@@ -30,7 +30,6 @@ impl Host {
                 | Request::ImportSettings { .. }
                 | Request::MergeSettings { .. }
                 | Request::ForgetWords { .. }
-                | Request::AddUserWord { .. }
                 | Request::ClearLearned
                 | Request::ToggleMode { .. }
                 | Request::Command { .. }
@@ -664,7 +663,8 @@ impl Host {
                     }),
             ),
             // 词库管理在后台读写、建索引并自行登记修改，见 Host::dictionary_job
-            request @ (Request::ImportDictionary { .. }
+            request @ (Request::AddUserWord { .. }
+            | Request::ImportDictionary { .. }
             | Request::ReplaceDictionary { .. }
             | Request::RemoveDictionary { .. }
             | Request::UpdateDictionary { .. }
@@ -759,7 +759,6 @@ impl Host {
                     ..Response::ok()
                 }
             }
-            Request::AddUserWord { word, pinyin } => self.add_user_word(word, pinyin),
             Request::ClearLearned => {
                 let Some(engine) = self.engine.as_deref() else {
                     return Response::error("词库还在载入，请稍后再试");

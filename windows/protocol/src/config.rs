@@ -470,7 +470,7 @@ pub struct Config {
     pub shift_keeps_panel: bool,
     /// 邮箱、网址补全：打 @ 出常用邮箱后缀，打 gmail. 出 .com 等。
     pub email_completion: bool,
-    /// 至少四个完整音节后补一个词库长词，默认开启，与上屏联想独立。
+    /// 词语前缀补全：中文至少两个完整音节，英文见 `add_english_prefix`；默认开启，与上屏联想独立。
     pub long_word_completion: bool,
     /// 中英混输（默认关）：全拼里夹着英文词时给出中英混排的整句（zhegeideabucuo -> 这个idea不错）。
     pub mixed_english: bool,

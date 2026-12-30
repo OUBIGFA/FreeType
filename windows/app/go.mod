@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/creativeprojects/go-selfupdate v1.7.1
-	github.com/egoist/mygo v1.0.0-beta.18.0.20261229020508-b80c8d11e5b5
+	github.com/egoist/mygo v1.0.0-beta.19.0.20261230030745-48719f141990
 	github.com/google/go-github/v93 v93.0.0
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0

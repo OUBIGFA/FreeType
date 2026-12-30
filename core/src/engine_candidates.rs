@@ -215,6 +215,9 @@ impl Engine {
                 );
             }
         }
+        if raw_display.is_none() && self.config.typo_correction {
+            lift_typo_word(&mut result, raw);
+        }
         self.demote_rare_words(at_ms, &mut result);
         if self.config.fuzzy {
             self.keep_literal_words(&normalized, raw.len(), at_ms, &mut result)?;

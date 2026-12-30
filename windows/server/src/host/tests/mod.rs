@@ -16,6 +16,13 @@ mod sync;
 mod voice;
 
 fn host(name: &str) -> Host {
+    // 与 serve 一样先设置进程优先级。否则后台线程从测试进程的普通优先级再降两级，
+    // 机器繁忙时，诊断和同步任务可能还没得到执行机会就已超时。
+    #[cfg(windows)]
+    {
+        static PRIORITIZE: std::sync::Once = std::sync::Once::new();
+        PRIORITIZE.call_once(crate::prioritize_input);
+    }
     let dir = std::env::temp_dir().join(format!("freetype-host-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut host = Host::new(Store::new(dir));

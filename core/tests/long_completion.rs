@@ -28,6 +28,37 @@ fn exact_homophones_stay_ahead_of_unlearned_extensions() {
     );
     assert!(result.iter().any(|c| c.long_completion), "补全仍应可选");
 }
+
+/// 冷僻同音词压在列表最后，没用过的补全仍跟在常用同音词后面，不能被一起带到末尾。
+#[test]
+fn rare_homophones_do_not_push_completions_out_of_reach() {
+    let mut words = String::from(
+        "shu ju\t数据\t900000\nshu ju\t书局\t90000\nshu\t书\t800000\nju\t句\t700000\n\
+         shu ju ku\t数据库\t500000\nshu ju fen xi\t数据分析\t400000\n",
+    );
+    // 冷僻同音词有两种：词频不到 100 的压在最后，100 到 1000 的跟在常用词后面。
+    for (c, freq) in "蔬疏梳抒舒叔淑输殊枢"
+        .chars()
+        .zip([5, 500].into_iter().cycle())
+    {
+        words.push_str(&format!("shu ju\t{c}具\t{freq}\nshu\t{c}\t9000\n"));
+    }
+    let mut e = wowtype_core::Engine::new(
+        std::sync::Arc::new(wowtype_core::MemoryLexicon::from_tsv_str(&words).unwrap()),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    );
+    e.set_max_candidates(1000);
+    e.set_long_word_completion(true);
+    let found: Vec<_> = e.input("shuju").into_iter().map(|c| c.text).collect();
+    let at = |word: &str| found.iter().position(|text| text == word).unwrap();
+    assert_eq!(at("数据"), 0);
+    for word in ["数据库", "数据分析"] {
+        assert!(at("书局") < at(word), "常用同音词在前：{found:?}");
+        assert!(at(word) < 7, "{word} 要在第一页：{found:?}");
+    }
+    assert!(found.iter().any(|text| text == "蔬具"), "冷僻词仍可选");
+}
+
 use std::sync::Arc;
 
 use wowtype_core::session::{Key, Session};

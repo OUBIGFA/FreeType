@@ -283,14 +283,18 @@ func (v *NativeView) frameRate() int {
 	return idleFrameRate
 }
 
+func (v *NativeView) ensureWorker() {
+	if v.worker == nil {
+		v.worker = startNativeWorker()
+	}
+}
+
 // start advances the scene and hands its draw state to the worker. The scene
 // does not build the next frame until the worker returns the previous one (collect).
 func (v *NativeView) start(now time.Time, cols, rows, pad int, density float64) {
 	s := v.Scene.settings
 	v.Scene.Advance(now)
-	if v.worker == nil {
-		v.worker = startNativeWorker()
-	}
+	v.ensureWorker()
 	job := v.spareJob
 	if job == nil {
 		job = &nativeJob{}

@@ -295,3 +295,35 @@ fn fuzzy_alias_does_not_chain_two_initial_or_final_changes() {
         "en/eng plus eng/ong must not become en/ong: {len:?}"
     );
 }
+
+/// 按错一个键的常用词不能被「全拼夹声母」拼出来的冷僻组合挤出第一页。
+#[test]
+fn one_key_typo_of_a_common_word_beats_rare_mixed_abbreviations() {
+    let input = |rare: u32, typo: bool, text: &str| -> Vec<String> {
+        let mut e = engine(&format!(
+            "wei xin\t微信\t518006\nwei xie ni\t威胁你\t{rare}\nwei xiao ni\t微笑你\t{rare}\n\
+             wei xi nan\t为西南\t{rare}\nwei xin nv\t微信女\t{rare}\nwei\t为\t9000\n\
+             bu shi\t不是\t9000000\nbu shi he\t不适合\t60000\nke yi\t可以\t14122519\n\
+             ke yan\t科研\t200000\nyi xia\t一下\t8000000\n\
+             yi ge\t一个\t21209365\nyi ge ge\t一个个\t219978\n"
+        ));
+        e.set_max_candidates(100);
+        e.set_typo_correction(typo);
+        e.input(text).into_iter().map(|c| c.text).collect()
+    };
+    // 常用得多：排第一，原来的首选紧跟其后。
+    let plain = input(5000, false, "weixni");
+    let found = input(5000, true, "weixni");
+    assert_eq!(found[..2], ["微信".into(), plain[0].clone()], "{found:?}");
+    // 差距不大：首选不动，纠错的词排第二。
+    let plain = input(50_000, false, "weixni");
+    let found = input(50_000, true, "weixni");
+    assert_eq!(found[..2], [plain[0].clone(), "微信".into()], "{found:?}");
+    // 「不是」打全后刚接上一个字母，是没打完，首选不跟着跳。
+    assert_eq!(input(5000, true, "bushih")[0], "不适合");
+    assert_eq!(input(5000, true, "yigge")[0], "一个个");
+    // 打对的输入和正常简拼照旧。
+    for (text, word) in [("weixin", "微信"), ("kyi", "可以"), ("yix", "一下")] {
+        assert_eq!(input(5000, true, text)[0], word);
+    }
+}

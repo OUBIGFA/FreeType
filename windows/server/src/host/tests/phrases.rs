@@ -377,12 +377,22 @@ fn personal_english_and_mixed_words_can_be_added_with_input_codes() {
 #[test]
 fn import_bare_words_and_add_user_word_use_lexicon_readings() {
     let mut host = host("readings");
-    let lexicon = host.data_dir().with_extension("readings.tsv");
+    // 和安装包一样只有编译索引：同名的文本词库不存在，注音不能依赖它。
+    let source = host.data_dir().with_extension("readings-source");
+    let lexicon = host.data_dir().with_extension("readings.ftd");
     std::fs::write(
-        &lexicon,
+        &source,
         "shi\t示\t10\nli\t例\t10\nci\t词\t10\nyun\t韵\t10\njiu\t酒\t10\n",
     )
     .unwrap();
+    use wowtype_core::lexicon::MappedLexicon;
+    MappedLexicon::compile(&source, &lexicon).unwrap();
+    let record = host.data_dir().with_extension("readings-record");
+    let mapped = MappedLexicon::open_deployed(&lexicon, &record).unwrap();
+    host.install_engine(Ok(Engine::new(
+        std::sync::Arc::new(mapped),
+        std::sync::Arc::new(wowtype_core::BigramLm::default()),
+    )));
     host.lexicon_in_use = lexicon.display().to_string();
     let file = host.data_dir().with_extension("bare.txt");
     std::fs::write(&file, "示例词\n'yun'jiu 韵酒\n").unwrap();
@@ -434,7 +444,39 @@ fn import_bare_words_and_add_user_word_use_lexicon_readings() {
     );
     assert!(typed.ok);
     let _ = std::fs::remove_file(file);
+    let _ = std::fs::remove_file(source);
+    let _ = std::fs::remove_file(record);
+    cleanup(&host);
+    drop(host);
     let _ = std::fs::remove_file(lexicon);
+}
+
+/// 查询结果会缓存；字母编码的短语增删、开关后要马上换新，不能等缓存过期。
+#[test]
+fn letter_coded_phrases_follow_edits_and_the_switch_at_once() {
+    let mut host = host("phrase-cache");
+    let set = |host: &mut Host, text: &str| {
+        let phrases = vec![freetype_protocol::QuickPhrase {
+            code: "dz".into(),
+            text: text.into(),
+            weight: 10,
+        }];
+        assert!(host.handle(1, Request::SetQuickPhrases { phrases }).ok);
+    };
+    let shown = |host: &mut Host, text: &str| {
+        let found = typing(host, "dz").candidates.iter().any(|c| c == text);
+        press(host, keysym::ESCAPE);
+        found
+    };
+    assert!(!shown(&mut host, "地址一"), "先打过这个编码，结果已缓存");
+    set(&mut host, "地址一");
+    assert!(shown(&mut host, "地址一"));
+    set(&mut host, "地址二");
+    assert!(shown(&mut host, "地址二") && !shown(&mut host, "地址一"));
+    configure(&mut host, |c| c.quick_phrases = false);
+    assert!(!shown(&mut host, "地址二"));
+    configure(&mut host, |c| c.quick_phrases = true);
+    assert!(shown(&mut host, "地址二"));
     cleanup(&host);
 }
 

@@ -115,14 +115,21 @@ impl Host {
     /// 回到引擎线程只交换索引、登记修改。主循环经 [`Host::dispatch`] 提交，
     /// 直接调用 [`Host::handle`] 时由 [`Host::run_inline`] 就地执行同一份工作。
     pub(super) fn dictionary_job(&self, request: &Request) -> Option<Job> {
-        let store = Store::new(self.store.dir().to_path_buf());
-        let current = self.current_extra_words();
         let change: Box<dyn FnOnce(&Store) -> Response + Send> = match request.clone() {
+            Request::AddUserWord { word, pinyin } => {
+                return Some(self.add_user_word_job(word, pinyin))
+            }
             Request::ImportDictionary { path, name } => {
-                let lexicon = PathBuf::from(&self.lexicon_in_use);
+                let Some(engine) = self.engine.as_deref() else {
+                    return Some(Box::new(|| {
+                        Step::Reply(Response::error("词库还在载入，请稍后再试"))
+                    }));
+                };
+                let lexicon = engine.base_lexicon().clone();
                 Box::new(move |store| {
-                    let reading =
-                        |words: &[String]| super::data_requests::reading_from(&lexicon, words);
+                    let reading = |words: &[String]| -> Box<dyn dictfmt::Reading> {
+                        Box::new(LexiconReading::new(lexicon.as_ref(), words))
+                    };
                     Self::report(store.import_dictionary(Path::new(&path), &name, &reading))
                 })
             }
@@ -161,6 +168,8 @@ impl Host {
             }),
             _ => return None,
         };
+        let store = Store::new(self.store.dir().to_path_buf());
+        let current = self.current_extra_words();
         Some(Box::new(move || {
             let response = change(&store);
             if !response.ok {

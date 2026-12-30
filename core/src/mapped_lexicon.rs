@@ -352,13 +352,7 @@ impl MappedLexicon {
                 offset
             };
             let (word, freq, reading, _) = self.record(pos);
-            let keys: Vec<_> = reading
-                .chunks_exact(2)
-                .map(|pair| {
-                    let bits = u16::from_le_bytes([pair[0], pair[1]]);
-                    SyllableKey::new(bits & 0x7fff, bits >> 15 != 0)
-                })
-                .collect();
+            let keys = Self::reading_keys(reading);
             let initials = keys
                 .iter()
                 .map(|key| Syllable::from_id(key.id).unwrap().initial_letter())
@@ -370,6 +364,16 @@ impl MappedLexicon {
                 freq,
             })
         })
+    }
+
+    fn reading_keys(reading: &[u8]) -> Vec<SyllableKey> {
+        reading
+            .chunks_exact(2)
+            .map(|pair| {
+                let bits = u16::from_le_bytes([pair[0], pair[1]]);
+                SyllableKey::new(bits & 0x7fff, bits >> 15 != 0)
+            })
+            .collect()
     }
 
     fn record(&self, pos: usize) -> (&str, f64, &[u8], usize) {
@@ -554,6 +558,21 @@ impl Lexicon for MappedLexicon {
         while pos < self.entries_end {
             let (word, freq, _, size) = self.record(pos);
             visit(word, freq);
+            pos += size;
+        }
+    }
+
+    fn visit_readings(
+        &self,
+        wanted: &HashSet<String>,
+        visit: &mut dyn FnMut(&str, f64, &[SyllableKey]),
+    ) {
+        let mut pos = HEADER;
+        while pos < self.entries_end {
+            let (word, freq, reading, size) = self.record(pos);
+            if wanted.contains(word) {
+                visit(word, freq, &Self::reading_keys(reading));
+            }
             pos += size;
         }
     }

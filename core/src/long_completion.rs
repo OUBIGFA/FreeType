@@ -143,6 +143,8 @@ impl Engine {
         let top_score = top.score;
         // 已输入完整读音时，先保留同音整词，再放未经学习的长词扩展。
         // 组句和半词前缀仍可在第二位补全，用户反复选择的补全仍按热度提升。
+        // 只拿够常用或用过的同音词定位：冷僻的要么有几十个，要么已被 demote_rare_words 压到
+        // 列表末尾，跟着它们「数据库」「输入法」会排到几百位以后，等于没有补全。
         let mut position = if prefix.len() >= 4 {
             1
         } else {
@@ -157,6 +159,8 @@ impl Engine {
                         && c.features.prefix_completion == 0.0
                         && c.words.len() == 1
                         && c.words[0].known
+                        && (c.words[0].freq >= crate::EXACT_PROTECT_MIN_FREQ
+                            || self.history_heat(&c.words[0].text, at) > 0.0)
                 })
                 .map(|(i, _)| i + 1)
                 .max()

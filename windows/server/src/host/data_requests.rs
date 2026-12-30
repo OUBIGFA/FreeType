@@ -2,28 +2,43 @@
 use super::*;
 
 impl Host {
-    /// 给只有词语的词条注音：读正在用的词库文件，只收要用到的词和字。
-    pub(super) fn reading(&self, words: &[String]) -> Box<dyn dictfmt::Reading> {
-        reading_from(Path::new(&self.lexicon_in_use), words)
+    pub(super) fn add_user_word_job(&self, word: String, pinyin: String) -> Job {
+        let lexicon = self
+            .engine
+            .as_deref()
+            .map(|engine| engine.base_lexicon().clone());
+        Box::new(move || {
+            let word = word.trim().to_string();
+            if word.is_empty() || word.contains(['\t', '\n', '\r']) {
+                return Step::Reply(Response::error("词语不能为空，也不能有换行"));
+            }
+            let Some(lexicon) = lexicon else {
+                return Step::Reply(Response::error("词库还在载入，请稍后再试"));
+            };
+            let pinyin = if !pinyin.trim().is_empty() {
+                pinyin
+            } else if word.bytes().any(|byte| byte.is_ascii_alphabetic())
+                && word.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            {
+                word.to_ascii_lowercase()
+            } else {
+                use dictfmt::Reading;
+                let reading = LexiconReading::new(lexicon.as_ref(), std::slice::from_ref(&word));
+                let Some(pinyin) = reading.pinyin(&word) else {
+                    return Step::Reply(Response::error(format!(
+                        "认不出「{word}」的读音，请填上拼音"
+                    )));
+                };
+                pinyin
+            };
+            Step::Apply(Box::new(move |host: &mut Host| {
+                let response = host.add_user_word(word, pinyin);
+                host.after_edit(response, true, true, false)
+            }))
+        })
     }
 
-    pub(super) fn add_user_word(&mut self, word: String, pinyin: String) -> Response {
-        let word = word.trim().to_string();
-        if word.is_empty() || word.contains(['\t', '\n', '\r']) {
-            return Response::error("词语不能为空，也不能有换行");
-        }
-        let english = word.bytes().any(|b| b.is_ascii_alphabetic())
-            && word.bytes().all(|b| b.is_ascii_alphanumeric());
-        let pinyin = if pinyin.trim().is_empty() && english {
-            word.to_ascii_lowercase()
-        } else if pinyin.trim().is_empty() {
-            match dictfmt::Reading::pinyin(self.reading(&[word.clone()]).as_ref(), &word) {
-                Some(p) => p,
-                None => return Response::error(format!("认不出「{word}」的读音，请填上拼音")),
-            }
-        } else {
-            pinyin
-        };
+    fn add_user_word(&mut self, word: String, pinyin: String) -> Response {
         let pinyin = if word.chars().any(|c| c.is_ascii_alphabetic()) {
             pinyin
         } else {
@@ -287,16 +302,4 @@ impl Host {
             ..Response::ok()
         }
     }
-}
-
-/// 按主词库给只有词语的行注音；导入词库在后台线程调用，不借用宿主。
-pub(super) fn reading_from(lexicon: &Path, words: &[String]) -> Box<dyn dictfmt::Reading> {
-    // 默认词库只有编译索引（随安装包或更新包）；注音读同名的文本词库（若存在）。
-    let source = if lexicon.extension().is_some_and(|ext| ext == "ftd") {
-        lexicon.with_extension("tsv")
-    } else {
-        lexicon.into()
-    };
-    let text = std::fs::read_to_string(source).unwrap_or_default();
-    Box::new(LexiconReading::from_tsv(&text, words))
 }

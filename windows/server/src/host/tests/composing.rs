@@ -394,6 +394,31 @@ fn absorbing_a_typed_closing_mark_follows_its_switch() {
     cleanup(&host);
 }
 
+/// 终端里不插入右引号，默认设置下也要能打出右引号。
+#[test]
+fn terminals_alternate_quotes_while_auto_pair_is_on() {
+    let mut host = host("terminal-quotes");
+    host.connect(2, "windowsterminal.exe".into());
+    for (key, open, close) in [('"', "“", "”"), ('\'', "‘", "’")] {
+        for want in [open, close, open, close] {
+            let frame = key_with(&mut host, 2, key as u32, 0);
+            assert_eq!(frame.commit.as_deref(), Some(want));
+            assert_eq!(frame.caret_back, 0);
+        }
+        // 其他应用照常补全一对。
+        let pair = press(&mut host, key as u32);
+        assert_eq!(pair.commit, Some(format!("{open}{close}")));
+    }
+    for want in ["你好“", "你好”"] {
+        for c in "nihao".chars() {
+            key_with(&mut host, 2, c as u32, 0);
+        }
+        let frame = key_with(&mut host, 2, '"' as u32, 0);
+        assert_eq!(frame.commit.as_deref(), Some(want));
+    }
+    cleanup(&host);
+}
+
 #[test]
 fn wrap_selection_only_for_direct_chinese_pairs() {
     let mut host = host("pair-wrap");

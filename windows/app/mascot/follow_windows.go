@@ -44,7 +44,8 @@ func (h *mascotHost) startFollowing(stop <-chan struct{}) func() {
 			hooks = append(hooks, hook)
 		}
 	}
-	h.candidate.Store(visibleCandidateWindow(true))
+	// A candidate shown before the hooks were installed sends no new event.
+	h.applyPlacement()
 	go func() {
 		for {
 			select {
@@ -70,10 +71,21 @@ func (h *mascotHost) applyPlacement() {
 		return
 	}
 	settings := h.GetSettings()
+	candidateOnly := settings.DisplayMode == "candidate"
 	candidate := h.candidate.Load()
 	if !hasCandidateContent(candidate) {
 		candidate = visibleCandidateWindow(true)
 		h.candidate.Store(candidate)
+	}
+	// Shader compilation can stall the first paint. Keep the window hidden
+	// until the worker is ready, then position it against the current candidate.
+	if h.native.worker == nil && !h.isVisible.Load() && !h.screenLocked && settings.Visible && (!candidateOnly || candidate != 0) {
+		h.native.ensureWorker()
+		candidate = visibleCandidateWindow(true)
+		h.candidate.Store(candidate)
+		if candidateOnly && candidate == 0 {
+			h.native.SetVisible(false, time.Now())
+		}
 	}
 	near := settings.Visible && settings.DisplayMode != "resident" && candidate != 0
 	if near {
@@ -98,7 +110,7 @@ func (h *mascotHost) applyPlacement() {
 	if !near {
 		h.cancelFollowDelay()
 	}
-	show := settings.Visible && (settings.DisplayMode != "candidate" || near)
+	show := settings.Visible && (!candidateOnly || near)
 	if near && candidate != 0 {
 		_, _, width, height, _ := windowPhysicalRect(h.hwnd.Load())
 		x, y := FollowPosition(h.followAnchor, h.followWork, width, height, settings, h.followDPI)

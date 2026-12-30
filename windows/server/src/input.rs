@@ -670,7 +670,8 @@ impl ClientState {
             } else {
                 ("‘", "’")
             };
-            if env.config.auto_pair {
+            // 成对补全在终端里不启用：那里没有自动补上的右引号，仍要左右交替。
+            if self.pairs_enabled(env.config) {
                 return Some(open.to_string());
             }
             let want_open = prev.is_some_and(|p| p.is_whitespace() || "(（[【<《{「『".contains(p))

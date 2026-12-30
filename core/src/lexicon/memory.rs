@@ -626,4 +626,16 @@ impl Lexicon for MemoryLexicon {
             visit(&entry.word, entry.freq);
         }
     }
+
+    fn visit_readings(
+        &self,
+        wanted: &HashSet<String>,
+        visit: &mut dyn FnMut(&str, f64, &[SyllableKey]),
+    ) {
+        for entry in &self.entries {
+            if wanted.contains(&entry.word) {
+                visit(&entry.word, entry.freq, &entry.keys);
+            }
+        }
+    }
 }

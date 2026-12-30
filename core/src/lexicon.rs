@@ -183,6 +183,13 @@ pub trait Lexicon: Send + Sync {
     /// 逐个给出词库里的 (词, 词频)（同一个词多个读音会给多次）。上屏联想建词频表用，默认没有。
     fn for_each_word(&self, _visit: &mut dyn FnMut(&str, f64)) {}
 
+    fn visit_readings(
+        &self,
+        _wanted: &HashSet<String>,
+        _visit: &mut dyn FnMut(&str, f64, &[SyllableKey]),
+    ) {
+    }
+
     fn is_empty(&self) -> bool {
         self.len() == 0
     }

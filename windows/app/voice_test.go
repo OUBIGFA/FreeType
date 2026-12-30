@@ -110,7 +110,8 @@ func makeVoiceTarBz2(t *testing.T, rootName string, files map[string]string) (st
 		}
 	}
 	archive := filepath.Join(t.TempDir(), rootName+".tar.bz2")
-	cmd := exec.Command("tar.exe", "-cjf", archive, "-C", staging, rootName)
+	// 固定用系统自带的 bsdtar：PATH 里可能先找到 Git 的 GNU tar，它把盘符当成远程主机。
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "tar.exe"), "-cjf", archive, "-C", staging, rootName)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("tar.exe failed: %v: %s", err, out)
 	}

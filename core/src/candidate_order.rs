@@ -177,6 +177,73 @@ pub(super) fn promote_split_reading(candidates: &mut Vec<Candidate>, input_len: 
     }
 }
 
+const TYPO_FIRST_RATIO: f64 = 100.0;
+
+/// 只错一个键的常用词排到前两位（weixni → 微信、xianzia → 现在）。
+///
+/// 全拼对不上的输入会同时按「全拼夹声母」解释，词库越大，这样拼出来的冷僻组合越多
+/// （wei x ni 威胁你、xian z i a 仙子啊），能把真正想打的常用词压到几页以后。
+/// 不比首选冷僻的整词排第二，常用得多（[`TYPO_FIRST_RATIO`]）的排第一；
+/// 能直接读成完整拼音的输入没有打错，不处理。
+pub(super) fn lift_typo_word(candidates: &mut Vec<Candidate>, input: &str) {
+    let whole = |c: &Candidate| c.consumed == input.len() && !is_raw_candidate(c);
+    let full = |c: &Candidate| {
+        c.features.prefix_completion == 0.0
+            && c.features.full_jianpin == 0.0
+            && c.words.iter().all(|w| w.known)
+    };
+    let typed = |c: &Candidate| whole(c) && full(c) && c.features.typo_count == 0.0;
+    let corrected = |c: &Candidate| {
+        whole(c)
+            && full(c)
+            && c.features.typo_count == 1.0
+            && c.words.len() == 1
+            && c.words[0].freq >= EXACT_PROTECT_MIN_FREQ
+            && c.pinyin.contains(' ')
+    };
+    let Some(at) = candidates.iter().position(corrected) else {
+        return;
+    };
+    // 首选是原样输入或英文词：用户打的就是这串字母
+    if at == 0 || is_raw_candidate(&candidates[0]) {
+        return;
+    }
+    let top_freq = candidates[0]
+        .words
+        .iter()
+        .map(|w| w.freq)
+        .fold(f64::INFINITY, f64::min);
+    let ratio = candidates[at].words[0].freq / top_freq.max(1.0);
+    if ratio < 1.0 || candidates.iter().any(typed) {
+        return;
+    }
+    // 词已经打全、后面刚接上一个字母（bushih）是还没打完，不是打错：首选不跟着跳
+    let unfinished = {
+        let mut letters = input.bytes().filter(u8::is_ascii_alphabetic);
+        candidates[at]
+            .pinyin
+            .bytes()
+            .filter(u8::is_ascii_alphabetic)
+            .all(|byte| {
+                letters
+                    .next()
+                    .is_some_and(|letter| letter.eq_ignore_ascii_case(&byte))
+            })
+    };
+    let slot = usize::from(unfinished || ratio < TYPO_FIRST_RATIO);
+    if at <= slot {
+        return;
+    }
+    let word = candidates.remove(at);
+    candidates.insert(slot, word);
+    // 分数改成单调递减，后面再按分数重排（繁体转换）顺序也不变
+    for index in 1..candidates.len() {
+        if candidates[index].score >= candidates[index - 1].score {
+            candidates[index].score = candidates[index - 1].score - 1e-3;
+        }
+    }
+}
+
 pub(super) fn protect_exact_input(candidates: &mut Vec<Candidate>) {
     let multi = |w: &CandidateWord| w.pinyin.split_whitespace().count() >= 2;
     let is_exact = |c: &Candidate| {

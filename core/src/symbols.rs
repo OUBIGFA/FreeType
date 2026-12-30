@@ -52,10 +52,10 @@ pub const SYMBOLS: &[Symbol] = &[
     s("∞", &["wuqiong", "无穷"]),
     s("√", &["genhao", "根号"]),
     s("°", &["du", "度"]),
-    s("→", &["youjiantou", "右箭头"]),
-    s("←", &["zuojiantou", "左箭头"]),
-    s("↑", &["shangjiantou", "上箭头"]),
-    s("↓", &["xiajiantou", "下箭头"]),
+    s("→", &["youjiantou", "右箭头", "jiantou", "箭头"]),
+    s("←", &["zuojiantou", "左箭头", "jiantou", "箭头"]),
+    s("↑", &["shangjiantou", "上箭头", "jiantou", "箭头"]),
+    s("↓", &["xiajiantou", "下箭头", "jiantou", "箭头"]),
     s("☆", &["xingxing", "星星"]),
     s("★", &["xingxing", "星星"]),
     s("○", &["yuanquan", "圆圈"]),
@@ -271,6 +271,15 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Symbol> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_are_found_by_their_common_name() {
+        for query in ["jiantou", "箭头"] {
+            let found: Vec<_> = search(query, 40).iter().map(|s| s.text).collect();
+            assert_eq!(found[..4], ["→", "←", "↑", "↓"], "{query}: {found:?}");
+        }
+        assert_eq!(search("youjiantou", 1)[0].text, "→");
+    }
 
     #[test]
     fn maps_common_punctuation() {

@@ -32,6 +32,12 @@ func TestMain(m *testing.M) {
 	code := 1
 	mygo.App.WhenReady(func() {
 		testHost.createMainWindow()
+		onFrame := testHost.native.OnFrame
+		testHost.native.OnFrame = func() {
+			hiddenAtFirstFrame = !testHost.win.IsVisible()
+			testHost.native.OnFrame = onFrame
+			onFrame()
+		}
 		go func() {
 			code = m.Run()
 			mygo.RunOnMain(func() { testHost.native.Destroy(); testHost.win.Destroy() })
@@ -45,6 +51,7 @@ func TestMain(m *testing.M) {
 }
 
 var testHost *mascotHost
+var hiddenAtFirstFrame bool
 
 func waitNative(t *testing.T, ready func() bool) {
 	t.Helper()
@@ -67,7 +74,10 @@ func TestMascotRealRendererOnPrivateDesktop(t *testing.T) {
 		desktoptest.Run(t, child)
 		return
 	}
-	waitNative(t, func() bool { return testHost.native.Frames > 0 })
+	waitNative(t, func() bool { return testHost.native.Frames > 0 && testHost.win.IsVisible() })
+	if !hiddenAtFirstFrame {
+		t.Fatal("the mascot must draw its first frame while hidden")
+	}
 	testNativePetKeepsKeyboardFocus(t)
 	testHost.deliverInput(CatInput{Kind: "keyDown", Code: "KeyA"})
 	waitNative(t, func() bool {
@@ -375,7 +385,20 @@ func testFollowingWindow(t *testing.T) {
 		definition := wndClassExW{Size: uint32(unsafe.Sizeof(wndClassExW{})), WndProc: sinkWndProc, Instance: instance, ClassName: class}
 		procRegisterClassExW.Call(uintptr(unsafe.Pointer(&definition)))
 		candidate, _, _ = procCreateWindowExW.Call(0x08000008, uintptr(unsafe.Pointer(class)), 0, 0x80000000, 600, 500, 300, 120, 0, 0, instance, 0)
+		testHost.mu.Lock()
+		testHost.settings.DisplayMode = "both"
+		testHost.settings.FollowCorner = "top-right"
+		testHost.settings.FollowDelayMS = 0
+		testHost.mu.Unlock()
+		user32.NewProc("SetPropW").Call(candidate, uintptr(unsafe.Pointer(candidateContentProperty)), 1)
+		procShowWindow.Call(candidate, swShowNoAct)
 		cleanup = testHost.startFollowing(stop)
+		left, top, _, height, _ := windowPhysicalRect(testHost.hwnd.Load())
+		if !testHost.following.Load() || left != 900 || top != 500-height {
+			t.Errorf("candidate already shown when following starts must position the pet immediately: %d,%d", left, top)
+		}
+		procShowWindow.Call(candidate, 0)
+		user32.NewProc("RemovePropW").Call(candidate, uintptr(unsafe.Pointer(candidateContentProperty)))
 	})
 	if candidate == 0 {
 		t.Fatal("candidate fixture failed")
@@ -441,6 +464,9 @@ func testFollowingWindow(t *testing.T) {
 		mygo.RunOnMain(func() {
 			procShowWindow.Call(candidate, swShowNoAct)
 			testHost.applyPlacement()
+			if mode == "candidate" && (testHost.native.worker == nil || !testHost.win.IsVisible()) {
+				t.Error("the first show must have a ready renderer before the first paint")
+			}
 			if mode != "resident" {
 				actualX, actualY, _, height, _ := windowPhysicalRect(testHost.hwnd.Load())
 				if testHost.followMoving || actualX != 912 || actualY != 500-height-12 {
@@ -579,6 +605,9 @@ func testFollowingWindow(t *testing.T) {
 		mygo.RunOnMain(func() {
 			if testHost.followMoving {
 				t.Error("hidden/resident mascot retained the movement timer")
+			}
+			if mode == "candidate" && testHost.native.worker != nil {
+				t.Error("hidden candidate-only mascot retained its renderer worker")
 			}
 		})
 		mygo.RunOnMain(func() { procSetWindowPos.Call(candidate, hwndTopmost, 600, 500, 300, 120, swpNoActivate) })

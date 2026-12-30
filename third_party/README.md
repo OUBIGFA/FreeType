@@ -15,7 +15,7 @@ FreeType 自有代码使用 [MIT 许可证](../LICENSE)。第三方代码、数�
 | WowType 输入统计 | `bb2a04fd573f1e5f2444ee68f8f71b7ea429b3c5` | 直接移植指标计算、概览、六行键盘、趋势、类型和候选分类页面；适配 mygo 与现有 Windows 数据 | MIT；安装器保留许可和修改声明，来源包保留原始 README 和源码节选 |
 | WowType 候选诊断 | `af506728714377b6c416045dc5baf06fadeb8014` | 改写会话事件、选词记录和评测转换约定；后台持久化及 Windows 设置独立适配 | MIT；固定 README 证据见 `licenses/WowType-DIAGNOSTICS-README.txt`，修改见 `core/src/session_trace.rs` |
 | WowType 排序与 NNLM 增量移植 | `5e9eb28f0a1129503b1f97c4e7f5dbf5e9798c7b` | 择要移植多音字按读音学习、简拼尾声母与元音首字、长句排序、大写英文排序、小鹤 `ng`、数字标点退格重打、WTNN v2 半精度 NNLM 与查询缓存，保留 FreeType 边界校验 | MIT 或 Apache-2.0，选择 MIT；修改见 `core/src/` 各文件头声明 |
-| mygo | `v1.0.0-beta.18.0.20261229020508-b80c8d11e5b5`（`b80c8d11e5b59d32625f880c1bf7b75687d83cb3`） | Windows 托盘、设置窗口和安装器 | MIT |
+| mygo | `v1.0.0-beta.19.0.20261230030745-48719f141990`（`48719f141990e29ebfd60d0c2a7cae3fad428295`） | Windows 托盘、设置窗口和安装器 | MIT |
 | FreeFolio 控件绑定 | [`ef34797bf2d4`](https://github.com/OUBIGFA/FreeFolio/tree/ef34797bf2d40f43a2ffdd377dfbf0595c0e8ce4/internal/chrome/ui) | 按 FreeType 需要裁剪，适配输入、弹窗、图表、主题和帧调度 | MIT |
 | msime-windows | `26796f3ed646e2ce75ba39bca6f1352caca9fd67` | 参照词库、快捷短语批量文件格式，单按 Shift、成对标点后挪光标的处理思路，以及 v0.14.0 公开文档中数据同步的远端布局与合并规则（独立实现）；本地对照副本在 `.local/references/msime-windows`（不入库） | GPL-3.0；未复制代码或数据 |
 | rime-frost（白霜） | `555a736932de245d7f59f640a98bd58f368792b3` | 默认中文主库、细胞词库、字表与英文词表；由雾凇发展而来，不另叠加雾凇整库 | GPL-3.0，许可证随数据分发 |
