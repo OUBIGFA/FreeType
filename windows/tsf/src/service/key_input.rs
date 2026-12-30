@@ -500,7 +500,7 @@ pub(super) fn shift_watch_tick(state: &Rc<RefCell<State>>, mouse: bool) {
 ///
 /// 不吃这个键：应用照常收到 Shift 松开，不会以为 Shift 还按着。
 ///
-/// 成对标点还等着挪光标的话，修饰键一松开就去挪（见 [`caret_tick`]）。
+/// 成对标点通常在修饰键松开时移动光标。Excel 要等标点消息处理后再定位。
 pub(super) fn key_released(
     state: &Rc<RefCell<State>>,
     context: Option<&ITfContext>,
@@ -537,7 +537,12 @@ pub(super) fn key_released(
     if vk == 0x08 {
         confirm_backspace(state, context);
     }
-    if keys::is_modifier(vk) && state.borrow().caret_move.is_some() {
+    // Excel 先把 WM_IME_CHAR 排进消息队列。松开 Shift 可能早于文字，
+    // 由排在文字之后的候选窗消息复核位置，避免过早取消左移。
+    if keys::is_modifier(vk)
+        && state.borrow().caret_move.is_some()
+        && state.borrow().excel_pair.is_none()
+    {
         caret_tick(state);
     }
     if vk == keys::VK_CAPITAL {

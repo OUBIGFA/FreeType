@@ -3,7 +3,10 @@
 use super::*;
 use windows::Win32::Foundation::E_ABORT;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetParent, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetAncestor, GetClassNameW, GetParent, GetWindowThreadProcessId, IsWindowUnicode, GA_ROOT,
+    WM_IME_CHAR,
+};
 
 // Excel SDK xlcall.h: LPenHelper(xlGetFmlaInfo, FMLAINFO*)。只取偏移，不解引用宿主的文本指针。
 #[repr(C)]
@@ -21,6 +24,7 @@ const GRID: i32 = 0;
 const ENTER: i32 = 1;
 const EDIT: i32 = 2;
 const XL_GET_FMLA_INFO: i32 = 0x400e;
+const MAX_CHAR_MESSAGES: usize = 1024;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Edit {
@@ -39,7 +43,10 @@ impl Edit {
             || info.last > info.length
             || !(info.first..=info.last).contains(&info.caret)
         {
-            return Err(E_ABORT.into());
+            return Err(windows::core::Error::new(
+                E_ABORT,
+                "Excel 未提供可用的编辑位置",
+            ));
         }
         Ok(Self {
             window,
@@ -57,29 +64,65 @@ impl Edit {
     fn read<T>(&self, f: impl FnOnce(&[u16]) -> T) -> Result<T> {
         document_feed(self.window, |text, _, _| {
             if text.len() != self.length {
-                return Err(E_ABORT.into());
+                return Err(windows::core::Error::new(
+                    E_ABORT,
+                    "Excel 返回的正文长度与编辑区不一致",
+                ));
             }
             Ok(f(text))
         })?
-        .ok_or_else(|| E_ABORT.into())
+        .ok_or_else(|| windows::core::Error::new(E_ABORT, "Excel 未返回编辑区正文"))
     }
 
     pub fn selection(&self) -> Result<Vec<u16>> {
         self.read(|text| text[self.start..self.end].to_vec())
     }
+
+    /// Excel 的临时 TSF 文档接受写入后，文字可能仍留在临时选区。只走一个上屏通道。
+    /// 换行、制表符等不能逐字投递；长选区也沿用整段替换，避免阻塞按键和填满消息队列。
+    pub fn send_chars(&self, context: &ITfContext, text: &[u16]) -> Result<bool> {
+        if !transitory(context)
+            || !unsafe { IsWindowUnicode(self.window) }.as_bool()
+            || text.len() > MAX_CHAR_MESSAGES
+            || text.iter().any(|&unit| unit < 0x20 || unit == 0x7f)
+        {
+            return Ok(false);
+        }
+        for &unit in text {
+            if focused_window() != self.window {
+                return Err(windows::core::Error::new(
+                    E_ABORT,
+                    "写入标点时 Excel 焦点已变化",
+                ));
+            }
+            unsafe {
+                SendMessageW(
+                    self.window,
+                    WM_IME_CHAR,
+                    Some(WPARAM(unit as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn focused_window() -> HWND {
+    #[cfg(test)]
+    if let Some(edit) = TEST_EDIT.get() {
+        return edit.window;
+    }
+    unsafe { GetFocus() }
 }
 
 pub(super) fn current(context: &ITfContext) -> Result<Option<Edit>> {
-    read_edit(context, None)
-}
-
-fn read_edit(context: &ITfContext, previous_grid: Option<HWND>) -> Result<Option<Edit>> {
     #[cfg(test)]
     if let Some(edit) = TEST_EDIT.get() {
         return Ok(Some(edit));
     }
     unsafe {
-        let window = GetFocus();
+        let window = focused_window();
         if window.is_invalid() || GetWindowThreadProcessId(window, None) != GetCurrentThreadId() {
             return Ok(None);
         }
@@ -97,9 +140,19 @@ fn read_edit(context: &ITfContext, previous_grid: Option<HWND>) -> Result<Option
         else {
             return Ok(None);
         };
-        // 上屏后焦点已经进入单元格，但 TSF 视图可能还指向刚才的工作表。
-        if view_window(context).is_some_and(|view| view != window && Some(view) != previous_grid) {
-            return Err(E_ABORT.into());
+        // 临时视图可能仍指向工作表。只认当前线程、同一工作簿窗口内的实际编辑焦点。
+        if let Some(view) = view_window(context).filter(|&view| view != window) {
+            let root = GetAncestor(window, GA_ROOT);
+            if !transitory(context)
+                || root.is_invalid()
+                || GetWindowThreadProcessId(view, None) != GetCurrentThreadId()
+                || GetAncestor(view, GA_ROOT) != root
+            {
+                return Err(windows::core::Error::new(
+                    E_ABORT,
+                    "Excel 编辑窗口与输入文档不匹配",
+                ));
+            }
         }
         if grid {
             // 只选中了单元格。开始输入后，工作表会创建同一父窗口下的单元格编辑器。
@@ -115,7 +168,10 @@ fn read_edit(context: &ITfContext, previous_grid: Option<HWND>) -> Result<Option
             std::mem::transmute(pen);
         let mut info = FormulaInfo::default();
         if query(XL_GET_FMLA_INFO, &mut info) != 0 || GetFocus() != window {
-            return Err(E_ABORT.into());
+            return Err(windows::core::Error::new(
+                E_ABORT,
+                "无法核对 Excel 当前编辑位置",
+            ));
         }
         Edit::from_info(window, info).map(Some)
     }
@@ -123,24 +179,40 @@ fn read_edit(context: &ITfContext, previous_grid: Option<HWND>) -> Result<Option
 
 #[derive(Clone, Copy)]
 pub(super) struct Pair {
-    origin: Edit,
+    pub origin: Edit,
     marks: [u16; 2],
     deadline: u64,
 }
 
 impl Pair {
-    pub fn capture(context: &ITfContext, frame: &Frame, text: &[u16]) -> Option<Self> {
+    pub fn capture(context: &ITfContext, frame: &Frame) -> Result<Option<Self>> {
         // 即使不忽略连打的右标点，直接在工作表输入时也不能直接发送左箭头。
         if !frame.pair_enabled || frame.caret_back != 1 {
-            return None;
+            return Ok(None);
         }
-        let origin = current(context).ok()??;
-        let marks = text.try_into().ok()?;
-        Some(Self {
+        let Some(origin) = current(context)? else {
+            return Ok(None);
+        };
+        let mut units = frame.commit.as_deref().unwrap_or_default().encode_utf16();
+        let (Some(open), Some(close), None) = (units.next(), units.next(), units.next()) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
             origin,
-            marks,
+            marks: [open, close],
             deadline: now_ms() + keys::CaretMove::TIMEOUT_MS,
-        })
+        }))
+    }
+
+    pub fn send(&self, context: &ITfContext, cookie: u32) -> Result<bool> {
+        // 工作表与编辑器可以共用同一份 TSF 文档，异步写锁不能把按键投到新的插入点。
+        let bridge = pair::single_selection(context, cookie)?;
+        if current(context)? != Some(self.origin)
+            || (!transitory(context) && !unsafe { bridge.IsEmpty(cookie)? }.as_bool())
+        {
+            return Err(E_ABORT.into());
+        }
+        self.origin.send_chars(context, &self.marks)
     }
 
     pub fn closes(&self, key: Key) -> bool {
@@ -173,7 +245,7 @@ impl Pair {
             return None;
         }
         let grid = (self.origin.mode == GRID).then_some(self.origin.window);
-        let edit = read_edit(context, grid).ok()??;
+        let edit = current(context).ok()??;
         if edit.mode == GRID {
             return None;
         }

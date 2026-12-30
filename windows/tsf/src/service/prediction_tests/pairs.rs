@@ -270,6 +270,102 @@ fn wrap_selection_rechecks_imm32_text_and_range_after_a_delayed_lock() {
 }
 
 #[test]
+fn excel_pairs_reach_the_editor_even_when_the_temporary_document_keeps_writes() {
+    for (wrap, start, end, expected) in [
+        (false, 1, 1, "前【】测试后"),
+        (true, 1, 1, "前【】测试后"),
+        (true, 1, 3, "前【测试】后"),
+        (true, 0, 4, "【前测试后】"),
+        (false, 1, 3, "前【】后"),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            set_wrap_selection(&state, wrap);
+            // Excel 接受临时文档的写入，并不保证把它转交给单元格。
+            editor.store.commit_only.set(false);
+            editor.store.app_text.replace(wide("前测试后"));
+            editor.store.app_selection.set(Some((start, end)));
+            let _edit = excel::test_edit(editor.store.window.get(), 4, start, end);
+            press_opening(editor, &keys);
+            assert_eq!(*editor.store.app_text.borrow(), wide(expected));
+            assert!(
+                editor.store.text.borrow().is_empty(),
+                "不能再写一次临时文档"
+            );
+            assert_eq!(state.borrow().caret_move.is_some(), start == end || !wrap);
+        });
+    }
+}
+
+#[test]
+fn excel_sends_multiline_and_long_selections_as_a_single_replacement() {
+    for text in ["一\n二\t三".to_owned(), "文".repeat(1024)] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            let units = wide(&text);
+            let len = units.len();
+            editor.store.commit_only.set(false);
+            editor.store.app_text.replace(units);
+            editor.store.app_selection.set(Some((0, len)));
+            editor.store.completed_writes.replace(Some(Vec::new()));
+            let _edit = excel::test_edit(editor.store.window.get(), len, 0, len);
+            press_opening(editor, &keys);
+            assert_eq!(*editor.store.app_text.borrow(), wide(&text));
+            assert_eq!(
+                editor.store.completed_writes.take().unwrap(),
+                [(format!("【{text}】"), false)]
+            );
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn excel_keeps_the_move_when_shift_is_released_before_the_character_messages() {
+    in_editor(|editor, state, keys| unsafe {
+        let _host = Imm32Host::new(editor, true);
+        use_test_host(&state);
+        let _edit = excel::test_edit(editor.store.window.get(), 0, 0, 0);
+        press_opening(editor, &keys);
+        assert!(state.borrow().caret_move.is_some());
+        assert!(!keys
+            .OnTestKeyUp(&editor.context, WPARAM(0x10), LPARAM(0))
+            .unwrap()
+            .as_bool());
+        assert!(state.borrow().caret_move.is_some());
+        assert!(!state.borrow().pair_delivery.sent);
+    });
+}
+
+#[test]
+fn excel_pair_does_not_follow_a_delayed_write_into_another_editor_or_caret() {
+    for same_editor in [false, true] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            let window = editor.store.window.get();
+            editor.store.app_text.replace(wide("前后"));
+            let _initial = excel::test_edit(window, 2, 1, 1);
+            editor.store.deny_sync_write.set(true);
+            editor.store.defer_write.set(true);
+            press_opening(editor, &keys);
+            let _live = if same_editor {
+                excel::test_edit(window, 2, 2, 2)
+            } else {
+                excel::test_edit(HWND::default(), 2, 1, 1)
+            };
+            finish_deferred_write(editor);
+            assert_eq!(*editor.store.app_text.borrow(), wide("前后"));
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
 fn excel_wrap_rechecks_the_editor_when_imm32_reports_no_selection() {
     for (start, end, text, expected) in [
         (1, 3, "前测试后", "前【测试】后"),

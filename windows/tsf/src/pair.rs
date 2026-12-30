@@ -95,8 +95,28 @@ pub(super) struct Wrap {
     closing: char,
 }
 
+/// 编辑会话可能延后执行。先固定 Excel 插入点，包裹选区时再一起保存原文。
+pub(super) fn capture(
+    context: &ITfContext,
+    client: u32,
+    frame: &Frame,
+) -> Result<(Option<super::excel::Pair>, Option<Rc<Wrap>>)> {
+    let excel = super::excel::Pair::capture(context, frame)?;
+    let wrap = if frame.pair_wrap_selection {
+        Wrap::capture(context, client, frame, excel.map(|pair| pair.origin))?.map(Rc::new)
+    } else {
+        None
+    };
+    Ok((excel, wrap))
+}
+
 impl Wrap {
-    pub fn capture(context: &ITfContext, client: u32, frame: &Frame) -> Result<Option<Self>> {
+    fn capture(
+        context: &ITfContext,
+        client: u32,
+        frame: &Frame,
+        excel: Option<super::excel::Edit>,
+    ) -> Result<Option<Self>> {
         let Some(text) = frame.commit.as_deref() else {
             return Ok(None);
         };
@@ -105,7 +125,7 @@ impl Wrap {
         else {
             return Err(windows::Win32::Foundation::E_INVALIDARG.into());
         };
-        if let Some(edit) = super::excel::current(context)? {
+        if let Some(edit) = excel {
             return if edit.selected() {
                 Ok(Some(Self {
                     target: context.clone(),
@@ -170,11 +190,15 @@ impl Wrap {
         let (live, original, text) = match (&self.selection, super::surrounding(context)) {
             (Selection::Excel(expected, text), _) => {
                 let bridge = single_selection(context, cookie)?;
-                if unsafe { bridge.IsEmpty(cookie)? }.as_bool()
-                    && super::excel::current(context)? == Some(*expected)
+                if super::excel::current(context)? == Some(*expected)
                     && expected.selection()? == *text
                 {
-                    return self.replace_selection(cookie, text);
+                    let wrapped = wrapped_text(self.opening, self.closing, text)?;
+                    if !expected.send_chars(context, &wrapped)?
+                        && unsafe { bridge.IsEmpty(cookie)? }.as_bool()
+                    {
+                        return self.insert_wrapped(cookie, &wrapped);
+                    }
                 }
                 return Ok(());
             }
@@ -254,12 +278,16 @@ impl Wrap {
 
     fn replace_selection(&self, cookie: u32, text: &[u16]) -> Result<()> {
         let wrapped = wrapped_text(self.opening, self.closing, text)?;
+        self.insert_wrapped(cookie, &wrapped)
+    }
+
+    fn insert_wrapped(&self, cookie: u32, wrapped: &[u16]) -> Result<()> {
         let insert: super::ITfInsertAtSelection = self.target.cast()?;
         unsafe {
             insert.InsertTextAtSelection(
                 cookie,
                 super::INSERT_TEXT_AT_SELECTION_FLAGS(0),
-                &wrapped,
+                wrapped,
             )?;
         }
         Ok(())
@@ -318,9 +346,6 @@ pub(super) fn empty_selection(context: &ITfContext, cookie: u32) -> Result<bool>
     if !unsafe { single_selection(context, cookie)?.IsEmpty(cookie)? }.as_bool() {
         return Ok(false);
     }
-    if let Some(edit) = super::excel::current(context)? {
-        return Ok(!edit.selected());
-    }
     match super::surrounding(context) {
         super::Surrounding::Imm32 => Ok(feed_selection(super::view_window(context))?.is_none()),
         super::Surrounding::Tsf(_) => Ok(true),
@@ -361,7 +386,7 @@ fn rich_document(context: &ITfContext) -> Option<ITextDocument> {
     }
 }
 
-fn single_selection(context: &ITfContext, cookie: u32) -> Result<ITfRange> {
+pub(super) fn single_selection(context: &ITfContext, cookie: u32) -> Result<ITfRange> {
     let status = unsafe { context.GetStatus()? };
     if status.dwDynamicFlags & TF_SD_READONLY != 0
         || super::disabled(Some(context))
@@ -654,7 +679,7 @@ pub(super) fn commit_prepared(
                     target.permits(&target.context, cookie, &caret, PairEdit::Skip)
                 });
             let result = if in_place {
-                super::apply_document(&shared, &target.context, &update, cookie)
+                super::apply_document(&shared, &target.context, &update, cookie, None)
             } else {
                 target.insert_before(cookie, update.commit.as_deref().expect("prepared commit"))
             };

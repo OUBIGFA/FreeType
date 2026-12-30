@@ -684,6 +684,10 @@ impl Drop for TestKeyboard {
 }
 
 pub(super) fn enable_wrap_selection(state: &Rc<RefCell<State>>) {
+    set_wrap_selection(state, true);
+}
+
+fn set_wrap_selection(state: &Rc<RefCell<State>>, enabled: bool) {
     let mut service = state.borrow_mut();
     let mut config = service
         .client
@@ -691,7 +695,7 @@ pub(super) fn enable_wrap_selection(state: &Rc<RefCell<State>>) {
         .unwrap()
         .config
         .unwrap();
-    config.auto_pair_wrap_selection = true;
+    config.auto_pair_wrap_selection = enabled;
     assert!(
         service
             .client
@@ -753,6 +757,19 @@ unsafe extern "system" fn feed_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if message == windows::Win32::UI::WindowsAndMessaging::WM_IME_CHAR {
+        FEED.with_borrow(|store| {
+            let Some(store) = store else { return };
+            let mut text = store.app_text.borrow_mut();
+            let (start, end) = store
+                .app_selection
+                .get()
+                .unwrap_or((text.len(), text.len()));
+            text.splice(start..end, [wparam.0 as u16]);
+            store.app_selection.set(Some((start + 1, start + 1)));
+        });
+        return LRESULT(0);
+    }
     if message != WM_IME_REQUEST || wparam.0 != IMR_DOCUMENTFEED as usize {
         return unsafe { DefWindowProcW(window, message, wparam, lparam) };
     }

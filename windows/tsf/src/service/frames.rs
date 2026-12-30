@@ -70,6 +70,7 @@ pub(super) fn apply_document(
     context: &ITfContext,
     frame: &Frame,
     ec: u32,
+    excel_pair: Option<excel::Pair>,
 ) -> Result<()> {
     let (mut composition, sink) = {
         let s = state.borrow();
@@ -117,10 +118,17 @@ pub(super) fn apply_document(
                     comp.EndComposition(ec)?;
                     range
                 } else {
-                    if frame.pair_wrap_selection && !pair::empty_selection(context, ec)? {
+                    if let Some(pair) = excel_pair {
+                        if pair.send(context, ec)? {
+                            let mut s = state.borrow_mut();
+                            s.excel_pair = Some(pair);
+                            s.external_start = None;
+                            s.undo = None;
+                            return Ok(None);
+                        }
+                    } else if frame.pair_wrap_selection && !pair::empty_selection(context, ec)? {
                         return Err(windows::Win32::Foundation::E_ABORT.into());
                     }
-                    let excel_pair = excel::Pair::capture(context, frame, &text);
                     let insert: ITfInsertAtSelection = context.cast()?;
                     let range = insert.InsertTextAtSelection(
                         ec,
@@ -456,9 +464,11 @@ pub(super) fn apply(
     }
     let client_id = state.borrow().client_id;
     let shared = Rc::new(frame);
-    let wrap = if shared.pair_wrap_selection && state.borrow().composition.is_none() {
-        match pair::Wrap::capture(context, client_id, &shared) {
-            Ok(selection) => selection.map(Rc::new),
+    let (excel_pair, wrap) = if (shared.pair_wrap_selection || shared.caret_back == 1)
+        && state.borrow().composition.is_none()
+    {
+        match pair::capture(context, client_id, &shared) {
+            Ok(pair) => pair,
             Err(error) => {
                 crate::log::write("无法确认成对标点选区", &error.to_string());
                 show_window(state, &shared);
@@ -466,7 +476,7 @@ pub(super) fn apply(
             }
         }
     } else {
-        None
+        (None, None)
     };
     if let Some(pair) = pair::prepare_commit(state, context, &shared, client_id) {
         pair::commit_prepared(state, pair, shared, client_id);
@@ -498,7 +508,7 @@ pub(super) fn apply(
             let result = if let Some(selection) = &pending {
                 selection.apply(&context2, ec)
             } else {
-                apply_document(&state2, &context2, &frame2, ec)
+                apply_document(&state2, &context2, &frame2, ec, excel_pair)
             };
             if let Err(error) = &result {
                 crate::log::write("更新文档失败", &error.to_string());
