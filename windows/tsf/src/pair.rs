@@ -102,12 +102,13 @@ pub(super) fn capture(
     frame: &Frame,
 ) -> Result<(Option<super::excel::Pair>, Option<Rc<Wrap>>)> {
     let excel = super::excel::Pair::capture(context, frame)?;
+    let pair = excel.as_ref().map(|(pair, _)| *pair);
     let wrap = if frame.pair_wrap_selection {
-        Wrap::capture(context, client, frame, excel.map(|pair| pair.origin))?.map(Rc::new)
+        Wrap::capture(context, client, frame, excel)?.map(Rc::new)
     } else {
         None
     };
-    Ok((excel, wrap))
+    Ok((pair, wrap))
 }
 
 impl Wrap {
@@ -115,7 +116,7 @@ impl Wrap {
         context: &ITfContext,
         client: u32,
         frame: &Frame,
-        excel: Option<super::excel::Edit>,
+        excel: Option<(super::excel::Pair, Vec<u16>)>,
     ) -> Result<Option<Self>> {
         let Some(text) = frame.commit.as_deref() else {
             return Ok(None);
@@ -125,11 +126,11 @@ impl Wrap {
         else {
             return Err(windows::Win32::Foundation::E_INVALIDARG.into());
         };
-        if let Some(edit) = excel {
-            return if edit.selected() {
+        if let Some((pair, selected)) = excel {
+            return if pair.origin.selected() {
                 Ok(Some(Self {
                     target: context.clone(),
-                    selection: Selection::Excel(edit, edit.selection()?),
+                    selection: Selection::Excel(pair.origin, selected),
                     opening,
                     closing,
                 }))
@@ -190,11 +191,9 @@ impl Wrap {
         let (live, original, text) = match (&self.selection, super::surrounding(context)) {
             (Selection::Excel(expected, text), _) => {
                 let bridge = single_selection(context, cookie)?;
-                if super::excel::current(context)? == Some(*expected)
-                    && expected.selection()? == *text
-                {
+                if expected.matches_selection(context, text)? {
                     let wrapped = wrapped_text(self.opening, self.closing, text)?;
-                    if !expected.send_chars(context, &wrapped)?
+                    if !expected.send_chars(&wrapped)?
                         && unsafe { bridge.IsEmpty(cookie)? }.as_bool()
                     {
                         return self.insert_wrapped(cookie, &wrapped);

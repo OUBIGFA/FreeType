@@ -286,7 +286,7 @@ fn excel_pairs_reach_the_editor_even_when_the_temporary_document_keeps_writes() 
             editor.store.commit_only.set(false);
             editor.store.app_text.replace(wide("前测试后"));
             editor.store.app_selection.set(Some((start, end)));
-            let _edit = excel::test_edit(editor.store.window.get(), 4, start, end);
+            let _edit = excel::test_edit(editor.store.window.get(), "前测试后", start, end);
             press_opening(editor, &keys);
             assert_eq!(*editor.store.app_text.borrow(), wide(expected));
             assert!(
@@ -294,6 +294,97 @@ fn excel_pairs_reach_the_editor_even_when_the_temporary_document_keeps_writes() 
                 "不能再写一次临时文档"
             );
             assert_eq!(state.borrow().caret_move.is_some(), start == end || !wrap);
+        });
+    }
+}
+
+#[test]
+fn excel_wrap_writes_to_the_editor_when_the_sheet_accepts_but_keeps_tsf_writes() {
+    for (transitory, vk, expected) in [
+        (false, 0x39, "（什么意思）"),
+        (false, 0xde, "“什么意思”"),
+        (true, 0x39, "（什么意思）"),
+        (true, 0xde, "“什么意思”"),
+    ] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            editor.store.transitory.set(transitory);
+            // 编辑期间工作表的视图没有窗口，焦点仍在实际编辑器内。
+            editor.store.fail_window.set(!transitory);
+            editor.store.commit_only.set(false);
+            editor.store.app_text.replace(wide("什么意思"));
+            editor.store.app_selection.set(Some((0, 4)));
+            let _edit = excel::test_edit(editor.store.window.get(), "什么意思", 0, 4);
+            let mut keyboard = [0; 256];
+            keyboard[0x10] = 0x80;
+            keyboard[0xa0] = 0x80;
+            let _shift = TestKeyboard::with_state(keyboard);
+            assert!(keys
+                .OnTestKeyDown(&editor.context, WPARAM(vk), LPARAM(1))
+                .unwrap()
+                .as_bool());
+            assert!(keys
+                .OnKeyDown(&editor.context, WPARAM(vk), LPARAM(1))
+                .unwrap()
+                .as_bool());
+            assert_eq!(*editor.store.app_text.borrow(), wide(expected));
+            assert_eq!(editor.store.app_selection.get(), Some((6, 6)));
+            assert!(editor.store.text.borrow().is_empty());
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn excel_wrap_uses_full_formula_offsets_and_never_truncates_the_cell() {
+    for (length, fits) in [(3004, true), (32765, true), (32766, false), (32767, false)] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            let prefix = "甲".repeat(length - 4);
+            let text = format!("{prefix}测😀后");
+            let window = editor.store.window.get();
+            editor.store.app_text.replace(wide(&text));
+            editor
+                .store
+                .app_selection
+                .set(Some((length - 4, length - 1)));
+            let _edit = excel::test_edit(window, &text, length - 4, length - 1);
+            // Excel 的 IMR_DOCUMENTFEED 实测只返回 256 个单元，不能拿它定位末尾的选区。
+            editor.store.fail_window.set(true);
+            press_opening(editor, &keys);
+            let expected = if fits {
+                format!("{prefix}【测😀】后")
+            } else {
+                text
+            };
+            assert_eq!(*editor.store.app_text.borrow(), wide(&expected));
+            assert!(editor.store.text.borrow().is_empty());
+            assert!(state.borrow().caret_move.is_none());
+        });
+    }
+}
+
+#[test]
+fn excel_full_cell_rejects_pair_inserts_before_writing_to_the_editor() {
+    for (start, end) in [(0, 0), (32_765, 32_767)] {
+        in_editor(|editor, state, keys| unsafe {
+            let _host = Imm32Host::new(editor, true);
+            use_test_host(&state);
+            enable_wrap_selection(&state);
+            let text = "甲".repeat(32_767);
+            let window = editor.store.window.get();
+            editor.store.app_text.replace(wide(&text));
+            editor.store.app_selection.set(Some((start, end)));
+            let _edit = excel::test_edit(window, &text, start, end);
+            press_opening(editor, &keys);
+            assert_eq!(*editor.store.app_text.borrow(), wide(&text));
+            assert_eq!(editor.store.app_selection.get(), Some((start, end)));
+            assert!(editor.store.text.borrow().is_empty());
+            assert!(state.borrow().caret_move.is_none());
         });
     }
 }
@@ -311,7 +402,7 @@ fn excel_sends_multiline_and_long_selections_as_a_single_replacement() {
             editor.store.app_text.replace(units);
             editor.store.app_selection.set(Some((0, len)));
             editor.store.completed_writes.replace(Some(Vec::new()));
-            let _edit = excel::test_edit(editor.store.window.get(), len, 0, len);
+            let _edit = excel::test_edit(editor.store.window.get(), &text, 0, len);
             press_opening(editor, &keys);
             assert_eq!(*editor.store.app_text.borrow(), wide(&text));
             assert_eq!(
@@ -328,7 +419,7 @@ fn excel_keeps_the_move_when_shift_is_released_before_the_character_messages() {
     in_editor(|editor, state, keys| unsafe {
         let _host = Imm32Host::new(editor, true);
         use_test_host(&state);
-        let _edit = excel::test_edit(editor.store.window.get(), 0, 0, 0);
+        let _edit = excel::test_edit(editor.store.window.get(), "", 0, 0);
         press_opening(editor, &keys);
         assert!(state.borrow().caret_move.is_some());
         assert!(!keys
@@ -349,14 +440,14 @@ fn excel_pair_does_not_follow_a_delayed_write_into_another_editor_or_caret() {
             enable_wrap_selection(&state);
             let window = editor.store.window.get();
             editor.store.app_text.replace(wide("前后"));
-            let _initial = excel::test_edit(window, 2, 1, 1);
+            let _initial = excel::test_edit(window, "前后", 1, 1);
             editor.store.deny_sync_write.set(true);
             editor.store.defer_write.set(true);
             press_opening(editor, &keys);
             let _live = if same_editor {
-                excel::test_edit(window, 2, 2, 2)
+                excel::test_edit(window, "前后", 2, 2)
             } else {
-                excel::test_edit(HWND::default(), 2, 1, 1)
+                excel::test_edit(HWND::default(), "前后", 1, 1)
             };
             finish_deferred_write(editor);
             assert_eq!(*editor.store.app_text.borrow(), wide("前后"));
@@ -379,11 +470,11 @@ fn excel_wrap_rechecks_the_editor_when_imm32_reports_no_selection() {
             enable_wrap_selection(&state);
             let window = editor.store.window.get();
             editor.store.app_text.replace(wide("前测试后"));
-            let _initial = excel::test_edit(window, 4, 1, 3);
+            let _initial = excel::test_edit(window, "前测试后", 1, 3);
             editor.store.deny_sync_write.set(true);
             editor.store.defer_write.set(true);
             press_opening(editor, &keys);
-            let _live = excel::test_edit(window, 4, start, end);
+            let _live = excel::test_edit(window, text, start, end);
             editor.store.app_text.replace(wide(text));
             editor.store.app_selection.set(Some((start, end)));
             finish_deferred_write(editor);
@@ -404,12 +495,12 @@ fn excel_only_keeps_a_pending_move_in_the_same_editor_with_the_same_pair() {
             let _host = Imm32Host::new(editor, true);
             use_test_host(&state);
             let window = editor.store.window.get();
-            let _initial = excel::test_edit(window, 0, 0, 0);
+            let _initial = excel::test_edit(window, "", 0, 0);
             press_opening(editor, &keys);
             assert!(state.borrow().caret_move.is_some());
             let next = ParentDocument::new(editor, true, "");
             let live = if same_window { window } else { HWND::default() };
-            let _live = excel::test_edit(live, 2, 2, 2);
+            let _live = excel::test_edit(live, text, 2, 2);
             editor.store.app_text.replace(wide(text));
             on_focus(&state, Some(&next.document));
             assert_eq!(state.borrow().caret_move.is_some(), keep);
@@ -425,7 +516,7 @@ fn excel_closing_depends_on_the_switch_and_verified_caret_even_after_tsf_empties
             let _host = Imm32Host::new(editor, true);
             use_test_host(&state);
             let window = editor.store.window.get();
-            let _initial = excel::test_edit(window, 0, 0, 0);
+            let _initial = excel::test_edit(window, "", 0, 0);
             apply(
                 &state,
                 Some(&editor.context),
@@ -441,7 +532,7 @@ fn excel_closing_depends_on_the_switch_and_verified_caret_even_after_tsf_empties
             assert!(editor.store.text.borrow().is_empty());
             assert!(state.borrow().excel_pair.is_some());
             let caret = if moved { 1 } else { 2 };
-            let _live = excel::test_edit(window, 2, caret, caret);
+            let _live = excel::test_edit(window, "【】", caret, caret);
             if moved {
                 state.borrow_mut().pair_delivery.sent = true;
                 assert!(pair::placement(&state) == pair::Placement::Inside);
