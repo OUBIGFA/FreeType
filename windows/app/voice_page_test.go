@@ -108,7 +108,7 @@ func TestVoicePageHomepageIconsAndUpdateControls(t *testing.T) {
 		},
 	}
 	checked := make(chan voiceUpdateState, 4)
-	manager := newVoiceUpdates(&http.Client{Transport: transport}, s.voiceRoot, nil)
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, s.voiceRoot(), nil)
 	manager.changed = func(state voiceUpdateState) {
 		select {
 		case checked <- state:

@@ -37,6 +37,7 @@ fn source_entries_and_config_fields_merge_independently_and_local_app_rules_stay
     );
     let mut config = a.config().clone();
     config.font_size = 24;
+    config.voice_model_dir = a.data_dir().join("models").to_string_lossy().into_owned();
     config.vim_mode_apps = vec!["code.exe".into()];
     config.custom_brand_icon = "saved-image".into();
     config.brand_icon = "custom".into();
@@ -54,6 +55,7 @@ fn source_entries_and_config_fields_merge_independently_and_local_app_rules_stay
         serde_json::json!({"op":"merge_sync_settings","path":af,"expected_path":bf}),
     );
     assert_eq!(b.config().font_size, 24);
+    assert!(b.config().voice_model_dir.is_empty());
     assert!(b.config().vim_mode_apps.is_empty());
     assert_eq!(b.config().custom_brand_icon, "saved-image");
     // Delete one entry on A while B adds another entry to the same source.

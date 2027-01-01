@@ -431,7 +431,10 @@ fn label(name: &str, local: &Journal, remote: &Journal) -> String {
 
 pub(crate) fn merge(local: &Value, remote: &Value) -> Result<(Value, SyncMergePreview), String> {
     let mut journal = journal_from_snapshot(local)?;
-    let incoming = journal_from_snapshot(remote)?;
+    let mut incoming = journal_from_snapshot(remote)?;
+    incoming
+        .records
+        .remove(&key(&["config", "voice_model_dir"]));
     let mut preview = SyncMergePreview::default();
     for (name, record) in &incoming.records {
         let old = journal.records.get(name);

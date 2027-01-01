@@ -121,6 +121,79 @@ func TestParseVoiceReleasesSelectsLatestValidDateAndRejectsInvalidAssets(t *test
 	}
 }
 
+func TestVoiceUpdatesFollowSavedDirectory(t *testing.T) {
+	s, _ := newTestSettings()
+	s.status.DataDir = t.TempDir()
+	root := s.voiceRoot()
+	sense, _ := voiceModel("sense-voice-small")
+	name := sense.AssetPrefix + "2026-10-01.tar.bz2"
+	transport := &voiceStubTransport{release: map[string]any{"assets": []any{map[string]any{
+		"name": name, "size": sense.Bytes, "digest": "sha256:" + sense.SHA256, "browser_download_url": voiceDownloadPrefix + name,
+	}}}}
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, root, nil)
+	s.voiceUpdates = manager
+	s.config.VoiceModelDir = t.TempDir()
+	installFakeVoice(t, s.voiceRoot(), sense)
+	s.saveConfig()
+	if err := manager.check(context.Background()); err != nil || manager.snapshot().Available[sense.ID].Name != name {
+		t.Fatalf("custom directory update missing: %v, %+v", err, manager.snapshot())
+	}
+	if err := manager.runAutomatic(context.Background()); err == nil || transport.calls != 3 {
+		t.Fatalf("expected an automatic check and missing test download in custom directory: %v, %d calls", err, transport.calls)
+	}
+	s.config.VoiceModelDir = ""
+	s.saveConfig()
+	if len(manager.snapshot().Available) != 0 {
+		t.Fatal("previous directory updates retained")
+	}
+}
+
+func TestVoiceRefreshIgnoresPreviousDirectory(t *testing.T) {
+	s, _ := newTestSettings()
+	s.status.DataDir = t.TempDir()
+	sense, _ := voiceModel("sense-voice-small")
+	installFakeVoice(t, s.voiceRoot(), sense)
+	changes := make(chan func(), 1)
+	s.inline = false
+	s.apply = func(change func()) { changes <- change }
+	s.refreshVoice()
+	late := <-changes
+	s.config.VoiceModelDir = t.TempDir()
+	s.voiceChecked = time.Time{}
+	s.inline = true
+	late()
+	if _, ok := s.voiceInstalled[sense.ID]; ok || s.voiceRefreshing {
+		t.Fatal("stale model list after changing directory")
+	}
+}
+
+func TestVoicePartialReleaseRetainsAvailableUpdates(t *testing.T) {
+	sense, _ := voiceModel("sense-voice-small")
+	installed := map[string]voiceRelease{sense.ID: {Version: sense.Version}, "fun-asr-nano": {}}
+	latest := map[string]voiceRelease{sense.ID: {Version: "2026-10-01", SHA256: sense.SHA256}}
+	available, _, err := voiceAvailableUpdates(installed, latest)
+	if err == nil || len(available) != 1 || available[sense.ID].Version != "2026-10-01" {
+		t.Fatalf("incomplete release: %v, %+v", err, available)
+	}
+}
+
+func TestVoiceUpdatesDoNotReportMissingReleaseAsCurrent(t *testing.T) {
+	root := t.TempDir()
+	sense, _ := voiceModel("sense-voice-small")
+	installFakeVoice(t, root, sense)
+	transport := &voiceStubTransport{release: map[string]any{"assets": []any{}}}
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, root, nil)
+	if err := manager.check(context.Background()); err == nil || strings.Contains(manager.snapshot().Message, "均为最新") {
+		t.Errorf("missing release reported as current: %+v", manager.snapshot())
+	}
+	if err := manager.runAutomatic(context.Background()); err == nil {
+		t.Error("incomplete automatic check succeeded")
+	}
+	if _, ok := readVoiceChecked(root); ok {
+		t.Fatal("incomplete check postponed the retry")
+	}
+}
+
 func TestVoiceAutomaticUpdateOnlyUpgradesInstalledModelsAndRespectsInterval(t *testing.T) {
 	if defaultConfig().VoiceModelAutoUpdate {
 		t.Fatal("语音模型自动更新必须默认关闭")
@@ -165,7 +238,7 @@ func TestVoiceAutomaticUpdateOnlyUpgradesInstalledModelsAndRespectsInterval(t *t
 	}
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	checkedModels := []string{}
-	manager := newVoiceUpdates(&http.Client{Transport: transport}, func() string { return root }, func(ctx context.Context, modelID string) func(string) error {
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, root, func(ctx context.Context, modelID string) func(string) error {
 		return func(staged string) error {
 			checkedModels = append(checkedModels, modelID)
 			return nil
@@ -232,7 +305,7 @@ func TestVoiceAutomaticUpdateKeepsExistingModelWhenTrialLoadFails(t *testing.T) 
 		},
 		files: map[string][]byte{downloadURL: archiveBytes},
 	}
-	manager := newVoiceUpdates(&http.Client{Transport: transport}, func() string { return root }, func(ctx context.Context, modelID string) func(string) error {
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, root, func(ctx context.Context, modelID string) func(string) error {
 		return func(string) error { return errors.New("incompatible opset") }
 	})
 	if err := manager.runAutomatic(context.Background()); err == nil {
@@ -264,20 +337,20 @@ func TestVoiceAutomaticUpdateCancelOnDisable(t *testing.T) {
 		block: make(chan struct{}),
 	}
 	done := make(chan voiceUpdateState, 8)
-	manager := newVoiceUpdates(&http.Client{Transport: transport}, func() string { return root }, nil)
+	manager := newVoiceUpdates(&http.Client{Transport: transport}, root, nil)
 	manager.changed = func(state voiceUpdateState) {
 		select {
 		case done <- state:
 		default:
 		}
 	}
-	manager.setAutomatic(true)
+	manager.configure(root, true)
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
 		case st := <-done:
 			if st.AutoUpdating == sense.ID {
-				manager.setAutomatic(false)
+				manager.configure(root, false)
 				goto waitStopped
 			}
 		case <-deadline:

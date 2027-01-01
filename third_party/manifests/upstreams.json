@@ -28,8 +28,8 @@
     {
       "name": "mygo",
       "repository": "https://github.com/egoist/mygo",
-      "version": "v1.0.0-beta.19.0.20261230030745-48719f141990",
-      "revision": "48719f141990e29ebfd60d0c2a7cae3fad428295",
+      "version": "v1.0.0-beta.20.0.20270101125902-eadb4151c122",
+      "revision": "eadb4151c122207c7eb043bfa0a6790c71ab32cd",
       "go": "1.27.3",
       "buildGo": "1.27.4",
       "goWindowsArchive": {

@@ -20,7 +20,7 @@ import (
 
 // 语音识别模型的 ONNX 压缩包统一发布在 k2-fsa/sherpa-onnx 的 asr-models Release。
 // 运行库（sherpa-onnx DLL）与 C ABI 布局绑定、随 FreeType 版本固定，不在这里独立更新；
-// 四个识别模型按固定前缀与 YYYY-MM-DD 日期匹配，下载校验并通过试加载后才替换旧版。
+// 识别模型按固定前缀与 YYYY-MM-DD 日期匹配，下载校验并通过试加载后才替换旧版。
 const (
 	voiceReleasesURL    = "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/asr-models"
 	voiceDownloadPrefix = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
@@ -52,7 +52,7 @@ func (s voiceUpdateState) clone() voiceUpdateState {
 type voiceUpdates struct {
 	http       *http.Client
 	releaseURL string
-	root       func() string
+	root       string
 	checkModel func(context.Context, string) func(string) error
 	now        func() time.Time
 
@@ -67,7 +67,7 @@ type voiceUpdates struct {
 	operation        sync.Mutex
 }
 
-func newVoiceUpdates(client *http.Client, root func() string, checkModel func(context.Context, string) func(string) error) *voiceUpdates {
+func newVoiceUpdates(client *http.Client, root string, checkModel func(context.Context, string) func(string) error) *voiceUpdates {
 	return &voiceUpdates{
 		http:       client,
 		releaseURL: voiceReleasesURL,
@@ -98,8 +98,12 @@ func (m *voiceUpdates) snapshot() voiceUpdateState {
 	return m.state.clone()
 }
 
-func (m *voiceUpdates) updateState(edit func(*voiceUpdateState)) {
+func (m *voiceUpdates) updateState(root string, edit func(*voiceUpdateState)) {
 	m.mu.Lock()
+	if m.root != root {
+		m.mu.Unlock()
+		return
+	}
 	edit(&m.state)
 	snapshot := m.state.clone()
 	callback := m.changed
@@ -109,9 +113,9 @@ func (m *voiceUpdates) updateState(edit func(*voiceUpdateState)) {
 	}
 }
 
-func (m *voiceUpdates) begin(message string) bool {
+func (m *voiceUpdates) begin(root, message string) bool {
 	m.mu.Lock()
-	if m.state.Busy {
+	if m.root != root || m.state.Busy {
 		m.mu.Unlock()
 		return false
 	}
@@ -126,8 +130,12 @@ func (m *voiceUpdates) begin(message string) bool {
 	return true
 }
 
-func (m *voiceUpdates) finish(edit func(*voiceUpdateState)) {
+func (m *voiceUpdates) finish(root string, edit func(*voiceUpdateState)) {
 	m.mu.Lock()
+	if m.root != root {
+		m.mu.Unlock()
+		return
+	}
 	m.state.Busy = false
 	m.state.AutoUpdating = ""
 	m.state.AutoProgress = modelProgress{}
@@ -236,76 +244,81 @@ func (m *voiceUpdates) fetchLatest(ctx context.Context) (map[string]voiceRelease
 	return parseVoiceReleases(resp.Body)
 }
 
-func voiceAvailableUpdates(root string, latest map[string]voiceRelease) (map[string]voiceRelease, int) {
-	available := map[string]voiceRelease{}
-	installedCount := 0
-	if root == "" {
-		return available, 0
+func voiceInstalledModels(root string) map[string]voiceRelease {
+	installed := map[string]voiceRelease{}
+	if root != "" {
+		for _, model := range voiceCatalog.Models {
+			if release, ok := voiceInstalledRelease(root, model); ok {
+				installed[model.ID] = release
+			}
+		}
 	}
+	return installed
+}
+
+func voiceAvailableUpdates(installed, latest map[string]voiceRelease) (map[string]voiceRelease, string, error) {
+	available := map[string]voiceRelease{}
+	checked, missing := 0, 0
 	for _, model := range voiceCatalog.Models {
-		installed, ok := voiceInstalledRelease(root, model)
+		current, ok := installed[model.ID]
 		if !ok {
 			continue
 		}
-		installedCount++
-		if candidate, found := latest[model.ID]; found && voiceReleaseNewer(installed, candidate) {
+		candidate, found := latest[model.ID]
+		if !found {
+			missing++
+			continue
+		}
+		checked++
+		if voiceReleaseNewer(current, candidate) {
 			available[model.ID] = candidate
 		}
 	}
-	return available, installedCount
+	switch {
+	case missing > 0:
+		err := fmt.Errorf("未获取到 %d 个已安装模型的版本信息", missing)
+		return available, err.Error(), err
+	case checked == 0:
+		return available, "尚未下载识别模型，暂无可更新项", nil
+	case len(available) == 0:
+		return available, "已安装模型均为最新", nil
+	default:
+		return available, fmt.Sprintf("发现 %d 个模型可更新", len(available)), nil
+	}
 }
 
 func (m *voiceUpdates) check(ctx context.Context) error {
 	m.operation.Lock()
 	defer m.operation.Unlock()
-	if !m.begin("正在检查模型更新") {
+	m.mu.Lock()
+	root := m.root
+	m.mu.Unlock()
+	if !m.begin(root, "正在检查模型更新") {
 		return nil
-	}
-	root := ""
-	if m.root != nil {
-		root = m.root()
 	}
 	latest, err := m.fetchLatest(ctx)
 	if err != nil {
-		m.finish(func(s *voiceUpdateState) {
-			s.Message = "检查模型更新失败：" + err.Error()
+		m.finish(root, func(s *voiceUpdateState) {
+			*s = voiceUpdateState{Message: "检查模型更新失败：" + err.Error()}
 		})
 		return err
 	}
-	available, installedCount := voiceAvailableUpdates(root, latest)
-	m.finish(func(s *voiceUpdateState) {
+	available, message, err := voiceAvailableUpdates(voiceInstalledModels(root), latest)
+	m.finish(root, func(s *voiceUpdateState) {
 		s.Latest = latest
 		s.Available = available
-		switch {
-		case installedCount == 0:
-			s.Message = "尚未下载识别模型，暂无可更新项"
-		case len(available) == 0:
-			s.Message = "已安装模型均为最新"
-		default:
-			s.Message = fmt.Sprintf("发现 %d 个模型可更新", len(available))
-		}
+		s.Message = message
 	})
-	return nil
+	return err
 }
 
-func (m *voiceUpdates) refreshAvailable(root string) {
+func (m *voiceUpdates) refreshAvailable(root string, installed map[string]voiceRelease) {
 	m.mu.Lock()
-	if len(m.state.Latest) == 0 {
+	if m.root != root || m.state.Latest == nil || m.state.Busy {
 		m.mu.Unlock()
 		return
 	}
-	available, installedCount := voiceAvailableUpdates(root, m.state.Latest)
-	m.state.Available = available
-	if !m.state.Busy {
-		switch {
-		case installedCount == 0:
-			m.state.Message = "尚未下载识别模型，暂无可更新项"
-		case len(available) == 0:
-			m.state.Message = "已安装模型均为最新"
-		default:
-			m.state.Message = fmt.Sprintf("发现 %d 个模型可更新", len(available))
-		}
-	}
+	m.state.Available, m.state.Message, _ = voiceAvailableUpdates(installed, m.state.Latest)
 	snapshot := m.state.clone()
 	callback := m.changed
 	m.mu.Unlock()
@@ -340,10 +353,9 @@ func (m *voiceUpdates) installRelease(ctx context.Context, root string, model vo
 func (m *voiceUpdates) runAutomatic(ctx context.Context) error {
 	m.operation.Lock()
 	defer m.operation.Unlock()
-	root := ""
-	if m.root != nil {
-		root = m.root()
-	}
+	m.mu.Lock()
+	root := m.root
+	m.mu.Unlock()
 	if root == "" {
 		return nil
 	}
@@ -361,12 +373,13 @@ func (m *voiceUpdates) runAutomatic(ctx context.Context) error {
 	if last, ok := readVoiceChecked(root); ok && m.now().Sub(last) < voiceCheckInterval {
 		return nil
 	}
-	if !m.begin("正在自动检查模型更新") {
+	if !m.begin(root, "正在自动检查模型更新") {
 		return nil
 	}
 	latest, err := m.fetchLatest(ctx)
 	if err != nil {
-		m.finish(func(s *voiceUpdateState) {
+		m.finish(root, func(s *voiceUpdateState) {
+			*s = voiceUpdateState{}
 			if errors.Is(err, context.Canceled) {
 				s.Message = "已停止自动更新模型"
 			} else {
@@ -375,8 +388,8 @@ func (m *voiceUpdates) runAutomatic(ctx context.Context) error {
 		})
 		return err
 	}
-	available, _ := voiceAvailableUpdates(root, latest)
-	m.updateState(func(s *voiceUpdateState) {
+	available, _, incomplete := voiceAvailableUpdates(voiceInstalledModels(root), latest)
+	m.updateState(root, func(s *voiceUpdateState) {
 		s.Latest = latest
 		s.Available = maps.Clone(available)
 	})
@@ -391,13 +404,13 @@ func (m *voiceUpdates) runAutomatic(ctx context.Context) error {
 			firstErr = err
 			break
 		}
-		m.updateState(func(s *voiceUpdateState) {
+		m.updateState(root, func(s *voiceUpdateState) {
 			s.AutoUpdating = model.ID
 			s.AutoProgress = modelProgress{stage: "正在准备更新"}
 			s.Message = "正在更新 " + model.Title + " " + release.Version
 		})
 		report := modelReporter(func(p modelProgress) {
-			m.updateState(func(s *voiceUpdateState) {
+			m.updateState(root, func(s *voiceUpdateState) {
 				s.AutoUpdating = model.ID
 				s.AutoProgress = p
 			})
@@ -413,7 +426,7 @@ func (m *voiceUpdates) runAutomatic(ctx context.Context) error {
 		}
 		upgraded++
 		delete(available, model.ID)
-		m.updateState(func(s *voiceUpdateState) {
+		m.updateState(root, func(s *voiceUpdateState) {
 			s.Available = maps.Clone(available)
 		})
 		if m.installedChanged != nil {
@@ -421,9 +434,15 @@ func (m *voiceUpdates) runAutomatic(ctx context.Context) error {
 		}
 	}
 	if firstErr == nil {
+		firstErr = ctx.Err()
+	}
+	if firstErr == nil {
+		firstErr = incomplete
+	}
+	if firstErr == nil {
 		firstErr = writeVoiceChecked(root, m.now())
 	}
-	m.finish(func(s *voiceUpdateState) {
+	m.finish(root, func(s *voiceUpdateState) {
 		s.Available = available
 		switch {
 		case errors.Is(firstErr, context.Canceled):
@@ -462,12 +481,18 @@ func writeVoiceChecked(dir string, at time.Time) error {
 	return os.Rename(temp, filepath.Join(dir, "checked.json"))
 }
 
-func (m *voiceUpdates) setAutomatic(on bool) {
+func (m *voiceUpdates) configure(root string, on bool) {
 	m.mu.Lock()
-	if m.automatic == on {
+	if m.automatic == on && root == m.root {
 		m.mu.Unlock()
 		return
 	}
+	changed := root != m.root
+	if changed {
+		m.root = root
+		m.state = voiceUpdateState{}
+	}
+	callback := m.changed
 	m.automatic = on
 	m.generation++
 	if m.autoCancel != nil {
@@ -479,6 +504,9 @@ func (m *voiceUpdates) setAutomatic(on bool) {
 		m.timer = nil
 	}
 	m.mu.Unlock()
+	if changed && callback != nil {
+		callback(voiceUpdateState{})
+	}
 	if on {
 		m.schedule(0)
 	}

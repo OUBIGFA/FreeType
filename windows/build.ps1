@@ -95,7 +95,7 @@ if ($ReleaseTag -and ($ReleaseTag -notin @($Version, "freetype-$Version") -or $V
     throw 'ReleaseTag must match a non-test Version, and release builds must run all tests'
 }
 $Identifier = 'io.github.oubigfa.freetype'
-$MygoVersion = 'v1.0.0-beta.19.0.20261230030745-48719f141990'
+$MygoVersion = 'v1.0.0-beta.20.0.20270101125902-eadb4151c122'
 $SelfUpdateVersion = 'v1.7.1'
 $BuildNumber = Get-Date -Format 'yyyyMMddHHmmss'
 $Resources = Join-Path $AppDir 'resources'

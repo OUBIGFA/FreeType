@@ -40,7 +40,6 @@ type app struct {
 	dataUpdates *dataUpdates
 	// 语音识别模型更新：按 sherpa-onnx asr-models 检查已安装模型，校验兼容后替换。
 	voiceUpdates *voiceUpdates
-	voiceDataDir atomic.Value
 	syncer       *autoSync
 	syncError    string
 	// 宠物：默认关闭，开启时由独立子进程承载，避免占用主进程资源或影响打字。
@@ -518,13 +517,7 @@ func main() {
 		}
 		voiceManager := newVoiceUpdates(
 			&http.Client{Transport: a.updateNetwork},
-			func() string {
-				dir, _ := a.voiceDataDir.Load().(string)
-				if dir == "" {
-					return ""
-				}
-				return filepath.Join(dir, "voice")
-			},
+			"",
 			func(ctx context.Context, modelID string) func(string) error {
 				return voiceCheckWithExe(serverExe(a.resources), ctx, modelID)
 			},
@@ -565,8 +558,9 @@ func main() {
 				a.updates.restorePending()
 			}
 			// 同步跟随应用存活，关闭设置窗口也继续；目录以服务实际使用的位置为准。
+			var dataDir string
 			if status, err := a.client.Call(op("status")); err == nil && status.Status != nil {
-				a.voiceDataDir.Store(status.Status.DataDir)
+				dataDir = status.Status.DataDir
 				syncer, syncErr := newAutoSync(status.Status.DataDir, a.client)
 				mygo.RunOnMain(func() {
 					if syncErr != nil {
@@ -605,7 +599,7 @@ func main() {
 									a.dataUpdates.setAutomatic(response.Config.DictionaryAutoUpdate)
 								}
 								if a.voiceUpdates != nil {
-									a.voiceUpdates.setAutomatic(response.Config.VoiceModelAutoUpdate)
+									a.voiceUpdates.configure(voiceModelRoot(dataDir, response.Config.VoiceModelDir), response.Config.VoiceModelAutoUpdate)
 								}
 							}
 						})
@@ -643,7 +637,7 @@ func main() {
 				a.dataUpdates.setAutomatic(loadedConfig.DictionaryAutoUpdate)
 			}
 			if a.voiceUpdates != nil {
-				a.voiceUpdates.setAutomatic(loadedConfig.VoiceModelAutoUpdate)
+				a.voiceUpdates.configure(voiceModelRoot(dataDir, loadedConfig.VoiceModelDir), loadedConfig.VoiceModelAutoUpdate)
 			}
 			if a.updates == nil {
 				return

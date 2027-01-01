@@ -33,10 +33,17 @@ const voiceImportTask = "import"
 const voiceHoldMinMS, voiceHoldMaxMS = 300, 5000
 
 func (s *settings) voiceRoot() string {
-	if custom := strings.TrimSpace(s.config.VoiceModelDir); custom != "" && filepath.IsAbs(custom) {
+	return voiceModelRoot(s.status.DataDir, s.config.VoiceModelDir)
+}
+
+func voiceModelRoot(dataDir, custom string) string {
+	if custom = strings.TrimSpace(custom); filepath.IsAbs(custom) {
 		return custom
 	}
-	return filepath.Join(s.status.DataDir, "voice")
+	if dataDir == "" {
+		return ""
+	}
+	return filepath.Join(dataDir, "voice")
 }
 
 func (s *settings) voiceBusy() bool { return len(s.voiceTasks) > 0 }
@@ -83,10 +90,14 @@ func (s *settings) refreshVoice() {
 			}
 		}
 		return func() {
-			s.voiceInstalled = installed
 			s.voiceRefreshing = false
+			if root != s.voiceRoot() {
+				s.refreshVoice()
+				return
+			}
+			s.voiceInstalled = installed
 			if s.voiceUpdates != nil {
-				s.voiceUpdates.refreshAvailable(root)
+				s.voiceUpdates.refreshAvailable(root, s.voiceInstalled)
 			}
 		}
 	})
@@ -199,7 +210,7 @@ func (s *settings) downloadVoice(m voiceAsset) {
 				s.voiceInstalled[part.ID] = voiceRelease{Version: part.Version, Name: part.Name, URL: part.URL, Bytes: part.Bytes, SHA256: part.SHA256, Root: part.Root, Files: part.Files}
 			}
 			if s.voiceUpdates != nil {
-				s.voiceUpdates.refreshAvailable(root)
+				s.voiceUpdates.refreshAvailable(root, s.voiceInstalled)
 			}
 			if current, ok := voiceModel(s.config.VoiceModel); (!ok || !s.voiceModelReady(current)) && s.voiceModelReady(m) && s.config.VoiceModel != m.ID {
 				s.config.VoiceModel = m.ID
@@ -245,7 +256,7 @@ func (s *settings) upgradeVoice(m voiceAsset, release voiceRelease) {
 			s.voiceInstalled[m.ID] = release
 		}
 		if s.voiceUpdates != nil {
-			s.voiceUpdates.refreshAvailable(root)
+			s.voiceUpdates.refreshAvailable(root, s.voiceInstalled)
 		}
 		s.notice = "已更新 " + m.Title + " 至 " + release.Version
 	})
@@ -318,9 +329,8 @@ func (s *settings) importVoice() {
 			}
 			s.apply(func() {
 				s.notice = "已导入 " + a.Title
-				if s.voiceUpdates != nil {
-					s.voiceUpdates.refreshAvailable(root)
-				}
+				s.voiceChecked = time.Time{}
+				s.refreshVoice()
 			})
 			return nil
 		}
@@ -345,7 +355,7 @@ func (s *settings) deleteVoice(m voiceAsset) {
 		if err == nil {
 			delete(s.voiceInstalled, m.ID)
 			if s.voiceUpdates != nil {
-				s.voiceUpdates.refreshAvailable(root)
+				s.voiceUpdates.refreshAvailable(root, s.voiceInstalled)
 			}
 		}
 	})
@@ -579,7 +589,7 @@ func (s *settings) voicePage(c *ui.Context) {
 		s.settingBlock(c, "voice/模型保存位置", func() {
 			row(c, setting("voice/模型保存位置").Title, s.voiceRoot(), func() {
 				ui.Row(c).Gap(space2).Wrap().AlignItems(ui.Center).Children(func() {
-					if actionButton(c, "选择目录").Disabled(s.voiceBusy() || s.pickDirectory == nil).Clicked() {
+					if actionButton(c, "选择目录").Disabled(s.voiceBusy() || s.voiceUpdate.Busy || s.pickDirectory == nil).Clicked() {
 						if dir := s.pickDirectory("选择语音模型保存目录"); dir != "" {
 							s.config.VoiceModelDir = dir
 							s.voiceChecked = time.Time{}
@@ -587,7 +597,7 @@ func (s *settings) voicePage(c *ui.Context) {
 							changed = true
 						}
 					}
-					if s.config.VoiceModelDir != "" && actionButton(c, "恢复默认").Disabled(s.voiceBusy()).Clicked() {
+					if s.config.VoiceModelDir != "" && actionButton(c, "恢复默认").Disabled(s.voiceBusy() || s.voiceUpdate.Busy).Clicked() {
 						s.config.VoiceModelDir = ""
 						s.voiceChecked = time.Time{}
 						s.voiceInstalled = nil
